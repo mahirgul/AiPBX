@@ -113,11 +113,13 @@ final class PluginChatTest extends TestCase
     {
         $this->plugin(['chat.notice'], ['label' => 'WhatsApp']);
         file_put_contents($this->tmpDir . '/' . self::SLUG . '/user/mobile_inbox.php', '<?php');
+        $this->answer = ['success' => true, 'delivered' => false, 'direct_push' => true, 'conversation_id' => 0];
         self::assertTrue(PluginChat::notice(self::SLUG, '1001', 'Jane: Hello', '42'));
         self::assertCount(1, $this->sent);
         self::assertTrue($this->sent[0]['payload']['mobile_inbox']);
         self::assertSame('42', $this->sent[0]['payload']['focus']);
 
+        $this->answer = ['success' => true, 'delivered' => true, 'conversation_id' => 7];
         self::assertTrue(PluginChat::notice(self::SLUG, '1001', 'No focus', ''));
         self::assertFalse($this->sent[1]['payload']['mobile_inbox']);
     }

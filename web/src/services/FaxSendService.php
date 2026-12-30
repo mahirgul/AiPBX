@@ -143,9 +143,10 @@ class FaxSendService {
                 return ['success' => false, 'error' => sprintf(t('srv_fax.err_text_pdf'), $e->getMessage())];
             }
         }
-        if (FaxCoverService::wanted($post)) {
+        $coverSettings = FaxCoverService::effectiveSettingsFor($post, $effective_user_id, (string) $current_role, (string) $sender_did);
+        if (FaxCoverService::wanted($post, $coverSettings)) {
             try {
-                FaxCoverService::prepend($archived_pdf, FaxCoverService::fieldsFromPost($post), (string) $sender_did, FaxCoverService::settingsFor($post, $effective_user_id, (string) $current_role), (string) $dest_number);
+                FaxCoverService::prepend($archived_pdf, FaxCoverService::fieldsFromPost($post), (string) $sender_did, $coverSettings, (string) $dest_number);
             } catch (\Throwable $e) {
                 @unlink($archived_pdf);
                 return ['success' => false, 'error' => sprintf(t('fax_cover.err_make'), $e->getMessage())];
@@ -202,6 +203,150 @@ class FaxSendService {
         }
 
         return ['success' => true, 'message' => sprintf(t('srv_fax.queued'), $fax_id, $page_count)];
+    }
+
+    /**
+     * Renders an exact monochrome fax preview (cover + uploaded PDF or written text, or cover-only)
+     * without writing to the database, fax storage, or Asterisk spool.
+     *
+     * @return array{success: true, content_type: string, filename: string, bytes: string}|array{success: false, error: string}
+     */
+    public static function buildPreview(array $post, array $files, int $userId, string $userExt, string $userRole): array
+    {
+        $reqSender = (string) preg_replace('/[^0-9]/', '', trim((string) ($post['sender_did'] ?? '')));
+        if ($userRole === 'admin' && $reqSender !== '' && self::faxOwner($reqSender) !== []) {
+            $previewSender = $reqSender;
+        } elseif ($reqSender !== '' && in_array($reqSender, FaxInboxRepository::sendableNumbers($userId), true)) {
+            $previewSender = $reqSender;
+        } else {
+            $previewSender = FaxInboxRepository::sendableNumbers($userId)[0] ?? $userExt;
+        }
+
+        $settings = FaxCoverService::effectiveSettingsFor($post, $userId, $userRole, (string) $previewSender);
+        $isComposeForm = array_key_exists('compose_mode', $post);
+
+        // The settings page previews what is in its form before saving.
+        if (isset($post['fax_cover_company']) && $userRole === 'admin') {
+            $settings['company'] = mb_substr(trim((string) $post['fax_cover_company']), 0, 120);
+            $settings['notice'] = mb_substr(trim((string) ($post['fax_cover_notice'] ?? '')), 0, 1000);
+            $settings['logo'] = !empty($post['fax_cover_logo']);
+        }
+
+        $fields = FaxCoverService::fieldsFromPost($post);
+        $destNumber = (string) preg_replace('/[^0-9+]/', '', (string) ($post['dest_number'] ?? ''));
+
+        // Cover-only preview from Fax Settings -> Cover Page (global form or shared template row).
+        if (!$isComposeForm) {
+            return self::buildCoverOnlyPreview($fields, $settings, (string) $previewSender, $destNumber);
+        }
+
+        $composeMode = (($post['compose_mode'] ?? 'pdf') === 'text') ? 'text' : 'pdf';
+        $wantsCover = FaxCoverService::wanted($post, $settings);
+        $hasBody = false;
+        $safeHtml = '';
+        $uploadedPdfTmp = '';
+
+        if ($composeMode === 'text') {
+            $safeHtml = TextFaxHelper::sanitizeHtml((string) ($post['fax_text_content'] ?? ''));
+            $hasBody = trim(strip_tags($safeHtml)) !== '';
+        } else {
+            $fileErr = (int) ($files['pdf_file']['error'] ?? UPLOAD_ERR_NO_FILE);
+            if ($fileErr === UPLOAD_ERR_OK) {
+                $uploadedPdfTmp = (string) ($files['pdf_file']['tmp_name'] ?? '');
+                $fileName = (string) ($files['pdf_file']['name'] ?? '');
+                $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+                $fileSize = (int) ($files['pdf_file']['size'] ?? @filesize($uploadedPdfTmp));
+                if ($fileSize <= 0 || $fileSize > self::MAX_PDF_BYTES || $ext !== 'pdf' || !self::hasPdfSignature($uploadedPdfTmp)) {
+                    return ['success' => false, 'error' => t('srv_fax.err_pdf_only')];
+                }
+                $hasBody = true;
+            } elseif ($fileErr !== UPLOAD_ERR_NO_FILE) {
+                return ['success' => false, 'error' => t('srv_fax.err_pdf')];
+            }
+        }
+
+        if (!$hasBody) {
+            if (!$wantsCover) {
+                return ['success' => false, 'error' => $composeMode === 'text' ? t('srv_fax.err_text') : t('srv_fax.err_pdf')];
+            }
+            return self::buildCoverOnlyPreview($fields, $settings, (string) $previewSender, $destNumber);
+        }
+
+        $workPdf = tempnam(sys_get_temp_dir(), 'aipbx_faxprev');
+        if ($workPdf === false) {
+            return ['success' => false, 'error' => t('fax_cover.err_read')];
+        }
+        try {
+            if ($composeMode === 'pdf') {
+                if (!@copy($uploadedPdfTmp, $workPdf)) {
+                    return ['success' => false, 'error' => t('srv_fax.err_pdf')];
+                }
+            } else {
+                TextFaxHelper::htmlToPdf($safeHtml, $workPdf);
+            }
+
+            $bodyPages = FaxCoverService::pageCount($workPdf);
+            if ($bodyPages < 1) {
+                return ['success' => false, 'error' => t('fax_cover.err_read')];
+            }
+            if ($bodyPages + ($wantsCover ? 1 : 0) > self::MAX_PAGES) {
+                return ['success' => false, 'error' => sprintf(t('srv_fax.err_tiff'), 'Max ' . self::MAX_PAGES . ' pages')];
+            }
+
+            if ($wantsCover) {
+                FaxCoverService::prepend($workPdf, $fields, (string) $previewSender, $settings, $destNumber);
+            }
+
+            $faxPdf = FaxCoverService::pdfToMonochromeFaxPdf($workPdf, self::MAX_PAGES);
+            if ($faxPdf === null) {
+                $faxPdf = (string) file_get_contents($workPdf);
+            }
+            if ($faxPdf === '') {
+                return ['success' => false, 'error' => t('fax_cover.err_read')];
+            }
+            return [
+                'success' => true,
+                'content_type' => 'application/pdf',
+                'filename' => 'fax_preview.pdf',
+                'bytes' => $faxPdf,
+            ];
+        } catch (\Throwable $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        } finally {
+            @unlink($workPdf);
+        }
+    }
+
+    /**
+     * @param array{to: string, subject: string, message: string} $fields
+     * @param array{company: string, notice: string, logo: bool} $settings
+     * @return array{success: true, content_type: string, filename: string, bytes: string}|array{success: false, error: string}
+     */
+    private static function buildCoverOnlyPreview(array $fields, array $settings, string $senderExt, string $destNumber): array
+    {
+        try {
+            $pdf = FaxCoverService::previewPdf($fields, $settings, $senderExt, $destNumber);
+            if ($pdf !== null) {
+                return [
+                    'success' => true,
+                    'content_type' => 'application/pdf',
+                    'filename' => 'fax_cover_preview.pdf',
+                    'bytes' => $pdf,
+                ];
+            }
+            $png = FaxCoverService::previewPng($fields, $settings, $senderExt, $destNumber);
+            if ($png === '') {
+                return ['success' => false, 'error' => t('fax_cover.err_read')];
+            }
+            return [
+                'success' => true,
+                'content_type' => 'image/png',
+                'filename' => 'fax_cover_preview.png',
+                'bytes' => $png,
+            ];
+        } catch (\Throwable $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
     }
 
     /**

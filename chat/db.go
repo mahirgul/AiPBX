@@ -39,6 +39,8 @@ type Conversation struct {
 	CreatedBy       string        `json:"created_by"`
 	LastMessageText string        `json:"last_message_text,omitempty"`
 	LastMessageAt   *string       `json:"last_message_at,omitempty"`
+	LastSystemEvent string        `json:"last_system_event,omitempty"`
+	LastSystemMeta  string        `json:"last_system_meta,omitempty"`
 	CreatedAt       string        `json:"created_at"`
 	UnreadCount     int           `json:"unread_count"`
 	TargetExt       string        `json:"target_ext,omitempty"`
@@ -137,7 +139,7 @@ func boundedSystemMeta(fields map[string]string, maxRunes int) string {
 	if utf8.RuneCountInString(encoded) <= maxRunes {
 		return encoded
 	}
-	for _, shrinkKey := range []string{"target", "value"} {
+	for _, shrinkKey := range []string{"target_name", "actor_name", "target", "value"} {
 		if val, ok := copied[shrinkKey]; ok && val != "" {
 			for limit := min(utf8.RuneCountInString(val), maxRunes); limit >= 0; limit -= 10 {
 				copied[shrinkKey] = clipRunes(val, limit)
@@ -316,6 +318,72 @@ func GetContacts(currentExt string) ([]Contact, error) {
 	return contacts, nil
 }
 
+func getUserNameCached(ext string, cache map[string]string) string {
+	ext = strings.TrimSpace(ext)
+	if ext == "" {
+		return ""
+	}
+	if name, ok := cache[ext]; ok {
+		return name
+	}
+	name := ext
+	if db != nil {
+		var fullName, username string
+		if err := db.QueryRow("SELECT COALESCE(full_name, ''), username FROM v_chat_users WHERE extension = ? AND is_active = 1 AND is_device = 0 ORDER BY id LIMIT 1", ext).Scan(&fullName, &username); err == nil {
+			if fullName != "" {
+				name = fullName
+			} else if username != "" {
+				name = username
+			}
+		}
+	}
+	cache[ext] = name
+	return name
+}
+
+// enrichSystemEventMeta ensures group/call system_meta carries actor_name and target_name
+// (including legacy DB rows written before those fields were persisted) so clients can render
+// system messages in each viewer's own UI language.
+func enrichSystemEventMeta(event, rawMeta, fallbackActorName string, cache map[string]string) string {
+	switch event {
+	case "group_created", "member_added", "member_removed", "member_left", "group_updated", "call_started":
+	default:
+		return rawMeta
+	}
+	meta := map[string]string{}
+	if strings.TrimSpace(rawMeta) != "" {
+		if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+			return rawMeta
+		}
+	}
+	changed := false
+	if actor := strings.TrimSpace(meta["actor"]); actor != "" && strings.TrimSpace(meta["actor_name"]) == "" {
+		if strings.TrimSpace(fallbackActorName) != "" {
+			meta["actor_name"] = strings.TrimSpace(fallbackActorName)
+		} else {
+			meta["actor_name"] = getUserNameCached(actor, cache)
+		}
+		changed = true
+	}
+	if target := strings.TrimSpace(meta["target"]); target != "" && strings.TrimSpace(meta["target_name"]) == "" {
+		parts := strings.Split(target, ",")
+		names := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if resolved := getUserNameCached(p, cache); resolved != "" {
+				names = append(names, resolved)
+			}
+		}
+		if len(names) > 0 {
+			meta["target_name"] = strings.Join(names, ", ")
+			changed = true
+		}
+	}
+	if !changed {
+		return rawMeta
+	}
+	return marshalNoHTMLEscape(meta)
+}
+
 func GetConversations(ext string) ([]Conversation, error) {
 	query := `
 		SELECT c.id, c.type, COALESCE(c.direct_key, ''), COALESCE(c.title, ''),
@@ -325,7 +393,9 @@ func GetConversations(ext string) ([]Conversation, error) {
 		       CASE WHEN c.type = 'group' THEN '' ELSE COALESCE((SELECT p2.extension FROM chat_participants p2 WHERE p2.conversation_id = c.id AND p2.extension != p.extension AND p2.left_at IS NULL LIMIT 1), '') END AS target_ext,
 		       CASE WHEN c.type = 'group' THEN '' ELSE COALESCE((SELECT COALESCE(u.full_name, u.username, p2.extension) FROM chat_participants p2 LEFT JOIN v_chat_users u ON u.id = (SELECT su.id FROM v_chat_users su WHERE su.extension = p2.extension AND su.is_active = 1 AND su.is_device = 0 ORDER BY su.id LIMIT 1) WHERE p2.conversation_id = c.id AND p2.extension != p.extension AND p2.left_at IS NULL LIMIT 1), '') END AS target_name,
 		       (SELECT COUNT(*) FROM chat_participants cp WHERE cp.conversation_id = c.id AND cp.left_at IS NULL) AS member_count,
-		       COALESCE(p.role, 'member') AS my_role
+		       COALESCE(p.role, 'member') AS my_role,
+		       COALESCE((SELECT m.system_event FROM chat_messages m WHERE m.conversation_id = c.id AND m.is_deleted = 0 ORDER BY m.id DESC LIMIT 1), '') AS last_system_event,
+		       COALESCE((SELECT m.system_meta FROM chat_messages m WHERE m.conversation_id = c.id AND m.is_deleted = 0 ORDER BY m.id DESC LIMIT 1), '') AS last_system_meta
 		FROM chat_conversations c
 		JOIN chat_participants p ON c.id = p.conversation_id
 		WHERE p.extension = ? AND p.left_at IS NULL AND c.is_deleted = 0
@@ -349,6 +419,7 @@ func GetConversations(ext string) ([]Conversation, error) {
 			&cv.LastMessageText, &lastMsgAt, &createdAt,
 			&cv.UnreadCount, &cv.TargetExt, &cv.TargetName,
 			&cv.MemberCount, &cv.MyRole,
+			&cv.LastSystemEvent, &cv.LastSystemMeta,
 		)
 		if err != nil {
 			return nil, err
@@ -362,6 +433,12 @@ func GetConversations(ext string) ([]Conversation, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	nameCache := map[string]string{}
+	for i := range convs {
+		if convs[i].LastSystemEvent != "" {
+			convs[i].LastSystemMeta = enrichSystemEventMeta(convs[i].LastSystemEvent, convs[i].LastSystemMeta, "", nameCache)
+		}
 	}
 	return convs, nil
 }
@@ -544,6 +621,13 @@ func GetMessages(convID int, limit int, beforeID int64) ([]Message, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	nameCache := map[string]string{}
+	for i := range list {
+		if list[i].SystemEvent != "" {
+			list[i].SystemMeta = enrichSystemEventMeta(list[i].SystemEvent, list[i].SystemMeta, list[i].SenderName, nameCache)
+		}
 	}
 
 	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
@@ -1038,8 +1122,8 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 	}
 
 	creatorName := getUserNameTx(tx, creatorExt)
-	sysMsgText := truncateRunes(fmt.Sprintf("%s \"%s\" grubunu oluşturdu", creatorName, title), 250)
-	sysMeta := boundedSystemMeta(map[string]string{"actor": creatorExt, "value": title}, 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s created the group \"%s\"", creatorName, title), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": creatorExt, "actor_name": creatorName, "value": title}, 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -1090,6 +1174,8 @@ func CreateGroupConversation(title, creatorExt, avatarURL, description string, m
 		CreatedBy:       creatorExt,
 		LastMessageText: sysMsgText,
 		LastMessageAt:   &nowStr,
+		LastSystemEvent: "group_created",
+		LastSystemMeta:  sysMeta,
 		CreatedAt:       nowStr,
 		UnreadCount:     0,
 		MemberCount:     len(memberMap),
@@ -1260,8 +1346,13 @@ func AddGroupMembers(convID int, actorExt string, exts []string) ([]string, *Mes
 		targetNames = append(targetNames, getUserNameTx(tx, ae))
 	}
 
-	sysMsgText := truncateRunes(fmt.Sprintf("%s, %s kullanıcısını gruba ekledi", actorName, strings.Join(targetNames, ", ")), 250)
-	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "target": strings.Join(added, ",")}, 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s added %s to the group", actorName, strings.Join(targetNames, ", ")), 250)
+	sysMeta := boundedSystemMeta(map[string]string{
+		"actor":       actorExt,
+		"actor_name":  actorName,
+		"target":      strings.Join(added, ","),
+		"target_name": strings.Join(targetNames, ", "),
+	}, 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -1344,8 +1435,13 @@ func RemoveGroupMember(convID int, actorExt, targetExt string) (*Message, error)
 
 	actorName := getUserNameTx(tx, actorExt)
 	targetName := getUserNameTx(tx, targetExt)
-	sysMsgText := truncateRunes(fmt.Sprintf("%s, %s kullanıcısını gruptan çıkardı", actorName, targetName), 250)
-	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "target": targetExt}, 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s removed %s from the group", actorName, targetName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{
+		"actor":       actorExt,
+		"actor_name":  actorName,
+		"target":      targetExt,
+		"target_name": targetName,
+	}, 250)
 
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
@@ -1446,8 +1542,8 @@ func LeaveGroup(convID int, ext string) (*Message, error) {
 	}
 
 	userName := getUserNameTx(tx, ext)
-	sysMsgText := truncateRunes(fmt.Sprintf("%s gruptan ayrıldı", userName), 250)
-	sysMeta := boundedSystemMeta(map[string]string{"actor": ext}, 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s left the group", userName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": ext, "actor_name": userName}, 250)
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
 		VALUES (?, ?, 'system', ?, 'member_left', ?, NOW())
@@ -1512,8 +1608,8 @@ func UpdateGroupInfo(convID int, actorExt, title, avatarURL, description string)
 	}
 
 	actorName := getUserNameTx(tx, actorExt)
-	sysMsgText := truncateRunes(fmt.Sprintf("%s grup bilgilerini güncelledi", actorName), 250)
-	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "value": title}, 250)
+	sysMsgText := truncateRunes(fmt.Sprintf("%s updated the group info", actorName), 250)
+	sysMeta := boundedSystemMeta(map[string]string{"actor": actorExt, "actor_name": actorName, "value": title}, 250)
 	sRes, err := tx.Exec(`
 		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
 		VALUES (?, ?, 'system', ?, 'group_updated', ?, NOW())

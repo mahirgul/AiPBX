@@ -6,14 +6,39 @@ if ($requestedTab === '' && ($login_status_filter !== '' || $login_search_query 
 }
 $activeTab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : 'audit';
 $resolveAuditDomainLabel = static fn(string $d): string => match ($d) {
-    'privacy'  => t('sidebar.item_privacy', $d),
-    'security' => t('sidebar.group_security', $d),
-    'plugins'  => t('sidebar.item_plugins', $d),
-    'users'    => t('sidebar.item_system_users', $d),
-    'system'   => t('sidebar.group_system', $d),
-    'fax'      => t('sidebar.group_fax', $d),
-    'reports'  => t('sidebar.item_cdr_reports', $d),
-    default    => t('pending_sync.domain_' . $d, $d),
+    'privacy'            => t('sidebar.item_privacy', $d),
+    'security'           => t('sidebar.group_security', $d),
+    'fail2ban'           => t('roles.module_fail2ban', $d),
+    'plugins'            => t('sidebar.item_plugins', $d),
+    'users'              => t('sidebar.item_system_users', $d),
+    'system'             => t('sidebar.group_system', $d),
+    'settings'           => t('sidebar.group_system', $d),
+    'asterisk'           => t('roles.module_asterisk_settings', $d),
+    'asterisk_settings'  => t('roles.module_asterisk_settings', $d),
+    'pbx'                => t('sidebar.group_pbx', $d),
+    'call_center'        => t('sidebar.group_cc', $d),
+    'cc_board'           => t('roles.module_cc_board', $d),
+    'my_phone'           => t('roles.module_my_phone', $d),
+    'fax'                => t('sidebar.group_fax', $d),
+    'reports'            => t('sidebar.item_cdr_reports', $d),
+    'call_quality'       => t('roles.module_call_quality', $d),
+    'api_keys'           => t('roles.module_api_keys', $d),
+    'webhooks'           => t('roles.module_webhooks', $d),
+    'integrations'       => t('roles.module_connections', $d),
+    'external_dbs'       => t('roles.module_external_dbs', $d),
+    'directory_sync'     => t('roles.module_directory_sync', $d),
+    'scheduled_tasks'    => t('roles.module_scheduled_tasks', $d),
+    'google_integration' => t('roles.module_google_integration', $d),
+    'backup'             => t('roles.module_backup', $d),
+    'ha'                 => t('roles.module_high_availability', $d),
+    'health'             => t('roles.module_health', $d),
+    'network'            => t('sidebar.group_network', $d),
+    'network_settings'   => t('sidebar.item_network_settings', $d),
+    'ai_voicemail'       => t('roles.module_ai_voicemail', $d),
+    'ai_agents'          => t('roles.module_builtin_ai_agent', $d),
+    'ai_settings'        => t('sidebar.group_ai_settings', $d),
+    'ai-engineer'        => t('pending_sync.domain_ai_engineer', 'AI Engineer'),
+    default              => t('pending_sync.domain_' . $d, $d),
 };
 ?>
 <div class="card tabbed-page" id="auditLogCard">
@@ -61,6 +86,25 @@ $resolveAuditDomainLabel = static fn(string $d): string => match ($d) {
                 <option value="restart" <?php echo $action_filter === 'restart' ? 'selected' : ''; ?>><?php echo t('audit_log.action_restart'); ?></option>
                 <option value="reload_failed" <?php echo $action_filter === 'reload_failed' ? 'selected' : ''; ?>><?php echo t('audit_log.action_reload_failed'); ?></option>
                 <option value="restart_failed" <?php echo $action_filter === 'restart_failed' ? 'selected' : ''; ?>><?php echo t('audit_log.action_restart_failed'); ?></option>
+                <option value="login" <?php echo $action_filter === 'login' ? 'selected' : ''; ?>><?php echo t('audit_log.action_login'); ?></option>
+                <option value="passkey_login" <?php echo $action_filter === 'passkey_login' ? 'selected' : ''; ?>><?php echo t('audit_log.action_passkey_login'); ?></option>
+                <option value="passkey_register" <?php echo $action_filter === 'passkey_register' ? 'selected' : ''; ?>><?php echo t('audit_log.action_passkey_register'); ?></option>
+                <option value="passkey_delete" <?php echo $action_filter === 'passkey_delete' ? 'selected' : ''; ?>><?php echo t('audit_log.action_passkey_delete'); ?></option>
+                <option value="two_factor_login" <?php echo $action_filter === 'two_factor_login' ? 'selected' : ''; ?>><?php echo t('audit_log.action_two_factor_login'); ?></option>
+                <option value="two_factor_enable" <?php echo $action_filter === 'two_factor_enable' ? 'selected' : ''; ?>><?php echo t('audit_log.action_two_factor_enable'); ?></option>
+                <option value="two_factor_disable" <?php echo $action_filter === 'two_factor_disable' ? 'selected' : ''; ?>><?php echo t('audit_log.action_two_factor_disable'); ?></option>
+                <option value="google_login" <?php echo $action_filter === 'google_login' ? 'selected' : ''; ?>><?php echo t('audit_log.action_google_login'); ?></option>
+                <option value="oidc_login" <?php echo $action_filter === 'oidc_login' ? 'selected' : ''; ?>><?php echo t('audit_log.action_oidc_login'); ?></option>
+                <option value="password_change" <?php echo $action_filter === 'password_change' ? 'selected' : ''; ?>><?php echo t('audit_log.action_password_change'); ?></option>
+                <option value="password_reset" <?php echo $action_filter === 'password_reset' ? 'selected' : ''; ?>><?php echo t('audit_log.action_password_reset'); ?></option>
+                <option value="mail_sent" <?php echo $action_filter === 'mail_sent' ? 'selected' : ''; ?>><?php echo t('audit_log.action_mail_sent'); ?></option>
+                <option value="download" <?php echo $action_filter === 'download' ? 'selected' : ''; ?>><?php echo t('audit_log.action_download'); ?></option>
+                <option value="install" <?php echo $action_filter === 'install' ? 'selected' : ''; ?>><?php echo t('audit_log.action_install'); ?></option>
+                <option value="restore" <?php echo $action_filter === 'restore' ? 'selected' : ''; ?>><?php echo t('audit_log.action_restore'); ?></option>
+                <option value="sync" <?php echo $action_filter === 'sync' ? 'selected' : ''; ?>><?php echo t('audit_log.action_sync'); ?></option>
+                <option value="unban" <?php echo $action_filter === 'unban' ? 'selected' : ''; ?>><?php echo t('audit_log.action_unban'); ?></option>
+                <option value="security" <?php echo $action_filter === 'security' ? 'selected' : ''; ?>><?php echo t('audit_log.action_security'); ?></option>
+                <option value="error" <?php echo $action_filter === 'error' ? 'selected' : ''; ?>><?php echo t('audit_log.action_error'); ?></option>
             </select>
 
             <select name="user" class="form-control form-control-sm u-w-auto">
@@ -92,7 +136,19 @@ $resolveAuditDomainLabel = static fn(string $d): string => match ($d) {
                 <?php echo uiTableEmptyRow(6, t('audit_log.empty'), 'fa-search-minus'); ?>
             <?php else: ?>
                 <?php
-                    $auditActionBadgeMap = ['create' => 'success', 'update' => 'warning', 'delete' => 'danger', 'apply' => 'primary', 'apply_failed' => 'danger', 'reload' => 'info', 'restart' => 'danger', 'reload_failed' => 'danger', 'restart_failed' => 'danger'];
+                    $auditActionBadgeMap = [
+                        'create' => 'success', 'update' => 'warning', 'delete' => 'danger',
+                        'apply' => 'primary', 'apply_failed' => 'danger', 'reload' => 'info',
+                        'restart' => 'danger', 'reload_failed' => 'danger', 'restart_failed' => 'danger',
+                        'login' => 'success', 'passkey_login' => 'success', 'passkey_register' => 'success',
+                        'two_factor_login' => 'success', 'two_factor_enable' => 'success',
+                        'google_login' => 'success', 'google_mobile_login' => 'success', 'oidc_login' => 'success',
+                        'login_failed' => 'danger', 'security' => 'danger', 'error' => 'danger',
+                        'password_change' => 'warning', 'password_reset' => 'warning', 'passkey_delete' => 'warning',
+                        'two_factor_disable' => 'warning', 'unban' => 'warning',
+                        'restore' => 'warning', 'deactivate' => 'warning', 'hand_edit' => 'warning',
+                        'install' => 'primary', 'sync' => 'info', 'mail_sent' => 'info', 'download' => 'info',
+                    ];
                     $auditActionLabelMap = [
                         'create' => t('pending_sync.action_create'),
                         'update' => t('pending_sync.action_update'),

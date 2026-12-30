@@ -17,7 +17,8 @@ const AUDIT_DOMAIN_BY_TYPE = [
     'user_account' => 'users', 'system_users' => 'users', 'role' => 'users', 'user_settings' => 'users',
     'system' => 'system', 'system_service' => 'system', 'brand_settings' => 'system', 'mobile_settings' => 'system',
     'mail_settings' => 'system', 'mail_templates' => 'system', 'sound_pack' => 'system',
-    'fax_cover' => 'fax', 'fax_inbox' => 'fax', 'fax_mail_settings' => 'fax', 'fax_sent' => 'fax',
+    'fax_cover' => 'fax', 'fax_inbox' => 'fax', 'fax_mail_settings' => 'fax', 'fax_sent' => 'fax', 'fax_unit' => 'fax', 'fax_account' => 'fax',
+    'pause_reason' => 'call_center',
     'cdr' => 'reports', 'report' => 'reports',
     'ai_tts' => 'ai_cloud', 'phonebook' => 'phones',
 ];

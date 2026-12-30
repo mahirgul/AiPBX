@@ -154,6 +154,13 @@ function handleWsEvent(evt) {
             alert(__('js.chat.group_deleted'));
         }
         loadConversations();
+
+    } else if (evt.event === 'conversation_deleted') {
+        const convId = (evt.data && evt.data.conversation_id) || evt.conversation_id || 0;
+        if (currentConv && currentConv.id === convId) {
+            closeActiveConversation();
+        }
+        loadConversations();
     }
 }
 

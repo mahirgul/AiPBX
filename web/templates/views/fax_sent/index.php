@@ -1,8 +1,9 @@
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-history', t('fax_sent.header_title'), 'faxSentHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-fax', t('sidebar.group_fax'), 'faxSentHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
 <?php echo uiPageHeaderClose(); ?>
+    <?php $faxActiveTab = 'sent'; require dirname(__DIR__) . '/fax_inbox/_fax_tabs_bar.php'; ?>
 
         <?php echo uiHelpBoxOpen('faxSentHelpBox', t('fax_sent.help_title')); ?>
         <?php echo t('fax_sent.help_body'); ?>

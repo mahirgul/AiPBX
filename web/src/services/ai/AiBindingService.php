@@ -124,10 +124,16 @@ final class AiBindingService
         if ($ref !== '' && !isset(self::options($task)[$ref])) {
             throw new \InvalidArgumentException(t('builtin_ai_agent.err_model'));
         }
+        $prev = self::resolve($feature, $task, $scopeRef) ?? '';
         getDB()->prepare(
             'INSERT INTO ai_bindings (feature, scope_ref, task, language, mode, model_ref_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, NOW())
              ON DUPLICATE KEY UPDATE mode = VALUES(mode), model_ref_id = VALUES(model_ref_id), updated_at = VALUES(updated_at)'
         )->execute([$feature, $scopeRef, $task, 'default', $ref !== '' ? 'explicit' : 'off', $ref !== '' ? $ref : null]);
+        if ($prev !== $ref) {
+            require_once dirname(__DIR__, 2) . '/audit_log.php';
+            $target = $ref !== '' ? $ref : 'off';
+            writeAuditLog('ai_models', 'ai_binding', "{$feature}:{$task}", "AI binding {$feature} ({$task}) -> {$target}", 'update', $_SESSION['user_id'] ?? null);
+        }
     }
 
     /**

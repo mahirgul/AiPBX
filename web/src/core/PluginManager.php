@@ -953,6 +953,76 @@ final class PluginManager
     }
 
     /**
+     * Loads selectable items for built-in multi-picker `settings_schema` field types
+     * (`roles`, `users`, `extensions`) with optional `exclude` filtering.
+     *
+     * @param array<string, mixed> $field
+     * @return list<array{value: string, label: string, sub?: string}>
+     */
+    public static function schemaPickerOptions(array $field): array
+    {
+        $type = (string) ($field['type'] ?? '');
+        $exclude = array_values(array_filter(
+            array_map(static fn($v): string => trim((string) $v), is_array($field['exclude'] ?? null) ? $field['exclude'] : []),
+            static fn(string $v): bool => $v !== ''
+        ));
+        $db = getDB();
+        $items = [];
+
+        if ($type === 'roles') {
+            $rows = $db->query('SELECT role_key, role_name FROM sys_roles ORDER BY is_system DESC, role_name ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (function_exists('localizeRoles')) {
+                $rows = localizeRoles($rows);
+            }
+            foreach ($rows as $r) {
+                $val = (string) ($r['role_key'] ?? '');
+                if ($val === '' || in_array($val, $exclude, true)) {
+                    continue;
+                }
+                $label = trim((string) ($r['role_name'] ?? ''));
+                $items[] = [
+                    'value' => $val,
+                    'label' => $label !== '' ? $label : $val,
+                    'sub' => $val,
+                ];
+            }
+        } elseif ($type === 'users') {
+            $rows = $db->query('SELECT id, full_name, username, extension FROM sys_users WHERE is_active = 1 ORDER BY full_name ASC, username ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as $u) {
+                $val = (string) ((int) ($u['id'] ?? 0));
+                $uname = (string) ($u['username'] ?? '');
+                if ($val === '0' || in_array($val, $exclude, true) || ($uname !== '' && in_array($uname, $exclude, true))) {
+                    continue;
+                }
+                $full = trim((string) ($u['full_name'] ?? ''));
+                $ext = trim((string) ($u['extension'] ?? ''));
+                $items[] = [
+                    'value' => $val,
+                    'label' => $full !== '' ? $full : $uname,
+                    'sub' => $ext !== '' ? $ext : $uname,
+                ];
+            }
+        } elseif ($type === 'extensions') {
+            $rows = $db->query("SELECT extension, full_name, username FROM sys_users WHERE is_active = 1 AND extension IS NOT NULL AND extension != '' ORDER BY extension ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as $u) {
+                $ext = trim((string) ($u['extension'] ?? ''));
+                if ($ext === '' || in_array($ext, $exclude, true)) {
+                    continue;
+                }
+                $full = trim((string) ($u['full_name'] ?? ''));
+                $uname = trim((string) ($u['username'] ?? ''));
+                $items[] = [
+                    'value' => $ext,
+                    'label' => $ext . ' — ' . ($full !== '' ? $full : $uname),
+                    'sub' => $uname,
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
      * Save settings for a plugin from its settings form or REST API.
      *
      * @param array<string, mixed> $input
@@ -982,6 +1052,33 @@ final class PluginManager
                     }
                     $val = (string)PBXHelper::boolFlag($input, $key, 0);
                     $changes[$key] = [$val, false];
+                    continue;
+                }
+
+                if (in_array($type, ['roles', 'users', 'extensions'], true)) {
+                    $presentKey = $key . '_present';
+                    if (!array_key_exists($key, $input) && !array_key_exists($presentKey, $input)) {
+                        continue;
+                    }
+                    $rawList = $input[$key] ?? [];
+                    if (is_array($rawList)) {
+                        $picked = array_values(array_unique(array_filter(
+                            array_map(static fn($v): string => trim((string) $v), $rawList),
+                            static fn(string $v): bool => $v !== ''
+                        )));
+                    } else {
+                        $picked = array_values(array_unique(array_filter(
+                            array_map('trim', explode(',', (string) $rawList)),
+                            static fn(string $v): bool => $v !== ''
+                        )));
+                    }
+                    $allowed = array_column(self::schemaPickerOptions($field), 'value');
+                    foreach ($picked as $v) {
+                        if (!in_array($v, $allowed, true)) {
+                            throw new \InvalidArgumentException("Invalid option for setting {$key}.");
+                        }
+                    }
+                    $changes[$key] = [implode(',', $picked), false];
                     continue;
                 }
 
@@ -1519,7 +1616,7 @@ final class PluginManager
         return ['count' => max($count, count($items)), 'items' => $items];
     }
 
-    /** Sidebar items of the plugins' user pages this user may open, filtered by menu group ('apps' or 'call_center'). */
+    /** Sidebar items of the plugins' user pages this user may open, filtered by menu group ('apps', 'dashboard', or 'call_center'). */
     public static function userSidebarItems(array $user, string $group = 'apps'): array
     {
         $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
@@ -1529,7 +1626,9 @@ final class PluginManager
             if (!$p['enabled'] || !is_array($hook) || self::userPageDir($p['slug'], $user) === null) {
                 continue;
             }
-            $itemGroup = (string) ($hook['group'] ?? (($p['hooks']['admin_page']['group'] ?? '') === 'call_center' ? 'call_center' : 'apps'));
+            $adminGroup = (string) ($p['hooks']['admin_page']['group'] ?? '');
+            $fallbackGroup = in_array($adminGroup, ['call_center', 'dashboard'], true) ? $adminGroup : 'apps';
+            $itemGroup = (string) ($hook['group'] ?? $fallbackGroup);
             if ($itemGroup !== $group) {
                 continue;
             }
@@ -1540,13 +1639,17 @@ final class PluginManager
                 (string) ($hook['label'] ?? $p['name']),
                 $lang
             );
+            $rawAfter = is_string($hook['after'] ?? null) ? trim($hook['after']) : '';
+            $after = preg_match('/^[a-z0-9_-]{1,40}$/D', $rawAfter) === 1 ? $rawAfter : '';
             $items[] = [
-                'href'  => '/apps/' . $p['slug'],
-                'icon'  => self::sanitizeIcon((string) ($hook['icon'] ?? $p['icon'])),
-                'label' => ['plugin.user.' . $p['slug'], $userPageLabel],
-                'show'  => true,
-                'pages' => ['app_' . $p['slug'] . '.php'],
-                'uri'   => '/apps/' . $p['slug'],
+                'href'      => '/apps/' . $p['slug'],
+                'icon'      => self::sanitizeIcon((string) ($hook['icon'] ?? $p['icon'])),
+                'label'     => ['plugin.user.' . $p['slug'], $userPageLabel],
+                'show'      => true,
+                'pages'     => ['app_' . $p['slug'] . '.php'],
+                'uri'       => '/apps/' . $p['slug'],
+                'after'     => $after,
+                'is_plugin' => true,
             ];
         }
         return $items;
@@ -1692,6 +1795,8 @@ final class PluginManager
                     $lang
                 );
                 $safeStyle = self::sanitizeIconStyle((string) $p['icon_style']);
+                $rawAfter = (is_array($adminHook) && is_string($adminHook['after'] ?? null)) ? trim($adminHook['after']) : '';
+                $after = preg_match('/^[a-z0-9_-]{1,40}$/D', $rawAfter) === 1 ? $rawAfter : '';
                 $items[] = [
                     'href'       => $genericRoute,
                     'icon'       => self::sanitizeIcon((string) $p['icon']),
@@ -1701,6 +1806,8 @@ final class PluginManager
                     'show'       => true,
                     'pages'      => ['plugin_' . $p['slug'] . '.php'],
                     'uri'        => '/plugins/' . $p['slug'],
+                    'after'      => $after,
+                    'is_plugin'  => true,
                 ];
             }
         }

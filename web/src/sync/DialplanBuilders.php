@@ -259,12 +259,13 @@ function buildCallFromDeviceContext(PDO $db): string
         $pushOn = (bool) $db->query("SELECT 1 FROM sys_mobile_devices WHERE is_active = 1 AND ((fcm_token IS NOT NULL AND fcm_token <> '') OR voip_token IS NOT NULL) AND push_type <> 'none' LIMIT 1")->fetchColumn();
     }
     if ($pushOn) {
-        $wait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '8'))));
+        $wait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '15'))));
+        $waitSteps = $wait * 2;
         $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" != \"\"]?dial)\n";
         $c .= " same => n,System(/usr/local/bin/push_dispatcher.php \${FILTER(0-9,\${EXTEN:4})} \"\${FILTER(0-9+,\${CALLERID(num)})}\" \"\${FILTER(a-zA-Z0-9 ._+-,\${CALLERID(name)})}\" &)\n";
-        $c .= " same => n,Set(PUSH_WAIT={$wait})\n";
+        $c .= " same => n,Set(PUSH_WAIT={$waitSteps})\n";
         $c .= " same => n(wait),GotoIf(\$[0\${PUSH_WAIT} <= 0]?dial)\n";
-        $c .= " same => n,Wait(1)\n";
+        $c .= " same => n,Wait(0.5)\n";
         $c .= " same => n,Set(C_DEV=\${PJSIP_DIAL_CONTACTS(\${EXTEN:4}-mob-webrtc)})\n";
         $c .= " same => n,GotoIf(\$[\"\${C_DEV}\" != \"\"]?dial)\n";
         $c .= " same => n,Set(PUSH_WAIT=\$[0\${PUSH_WAIT} - 1])\n";
@@ -273,5 +274,34 @@ function buildCallFromDeviceContext(PDO $db): string
     $c .= " same => n(dial),GotoIf(\$[\"\${C_DEV}\" = \"\"]?none)\n";
     $c .= " same => n,Dial(\${C_DEV},30)\n";
     $c .= " same => n(none),Hangup()\n\n";
+    return $c;
+}
+
+/**
+ * [sub-mob-push-wake]: parallel Local leg used when an extension has online desk/web phones
+ * AND an offline push-enabled mobile app. Desk/web phones ring immediately while this leg
+ * polls for the mobile contact every 0.5s after push_dispatcher.php fires and dials it as
+ * soon as the iOS/Android app wakes and registers.
+ */
+function buildMobilePushWakeContext(): string
+{
+    $wait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '15'))));
+    $waitSteps = $wait * 2;
+    $c = "; Parallel mobile push-wake dial leg (multi-device extensions)\n";
+    $c .= "[sub-mob-push-wake]\n";
+    $c .= "exten => _X.,1,NoOp(Parallel mobile push wake for \${EXTEN})\n";
+    $c .= " same => n,Set(W_EXT=\${FILTER(0-9,\${EXTEN})})\n";
+    $c .= " same => n,GotoIf(\$[\"\${W_EXT}\" = \"\"]?done)\n";
+    $c .= " same => n,Set(C_MOB=\${PJSIP_DIAL_CONTACTS(\${W_EXT}-mob-webrtc)})\n";
+    $c .= " same => n,GotoIf(\$[\"\${C_MOB}\" != \"\"]?dial)\n";
+    $c .= " same => n,Set(PUSH_WAIT={$waitSteps})\n";
+    $c .= " same => n(loop),GotoIf(\$[0\${PUSH_WAIT} <= 0]?done)\n";
+    $c .= " same => n,Wait(0.5)\n";
+    $c .= " same => n,Set(C_MOB=\${PJSIP_DIAL_CONTACTS(\${W_EXT}-mob-webrtc)})\n";
+    $c .= " same => n,GotoIf(\$[\"\${C_MOB}\" != \"\"]?dial)\n";
+    $c .= " same => n,Set(PUSH_WAIT=\$[0\${PUSH_WAIT} - 1])\n";
+    $c .= " same => n,Goto(loop)\n";
+    $c .= " same => n(dial),Dial(\${C_MOB},30,tTb(sub-callee-jb^s^1))\n";
+    $c .= " same => n(done),Hangup()\n\n";
     return $c;
 }

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/FaxCoverService.php';
 
 /**
  * Fax settings (fax units / DID mapping) service
@@ -18,7 +19,9 @@ class FaxSettingsService {
             DBHelper::delete('sys_did_mappings', 'id', $did_id);
             // The people on the unit's numbers: there is no foreign key to take them along.
             getDB()->prepare('DELETE FROM pbx_fax_number_users WHERE did_mapping_id = ?')->execute([$did_id]);
-            markPendingSync('general_dialplan', 'did_mapping', $did_id, "Fax unit: " . ($dept ?: $did_id) . " (deleted)", 'delete', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('general_dialplan', 'did_mapping', $did_id, "Fax unit: " . ($dept ?: $did_id) . " (deleted)", 'delete', $uid);
+            writeAuditLog('fax', 'fax_unit', $did_id, "Fax unit: " . ($dept ?: $did_id) . " (deleted)", 'delete', $uid);
             return ['success' => true, 'message' => t('srv_fax.dept_deleted')];
         }
         return ['success' => true, 'message' => ''];
@@ -59,6 +62,8 @@ class FaxSettingsService {
         }
         $accounts = [];
         foreach ($users as $u) {
+            $uMode = (string) ($u['fax_cover_mode'] ?? 'inherit');
+            $uTpl = !empty($u['fax_cover_template_id']) ? (int) $u['fax_cover_template_id'] : null;
             $accounts[(int) $u['id']] = [
                 'id' => 'u' . $u['id'], 'user_id' => (int) $u['id'], 'department_name' => (string) $u['full_name'],
                 'numbers' => (string) $u['extension'] !== '' ? [(string) $u['extension']] : [], 'shared' => [], 'linked' => [], 'linked_mail' => 1,
@@ -67,6 +72,8 @@ class FaxSettingsService {
                 'role' => (string) ($u['role'] ?? 'fax_user'),
                 'outbound_group' => (int) ($u['outbound_group'] ?? 1), 'permission_group_id' => (int) ($u['permission_group_id'] ?? 0),
                 'cid_external' => (string) ($u['cid_external'] ?? ''), 'is_active' => (int) ($u['is_active'] ?? 1),
+                'fax_cover_mode' => $uMode, 'fax_cover_template_id' => $uTpl,
+                'fax_cover_choice' => FaxCoverService::formatUnitCoverChoice($uMode, $uTpl),
             ];
         }
         $loose = [];
@@ -77,6 +84,8 @@ class FaxSettingsService {
             // People with an account of their own (a phone, an admin) on this number.
             $linked = array_values(array_diff($all, $members));
             $linkedMail = $linked === [] || array_filter($linked, static fn(int $id): bool => !isset($mailOff[$id])) !== [] ? 1 : 0;
+            $mMode = (string) ($m['fax_cover_mode'] ?? 'inherit');
+            $mTpl = !empty($m['fax_cover_template_id']) ? (int) $m['fax_cover_template_id'] : null;
             foreach ($members as $id) {
                 $accounts[$id]['linked'] = array_values(array_unique(array_merge($accounts[$id]['linked'], $linked)));
                 $accounts[$id]['linked_mail'] = $linkedMail;
@@ -97,6 +106,8 @@ class FaxSettingsService {
                     'numbers' => $number !== '' ? [$number] : [], 'shared' => [], 'linked' => $linked, 'linked_mail' => $linkedMail, 'notification_email' => (string) $m['notification_email'],
                     'username' => '', 'has_password' => false, 'fax_mail' => 1, 'role' => 'fax_user', 'outbound_group' => 1, 'permission_group_id' => 0,
                     'cid_external' => '', 'is_active' => (int) ($m['is_active'] ?? 1),
+                    'fax_cover_mode' => $mMode, 'fax_cover_template_id' => $mTpl,
+                    'fax_cover_choice' => FaxCoverService::formatUnitCoverChoice($mMode, $mTpl),
                 ];
             }
         }
@@ -110,8 +121,8 @@ class FaxSettingsService {
     {
         $db = getDB();
         return self::groupAccounts(
-            $db->query("SELECT id, username, full_name, email, extension, role, password_hash, fax_mail, outbound_group, permission_group_id, cid_external, is_active FROM sys_users WHERE extension_type = 'fax'")->fetchAll(PDO::FETCH_ASSOC),
-            $db->query('SELECT id, department_name, notification_email, did_extension, assigned_user_id, is_active FROM sys_did_mappings ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+            $db->query("SELECT id, username, full_name, email, extension, role, password_hash, fax_mail, outbound_group, permission_group_id, cid_external, is_active, fax_cover_mode, fax_cover_template_id FROM sys_users WHERE extension_type = 'fax'")->fetchAll(PDO::FETCH_ASSOC),
+            $db->query('SELECT id, department_name, notification_email, did_extension, assigned_user_id, is_active, fax_cover_mode, fax_cover_template_id FROM sys_did_mappings ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
             $db->query('SELECT did_mapping_id, user_id, mail FROM pbx_fax_number_users')->fetchAll(PDO::FETCH_ASSOC)
         );
     }
@@ -177,9 +188,12 @@ class FaxSettingsService {
             }
             $linked = array_values(array_intersect(array_map('intval', (array) ($data['linked_users'] ?? [])), array_map('intval', array_column(self::linkableUsers(), 'id'))));
             $linkedMail = empty($data['linked_mail']) ? 0 : 1;
+            $coverChoice = FaxCoverService::parseUnitCoverChoice((string) ($data['fax_cover_choice'] ?? 'inherit'));
+            $coverMode = $coverChoice['mode'];
+            $coverTemplateId = $coverChoice['template_id'];
             // A unit needs no login of its own when people with accounts use it.
             if ($userId === 0 && empty($data['create_login'])) {
-                return self::saveUnit($looseMapping, $name, $numbers, $email, empty($data['is_active']) ? 0 : 1, $linked, $linkedMail);
+                return self::saveUnit($looseMapping, $name, $numbers, $email, empty($data['is_active']) ? 0 : 1, $linked, $linkedMail, $coverMode, $coverTemplateId);
             }
             $password = (string) ($data['password'] ?? '');
             if ($password !== '' && passwordTooShort($password)) {
@@ -213,6 +227,8 @@ class FaxSettingsService {
                 'outbound_group' => max(1, (int) ($data['outbound_group'] ?? 1)),
                 'permission_group_id' => (int) ($data['permission_group_id'] ?? 0) ?: null,
                 'cid_external' => (string) preg_replace('/[^0-9+]/', '', (string) ($data['cid_external'] ?? '')),
+                'fax_cover_mode' => $coverMode,
+                'fax_cover_template_id' => $coverTemplateId,
             ];
             if ($password !== '') {
                 $fields['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
@@ -230,7 +246,7 @@ class FaxSettingsService {
                     $db->prepare('INSERT IGNORE INTO pbx_fax_number_users (did_mapping_id, user_id) VALUES (?, ?)')->execute([$looseMapping, $userId]);
                 }
                 $mailOn = empty($data['fax_mail']) ? 0 : 1;
-                self::setNumbers($userId, $numbers, $name, $mailOn ? $email : '', $active, $mailOn);
+                self::setNumbers($userId, $numbers, $name, $mailOn ? $email : '', $active, $mailOn, $coverMode, $coverTemplateId);
                 self::setLinked($userId, $linked, $linkedMail);
                 $db->commit();
             } catch (\Throwable $e) {
@@ -250,7 +266,7 @@ class FaxSettingsService {
      *
      * @param list<string> $numbers
      */
-    private static function setNumbers(int $userId, array $numbers, string $name, string $email, int $active, int $mail = 1): void
+    private static function setNumbers(int $userId, array $numbers, string $name, string $email, int $active, int $mail = 1, string $coverMode = 'inherit', ?int $coverTemplateId = null): void
     {
         $db = getDB();
         $current = $db->prepare('SELECT m.id, m.did_extension FROM sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id WHERE f.user_id = ?');
@@ -263,13 +279,13 @@ class FaxSettingsService {
         foreach ($numbers as $number) {
             $mappingId = (int) DBHelper::fetchColumn('SELECT id FROM sys_did_mappings WHERE did_extension = ? LIMIT 1', [$number]);
             if ($mappingId === 0) {
-                $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, assigned_user_id, is_active) VALUES (?, ?, ?, ?, ?)')
-                    ->execute([$name, $email, $number, $userId, $active]);
+                $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, assigned_user_id, is_active, fax_cover_mode, fax_cover_template_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$name, $email, $number, $userId, $active, $coverMode, $coverTemplateId]);
                 $mappingId = (int) $db->lastInsertId();
             }
             $db->prepare('INSERT INTO pbx_fax_number_users (did_mapping_id, user_id, mail) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE mail = VALUES(mail)')->execute([$mappingId, $userId, $mail]);
         }
-        self::tidyNumbers($userId, $name, $email);
+        self::tidyNumbers($userId, $name, $email, $coverMode, $coverTemplateId);
     }
 
     /**
@@ -314,7 +330,7 @@ class FaxSettingsService {
      * @param list<string> $numbers
      * @param list<int> $linked
      */
-    private static function saveUnit(int $mappingId, string $name, array $numbers, string $email, int $active, array $linked, int $linkedMail): string
+    private static function saveUnit(int $mappingId, string $name, array $numbers, string $email, int $active, array $linked, int $linkedMail, string $coverMode = 'inherit', ?int $coverTemplateId = null): string
     {
         $db = getDB();
         if ($mappingId > 0) {
@@ -323,13 +339,15 @@ class FaxSettingsService {
             if ($conflict) {
                 throw new \Exception(sprintf(t('internal_number.err_used_choose'), $first, (string) ($conflict['department_name'] ?: $first)));
             }
-            $db->prepare('UPDATE sys_did_mappings SET department_name = ?, notification_email = ?, did_extension = ?, is_active = ? WHERE id = ?')->execute([$name, $email, $first, $active, $mappingId]);
+            $db->prepare('UPDATE sys_did_mappings SET department_name = ?, notification_email = ?, did_extension = ?, is_active = ?, fax_cover_mode = ?, fax_cover_template_id = ? WHERE id = ?')
+                ->execute([$name, $email, $first, $active, $coverMode, $coverTemplateId, $mappingId]);
             self::setMappingLinked($mappingId, $linked, $linkedMail);
         }
         foreach ($numbers as $number) {
             $existing = (int) DBHelper::fetchColumn('SELECT id FROM sys_did_mappings WHERE did_extension = ? LIMIT 1', [$number]);
             if ($existing === 0) {
-                $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, is_active) VALUES (?, ?, ?, ?)')->execute([$name, $email, $number, $active]);
+                $db->prepare('INSERT INTO sys_did_mappings (department_name, notification_email, did_extension, is_active, fax_cover_mode, fax_cover_template_id) VALUES (?, ?, ?, ?, ?, ?)')
+                    ->execute([$name, $email, $number, $active, $coverMode, $coverTemplateId]);
                 $existing = (int) $db->lastInsertId();
                 self::setMappingLinked($existing, $linked, $linkedMail);
             } else {
@@ -344,7 +362,7 @@ class FaxSettingsService {
     }
 
     /** Numbers without users go; a number with one user follows that user's name and address. */
-    private static function tidyNumbers(?int $userId = null, string $name = '', string $email = ''): void
+    private static function tidyNumbers(?int $userId = null, string $name = '', string $email = '', ?string $coverMode = null, ?int $coverTemplateId = null): void
     {
         $db = getDB();
         $db->exec('DELETE m FROM sys_did_mappings m LEFT JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id WHERE f.user_id IS NULL AND m.assigned_user_id IS NOT NULL');
@@ -353,8 +371,13 @@ class FaxSettingsService {
         $db->exec('UPDATE sys_did_mappings m SET m.assigned_user_id = COALESCE((' . sprintf($faxUsers, 'MIN(f.user_id)') . ' AND u.is_active = 1), (' . sprintf($faxUsers, 'MIN(f.user_id)') . ')) WHERE EXISTS (SELECT 1 FROM pbx_fax_number_users f WHERE f.did_mapping_id = m.id)');
         $db->exec('UPDATE sys_did_mappings m SET m.is_active = EXISTS (' . sprintf($faxUsers, '1') . ' AND u.is_active = 1) WHERE EXISTS (' . sprintf($faxUsers, '1') . ')');
         if ($userId !== null) {
-            $db->prepare('UPDATE sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id SET m.department_name = ?, m.notification_email = ?
-                WHERE f.user_id = ? AND (SELECT COUNT(*) FROM pbx_fax_number_users g WHERE g.did_mapping_id = m.id) = 1')->execute([$name, $email, $userId]);
+            if ($coverMode !== null) {
+                $db->prepare('UPDATE sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id SET m.department_name = ?, m.notification_email = ?, m.fax_cover_mode = ?, m.fax_cover_template_id = ?
+                    WHERE f.user_id = ? AND (SELECT COUNT(*) FROM pbx_fax_number_users g WHERE g.did_mapping_id = m.id) = 1')->execute([$name, $email, $coverMode, $coverTemplateId, $userId]);
+            } else {
+                $db->prepare('UPDATE sys_did_mappings m JOIN pbx_fax_number_users f ON f.did_mapping_id = m.id SET m.department_name = ?, m.notification_email = ?
+                    WHERE f.user_id = ? AND (SELECT COUNT(*) FROM pbx_fax_number_users g WHERE g.did_mapping_id = m.id) = 1')->execute([$name, $email, $userId]);
+            }
         }
     }
 
@@ -384,7 +407,9 @@ class FaxSettingsService {
             } else {
                 throw new \Exception(t('fax_settings.err_missing'));
             }
-            markPendingSync('general_dialplan', 'did_mapping', (int) $m[1], "Fax unit: {$key}", 'update', $_SESSION['user_id'] ?? null);
+            $uid = $_SESSION['user_id'] ?? null;
+            markPendingSync('general_dialplan', 'did_mapping', (int) $m[1], "Fax unit: {$key}", 'update', $uid);
+            writeAuditLog('fax', str_starts_with($key, 'u') ? 'fax_account' : 'fax_unit', (int) $m[1], "Fax unit toggled: {$key}", 'update', $uid);
             return t('fax_settings.account_toggled');
         });
     }
@@ -410,7 +435,10 @@ class FaxSettingsService {
         self::tidyNumbers();
         $db->prepare('UPDATE sys_did_mappings SET assigned_user_id = NULL WHERE assigned_user_id = ?')->execute([$userId]);
         $db->prepare('DELETE FROM pbx_fax_cover_templates WHERE user_id = ?')->execute([$userId]);
-        markPendingSync('general_dialplan', 'did_mapping', $userId, 'Fax unit deleted', 'delete', $_SESSION['user_id'] ?? null);
+        $uid = $_SESSION['user_id'] ?? null;
+        $label = (string) (DBHelper::fetchColumn('SELECT full_name FROM sys_users WHERE id = ?', [$userId]) ?: "#{$userId}");
+        markPendingSync('general_dialplan', 'did_mapping', $userId, "Fax unit: {$label} (deleted)", 'delete', $uid);
+        writeAuditLog('fax', 'fax_account', $userId, "Fax account: {$label} (deleted)", 'delete', $uid);
         return UserService::deleteUser($userId, $csrf);
     }
 

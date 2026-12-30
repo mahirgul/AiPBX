@@ -216,20 +216,22 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     }
 
     if ($hasMobileDevice) {
-        $pushWait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '8'))));
+        $pushWait = max(3, min(30, intval(getSystemSetting('push_wait_seconds', '15'))));
+        $pushWaitSteps = $pushWait * 2;
         $lines[] = " same => n,GotoIf(\$[\"\${C_MOB}\" != \"\"]?lbl_has_mob_{$lbl})";
         $lines[] = " same => n,Set(PUSH_CNUM=\${FILTER(0-9+,\${CALLERID(num)})})";
         $lines[] = " same => n,Set(PUSH_CNAM=\${FILTER(a-zA-Z0-9 ._+-,\${CALLERID(name)})})";
         $lines[] = " same => n,System(/usr/local/bin/push_dispatcher.php {$ext} \"\${PUSH_CNUM}\" \"\${PUSH_CNAM}\" &)";
-        $lines[] = " same => n,GotoIf(\$[\"\${C_SIP}\" != \"\" | \"\${C_WEB}\" != \"\"]?lbl_has_mob_{$lbl})";
+        $lines[] = " same => n,GotoIf(\$[\"\${C_SIP}\" != \"\" | \"\${C_WEB}\" != \"\"]?lbl_mob_par_{$lbl})";
         $lines[] = " same => n,Ringing()";
-        $lines[] = " same => n,Set(PUSH_WAIT={$pushWait})";
+        $lines[] = " same => n,Set(PUSH_WAIT={$pushWaitSteps})";
         $lines[] = " same => n(push_loop_{$lbl}),GotoIf(\$[0\${PUSH_WAIT} <= 0]?lbl_has_mob_{$lbl})";
-        $lines[] = " same => n,Wait(1)";
+        $lines[] = " same => n,Wait(0.5)";
         $lines[] = " same => n,Set(C_MOB=\${PJSIP_DIAL_CONTACTS({$ext}-mob-webrtc)})";
         $lines[] = " same => n,GotoIf(\$[\"\${C_MOB}\" != \"\"]?lbl_has_mob_{$lbl})";
         $lines[] = " same => n,Set(PUSH_WAIT=\$[0\${PUSH_WAIT} - 1])";
         $lines[] = " same => n,Goto(push_loop_{$lbl})";
+        $lines[] = " same => n(lbl_mob_par_{$lbl}),Set(C_MOB=Local/{$ext}@sub-mob-push-wake/n)";
         $lines[] = " same => n(lbl_has_mob_{$lbl}),NoOp(Mobile device check done)";
     }
 

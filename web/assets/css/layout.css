@@ -197,14 +197,18 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     flex-direction: column;
     gap: 6px;
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
     padding: 10px 8px 20px 8px;
+    interpolate-size: allow-keywords;
 }
 
 .nav-group {
     display: flex;
     flex-direction: column;
+    flex-shrink: 0;
 }
 
 .nav-toggle-btn {
@@ -268,22 +272,23 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     display: flex;
     flex-direction: column;
     gap: 3px;
+    flex-shrink: 0;
     padding-left: 14px;
     margin-top: 0;
     border-left: 2px solid var(--border-color);
     margin-left: 18px;
-    max-height: 0;
+    block-size: 0;
     opacity: 0;
     overflow: hidden;
     visibility: hidden;
-    transition: max-height 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transition: block-size 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
                 opacity 0.22s ease,
                 margin-top 0.22s ease,
                 visibility 0.28s ease;
 }
 
 .nav-group.open .nav-submenu {
-    max-height: 1200px; /* fits any group; 380px cut the 11th admin item */
+    block-size: auto;
     opacity: 1;
     margin-top: 4px;
     visibility: visible;
@@ -327,6 +332,41 @@ html:not([data-theme="light"]) .brand-logo-dark { display: block !important; }
     color: var(--primary);
     font-weight: 600;
     border-left: 3px solid var(--primary);
+}
+
+/* Distinct soft-blue tint for plugin menu buttons (takes zero extra horizontal space) */
+.nav-link.is-plugin,
+.topbar-nav-item.is-plugin {
+    background-color: rgba(37, 99, 235, 0.09);
+    border: 1px solid rgba(37, 99, 235, 0.22);
+    color: var(--text-main);
+}
+
+html[data-theme="dark"] .nav-link.is-plugin,
+html[data-theme="dark"] .topbar-nav-item.is-plugin {
+    background-color: rgba(59, 130, 246, 0.14);
+    border-color: rgba(59, 130, 246, 0.28);
+}
+
+.nav-link.is-plugin:hover,
+.topbar-nav-item.is-plugin:hover {
+    background-color: rgba(37, 99, 235, 0.16);
+    border-color: rgba(37, 99, 235, 0.38);
+    color: var(--text-main);
+}
+
+html[data-theme="dark"] .nav-link.is-plugin:hover,
+html[data-theme="dark"] .topbar-nav-item.is-plugin:hover {
+    background-color: rgba(59, 130, 246, 0.24);
+    border-color: rgba(96, 165, 250, 0.48);
+}
+
+.nav-link.is-plugin.active,
+.topbar-nav-item.is-plugin.active {
+    background-color: rgba(37, 99, 235, 0.20);
+    border-color: rgba(37, 99, 235, 0.45);
+    border-left: 3px solid #2563eb;
+    color: var(--primary);
 }
 
 /* Main Content Area */

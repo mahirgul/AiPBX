@@ -23,7 +23,7 @@ class PushSettingsRepository extends BaseRepository
             'push_fcm_app_id' => '',
             'push_fcm_api_key' => '',
             'push_fcm_sender_id' => '',
-            'push_wait_seconds' => '8',
+            'push_wait_seconds' => '15',
             'push_apns_enabled' => '1',
             'push_apns_mode' => 'relay',
             'push_apns_key_id' => '',

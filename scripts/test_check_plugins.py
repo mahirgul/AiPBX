@@ -667,6 +667,68 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_core_rbac_and_audit_contract_checks(self):
+        slug = "contract-plugin"
+
+        # Valid core RBAC module/action and valid audit domains pass (including commented-out/test invalid refs)
+        valid_files = {
+            "plugin.json": valid_manifest(slug),
+            "lib/helper.php": (
+                "<?php\n"
+                "// hasModulePermission('cc_reports', 'view');\n"
+                "/* writeAuditLog('fake_domain', 'x', 1, 'y', 'update'); */\n"
+                "if (hasModulePermission('cdr_reports', 'access') && hasModulePermission('plugins', 'edit')) {\n"
+                "    writeAuditLog('plugins', 'item', 1, 'ok', 'update');\n"
+                "    writeAuditLog('ai-engineer', 'turn', 1, 'ok', 'create');\n"
+                "}\n"
+            ),
+            "tests/mock_test.php": "<?php hasModulePermission('nonexistent_mock', 'delete'); writeAuditLog('mock_dom', 'x', 1, 'y');\n",
+        }
+        with TempPluginTree(slug, valid_files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+        # Unknown RBAC module key (e.g. 'cdr_reports.php' or stale 'cc_reports') is rejected
+        for bad_mod in ("cdr_reports.php", "cc_reports", "ivr_data_steps"):
+            with TempPluginTree(slug, {
+                "plugin.json": valid_manifest(slug),
+                "lib/bad.php": f"<?php hasModulePermission('{bad_mod}', 'access');\n",
+            }) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate())
+                self.assertTrue(any("unknown RBAC module key" in e and bad_mod in e for e in v.errors), v.errors)
+
+        # Unsupported action on a valid view/access-only module is rejected
+        with TempPluginTree(slug, {
+            "plugin.json": valid_manifest(slug),
+            "lib/bad_act.php": "<?php requireModulePermission('queue_reports', 'delete');\n",
+        }) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("unsupported RBAC action 'delete' for module 'queue_reports'" in e for e in v.errors), v.errors)
+
+        # Unknown audit domain is rejected
+        with TempPluginTree(slug, {
+            "plugin.json": valid_manifest(slug),
+            "lib/bad_audit.php": "<?php writeAuditLog('unregistered_plugin_domain', 'x', 1, 'label', 'update');\n",
+        }) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("unknown audit domain 'unregistered_plugin_domain'" in e for e in v.errors), v.errors)
+
+        # Shared picker types (roles, users, extensions) are accepted in settings_schema
+        picker_manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "allowed_roles", "label": "Roles", "type": "roles"},
+                {"key": "allowed_users", "label": "Users", "type": "users"},
+                {"key": "allowed_exts", "label": "Extensions", "type": "extensions"},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": picker_manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

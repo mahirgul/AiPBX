@@ -410,8 +410,8 @@ function getModuleKeyForPage($page = null) {
         'dial_permissions.php' => 'dial_permissions',
         'time_conditions.php'   => 'time_conditions',
         'ivrs.php'              => 'ivrs',
-        // SQL against the external databases: administrators only, like them.
-        'ivr_data_steps.php'    => 'external_dbs',
+        // Dynamic Routing (/dynamic-routing): admin-only under PBX Management.
+        'ivr_data_steps.php'    => 'dynamic_routing',
         // Code that runs on the server: administrators only, like scheduled tasks.
         'agi_scripts.php'       => 'scheduled_tasks',
         'extensions.php'        => 'extensions',
@@ -722,7 +722,7 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
     // 'ai_local', 'ai_cloud': installs software as root, downloads models, and holds paid cloud AI API keys.
     // 'builtin_ai_agent': the built-in agent runs database queries and tools for callers.
     // Keep in sync with RoleRepository::modulesDefinition() 'admin_only' (RbacTest checks it).
-    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
+    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'dynamic_routing', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
         return $role === 'admin';
     }
 
@@ -943,7 +943,7 @@ function requireRole($allowed_roles) {
         }
         $readOnlyAllowed = in_array('read_only_admin', $allowed_roles, true);
         if ($readOnlyAllowed) {
-            $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'cc_reports'];
+            $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'queue_reports', 'queue_logs', 'pause_reports'];
             foreach ($cc_modules as $cm) {
                 if (hasModulePermission($cm, 'access') || hasModulePermission($cm, 'view')) {
                     return;

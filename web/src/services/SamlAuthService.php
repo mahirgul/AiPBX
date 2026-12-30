@@ -776,7 +776,18 @@ XML;
             return null;
         }
 
-        return self::findUserByEmail($cleanEmail);
+        $created = self::findUserByEmail($cleanEmail);
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog(
+                'security',
+                'user_account',
+                (string) ($created['id'] ?? 0),
+                "SAML JIT user provisioned: {$finalUsername} ({$cleanEmail}, role: {$role})",
+                'create',
+                null
+            );
+        }
+        return $created;
     }
 
     /**

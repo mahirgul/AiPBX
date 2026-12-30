@@ -4,6 +4,10 @@
 /** Ticks the extra roles of a user; the main role cannot be an extra one as well. */
 function setUserExtraRoles(roles) {
     const main = document.getElementById('modal_role').value;
+    if (window.UIHelper && typeof UIHelper.setCheckPickerValues === 'function') {
+        UIHelper.setCheckPickerValues('modal_extra_roles', roles, { disabledValues: [main] });
+        return;
+    }
     document.querySelectorAll('#modal_extra_roles input[type="checkbox"]').forEach(cb => {
         cb.checked = roles.includes(cb.value) && cb.value !== main;
         cb.disabled = cb.value === main;

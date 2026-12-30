@@ -49,8 +49,10 @@ class ConnectionsController extends BaseController
         static::renderPage('connections/index', [
             'connections' => ConnectionService::all(),
             'pack' => $pack,
+        ], [
+            'title' => t('connections.title'),
             'message' => $message,
             'error' => $error,
-        ], ['title' => t('connections.title')]);
+        ]);
     }
 }

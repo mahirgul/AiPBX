@@ -160,9 +160,9 @@ abstract class BaseController
         if ($module === 'plugin_apps' || $module === 'security') {
             // plugin_apps: every signed-in user may reach /apps/<slug>; the plugin's user/visible.php decides.
             // security: every signed-in user manages their own password, 2FA, and passkeys on /security.
-        } elseif ($module === 'cdr_reports') {
-            if (!hasModulePermission('cdr_reports', 'view') && !hasModulePermission('cc_reports', 'view')) {
-                requireModulePermission('cdr_reports', 'view');
+        } elseif ($module === 'queue_reports' || $module === 'queue_logs') {
+            if (!hasModulePermission('queue_reports', 'view') && !hasModulePermission('queue_logs', 'view')) {
+                requireModulePermission($module, 'view');
             }
         } else {
             requireModulePermission($module, 'view');

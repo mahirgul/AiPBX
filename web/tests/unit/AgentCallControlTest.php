@@ -104,6 +104,12 @@ final class AgentCallControlTest extends TestCase
         $this->assertStringNotContainsString('-webrtc)}&', $conf);
         $this->assertDoesNotMatchRegularExpression('/PJSIP_DIAL_CONTACTS\(\$\{EXTEN:4\}-webrtc\)/', $conf,
             'The browser phone is never rung by a call placed from the desk phone or the app');
+
+        $wakeConf = buildMobilePushWakeContext();
+        $this->assertStringContainsString('[sub-mob-push-wake]', $wakeConf);
+        $this->assertStringContainsString('Wait(0.5)', $wakeConf);
+        $this->assertStringContainsString('${PJSIP_DIAL_CONTACTS(${W_EXT}-mob-webrtc)}', $wakeConf);
+        $this->assertStringContainsString('Dial(${C_MOB},30,tTb(sub-callee-jb^s^1))', $wakeConf);
     }
 
     public function testUserAllowedCallDeviceEnforcesAllowedPhoneMode(): void

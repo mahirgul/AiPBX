@@ -212,3 +212,68 @@ func TestLeavingAdminsAtOnceLeaveAnAdmin(t *testing.T) {
 		}
 	}
 }
+
+// Group system events store neutral English fallback text plus structured actor_name/target_name
+// metadata, and legacy DB rows missing actor_name/target_name are enriched on read so every
+// client can render them in its own UI language.
+func TestGroupSystemEventsEnrichNamesAndExposeConversationLastEvent(t *testing.T) {
+	a, b := testExtensions(t)
+
+	conv, sysMsg, err := CreateGroupConversation("Intl Group", a, "", "", []string{b})
+	if err != nil {
+		t.Fatalf("CreateGroupConversation: %v", err)
+	}
+	defer removeTestConversation(conv.ID)
+
+	if sysMsg == nil || !strings.Contains(sysMsg.Message, `created the group "Intl Group"`) {
+		t.Fatalf("expected neutral English group_created message, got %+v", sysMsg)
+	}
+	if conv.LastSystemEvent != "group_created" {
+		t.Fatalf("expected LastSystemEvent=group_created, got %q", conv.LastSystemEvent)
+	}
+	var createMeta map[string]string
+	if err := json.Unmarshal([]byte(conv.LastSystemMeta), &createMeta); err != nil || createMeta["actor_name"] == "" || createMeta["value"] != "Intl Group" {
+		t.Fatalf("expected actor_name and value in group_created meta, got %q (%v)", conv.LastSystemMeta, err)
+	}
+
+	// Simulate a legacy DB row written in Turkish with only actor/target extensions in system_meta.
+	legacyMeta := `{"actor":"` + a + `","target":"` + b + `"}`
+	if _, err := db.Exec(`
+		INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, system_event, system_meta, created_at)
+		VALUES (?, ?, 'system', 'Legacy Turkish text', 'member_added', ?, NOW())
+	`, conv.ID, a, legacyMeta); err != nil {
+		t.Fatalf("insert legacy system message: %v", err)
+	}
+
+	convs, err := GetConversations(a)
+	if err != nil {
+		t.Fatalf("GetConversations: %v", err)
+	}
+	var found *Conversation
+	for i := range convs {
+		if convs[i].ID == conv.ID {
+			found = &convs[i]
+			break
+		}
+	}
+	if found == nil || found.LastSystemEvent != "member_added" {
+		t.Fatalf("expected LastSystemEvent=member_added from GetConversations, got %+v", found)
+	}
+	var lastMeta map[string]string
+	if err := json.Unmarshal([]byte(found.LastSystemMeta), &lastMeta); err != nil {
+		t.Fatalf("invalid enriched LastSystemMeta %q: %v", found.LastSystemMeta, err)
+	}
+	if lastMeta["actor_name"] == "" || lastMeta["target_name"] == "" {
+		t.Fatalf("expected legacy LastSystemMeta to be enriched with actor_name & target_name, got %v", lastMeta)
+	}
+
+	msgs, err := GetMessages(conv.ID, 20, 0)
+	if err != nil || len(msgs) < 2 {
+		t.Fatalf("GetMessages: len=%d err=%v", len(msgs), err)
+	}
+	lastMsg := msgs[len(msgs)-1]
+	var msgMeta map[string]string
+	if err := json.Unmarshal([]byte(lastMsg.SystemMeta), &msgMeta); err != nil || msgMeta["actor_name"] == "" || msgMeta["target_name"] == "" {
+		t.Fatalf("expected legacy GetMessages system_meta to be enriched, got %q (%v)", lastMsg.SystemMeta, err)
+	}
+}

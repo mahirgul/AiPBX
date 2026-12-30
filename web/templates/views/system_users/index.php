@@ -336,17 +336,27 @@
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('system_users.field_extra_roles'); ?></label>
-                    <input type="hidden" name="extra_roles_sent" value="1">
-                    <div class="u-d-flex u-wrap u-gap-12" id="modal_extra_roles">
-                        <?php foreach ($all_roles as $r_item): ?>
-                            <label class="u-d-flex u-ai-center u-gap-6 u-pointer u-fs-13">
-                                <input type="checkbox" name="extra_roles[]" value="<?php echo htmlspecialchars($r_item['role_key']); ?>">
-                                <span><?php echo htmlspecialchars($r_item['role_name']); ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
-                    <small class="u-muted u-fs-11"><?php echo t('system_users.extra_roles_help'); ?></small>
+                    <label class="form-label"><?php echo t('system_users.field_extra_roles'); ?> <?php echo uiHint(t('system_users.extra_roles_help')); ?></label>
+                    <?php
+                    $suRoleItems = [];
+                    foreach ($all_roles as $r_item) {
+                        $rk = (string) ($r_item['role_key'] ?? '');
+                        if ($rk === '') continue;
+                        $suRoleItems[] = [
+                            'value' => $rk,
+                            'label' => (string) ($r_item['role_name'] ?? $rk),
+                            'sub' => $rk,
+                        ];
+                    }
+                    echo uiCheckPicker([
+                        'name' => 'extra_roles[]',
+                        'id' => 'modal_extra_roles',
+                        'sent_field' => 'extra_roles_sent',
+                        'items' => $suRoleItems,
+                        'columns' => 'compact',
+                        'max_height' => 170,
+                    ]);
+                    ?>
                 </div>
 
                 <div class="u-grid-3">

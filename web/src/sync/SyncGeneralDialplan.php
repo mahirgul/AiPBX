@@ -351,6 +351,7 @@ function buildGeneralDialplanConf(PDO $db): string {
     $conf .= "include => from-internal-web\n";
     $conf .= "include => from-internal-pbx\n\n";
     $conf .= buildCallFromDeviceContext($db);
+    $conf .= buildMobilePushWakeContext();
 
     // Transfer sandbox for external/inbound callers (set via TRANSFER_CONTEXT on trunk/widget entry)
     $conf .= "; Transfer denial context for untrusted external/inbound callers\n";

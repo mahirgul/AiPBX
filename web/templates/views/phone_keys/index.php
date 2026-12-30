@@ -103,13 +103,25 @@ for ($page = 0; $page < PhoneModels::pageCount($model); $page++) {
         <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
         <p class="text-muted u-fs-12"><?php echo t('phones.keys_copy_desc'); ?></p>
         <div class="form-group">
-            <select name="to_users[]" class="form-control" multiple size="8">
-                <?php foreach ($users as $u): ?>
-                    <?php if ((int) $u['id'] !== (int) $user['id']): ?>
-                        <option value="<?php echo (int) $u['id']; ?>"><?php echo htmlspecialchars($u['extension'] . ' — ' . $u['full_name']); ?></option>
-                    <?php endif; ?>
-                <?php endforeach; ?>
-            </select>
+            <?php
+            $pkCopyItems = [];
+            foreach ($users as $u) {
+                if ((int) $u['id'] === (int) $user['id']) continue;
+                $full = trim((string) ($u['full_name'] ?? ''));
+                $ext = trim((string) ($u['extension'] ?? ''));
+                $pkCopyItems[] = [
+                    'value' => (string) ((int) $u['id']),
+                    'label' => $full !== '' ? $full : $ext,
+                    'sub' => $ext,
+                ];
+            }
+            echo uiCheckPicker([
+                'name' => 'to_users[]',
+                'id' => 'phone_keys_to_users',
+                'items' => $pkCopyItems,
+                'max_height' => 220,
+            ]);
+            ?>
         </div>
         <button type="submit" name="copy_keys" value="1" class="btn btn-secondary"><i class="fas fa-copy"></i> <?php echo t('phones.keys_copy_btn'); ?></button>
     </form>

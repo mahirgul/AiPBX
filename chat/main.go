@@ -22,6 +22,7 @@ func main() {
 	if err := InitDB(cfg); err != nil {
 		log.Fatalf("[DB] Failed to connect: %v", err)
 	}
+	retireLegacyMobileInboxConversations()
 
 	setPushSecret(cfg.SecretKey)
 

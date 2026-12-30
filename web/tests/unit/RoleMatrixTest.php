@@ -95,10 +95,15 @@ final class RoleMatrixTest extends TestCase
         $files = new RegexIterator(new RecursiveIteratorIterator(new RecursiveDirectoryIterator(self::ROOT)), '/\.php$/');
         foreach ($files as $f) {
             $path = (string) $f;
-            if (str_contains($path, '/vendor/') || str_contains($path, '/tests/')) {
+            if (str_contains($path, '/vendor/') || str_contains($path, '/tests/') || str_contains($path, '/.phpstan-cache/')) {
                 continue;
             }
-            preg_match_all("/(?:hasModulePermission|requireModulePermission|requireModule)\(\s*'([a-z_]+)'\s*,\s*'(edit|delete)'/", (string) file_get_contents($path), $m, PREG_SET_ORDER);
+            $src = (string) file_get_contents($path);
+            preg_match_all("/(?:hasModulePermission|requireModulePermission|requireModule)\(\s*'([a-z0-9_.-]+)'/", $src, $allMods);
+            foreach (array_unique($allMods[1]) as $module) {
+                $this->assertArrayHasKey($module, $def, "Unknown module key '{$module}' checked in " . basename($path));
+            }
+            preg_match_all("/(?:hasModulePermission|requireModulePermission|requireModule)\(\s*'([a-z_]+)'\s*,\s*'(edit|delete)'/", $src, $m, PREG_SET_ORDER);
             foreach ($m as [, $module, $action]) {
                 if (isset($def[$module])) {
                     $this->assertContains($action, $def[$module]['actions'], "{$module}: '{$action}' is checked in " . basename($path) . ' but has no column');
@@ -141,9 +146,13 @@ final class RoleMatrixTest extends TestCase
         }
         $en = require self::ROOT . '/lang/en.php';
         $tr = require self::ROOT . '/lang/tr.php';
-        foreach (['roles.group_troubleshooting', 'roles.module_troubleshooting', 'roles.module_call_modifiers'] as $key) {
+        foreach (['roles.group_troubleshooting', 'roles.module_troubleshooting', 'roles.module_call_modifiers', 'roles.module_dynamic_routing'] as $key) {
             $this->assertArrayHasKey($key, $en);
             $this->assertArrayHasKey($key, $tr);
+        }
+        foreach (array_keys(RoleRepository::modulesDefinition()) as $modKey) {
+            $this->assertArrayHasKey('roles.module_' . $modKey, $en, "Missing EN translation for roles.module_{$modKey}");
+            $this->assertArrayHasKey('roles.module_' . $modKey, $tr, "Missing TR translation for roles.module_{$modKey}");
         }
     }
 

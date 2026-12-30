@@ -22,6 +22,7 @@
 
     const PRESENCE_META = {
         available: { icon: 'fa-check', key: 'js.contacts.st_available' },
+        standby: { icon: 'fa-bell', key: 'js.contacts.st_standby' },
         busy: { icon: 'fa-minus', key: 'js.contacts.st_busy' },
         ringing: { icon: 'fa-bell', key: 'js.contacts.st_ringing' },
         dnd: { icon: 'fa-ban', key: 'js.contacts.st_dnd' },
@@ -58,6 +59,8 @@
         if (state.status !== 'all') {
             if (state.status === 'busy') {
                 if (c.presence !== 'busy' && c.presence !== 'ringing') return false;
+            } else if (state.status === 'available') {
+                if (c.presence !== 'available' && c.presence !== 'standby') return false;
             } else if (c.presence !== state.status) {
                 return false;
             }
@@ -179,7 +182,7 @@
                 ? `<button type="button" class="contact-action-btn is-transfer" data-action="transfer" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.transfer'))}" aria-label="${escapeHtml(__('js.contacts.transfer'))}"><i class="fas fa-exchange-alt"></i></button>
                    ${consultBtn}`
                 : `<button type="button" class="contact-action-btn" data-action="call" data-ext="${escapeHtml(c.extension)}" title="${escapeHtml(__('js.contacts.call'))}" aria-label="${escapeHtml(__('js.contacts.call'))}"><i class="fas fa-phone"></i></button>`;
-            const dimmed = inCall && p !== 'available' ? ' is-not-available' : '';
+            const dimmed = inCall && p !== 'available' && p !== 'standby' ? ' is-not-available' : '';
             const chatBtn = state.canChat
                 ? `<a class="contact-action-btn" href="/chat?ext=${encodeURIComponent(c.extension)}" title="${escapeHtml(__('js.contacts.chat'))}" aria-label="${escapeHtml(__('js.contacts.chat'))}"><i class="fas fa-comment-dots"></i></a>`
                 : '';

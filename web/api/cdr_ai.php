@@ -19,7 +19,8 @@ $role = userEffectiveRole();
 
 if ($role !== 'admin'
     && !hasModulePermission('cdr_reports', 'view')
-    && !hasModulePermission('cc_reports', 'view')
+    && !hasModulePermission('queue_reports', 'view')
+    && !hasModulePermission('queue_logs', 'view')
     && !hasModulePermission('my_phone', 'view')) {
     http_response_code(403);
     echo json_encode(['ok' => false, 'error' => 'Access denied']);
@@ -92,7 +93,6 @@ if ($method === 'POST') {
     }
     $canEditAi = ($role === 'admin')
         || hasModulePermission('cdr_reports', 'edit')
-        || hasModulePermission('cc_reports', 'edit')
         || hasModulePermission('ai_call_analysis', 'edit');
     $canTriggerAi = $canEditAi || ($isOwnCall && hasModulePermission('my_phone', 'edit'));
     if (!$canTriggerAi) {

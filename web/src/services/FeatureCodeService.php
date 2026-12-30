@@ -15,8 +15,13 @@ class FeatureCodeService {
             $id = intval($data['feature_id'] ?? 0);
             $title = trim($data['title'] ?? '');
             $code = trim($data['code'] ?? '');
-            $roles_in = array_filter(array_map('trim', explode(',', $data['allowed_roles'] ?? '')));
-            $roles_in = array_values(array_intersect($roles_in, $valid_role_keys));
+            $raw_roles = $data['allowed_roles'] ?? [];
+            if (is_array($raw_roles)) {
+                $roles_in = array_filter(array_map(static fn($v): string => trim((string) $v), $raw_roles));
+            } else {
+                $roles_in = array_filter(array_map('trim', explode(',', (string) $raw_roles)));
+            }
+            $roles_in = array_values(array_unique(array_intersect($roles_in, $valid_role_keys)));
             $allowed_roles = !empty($roles_in) ? implode(',', $roles_in) : null;
             $is_active = PBXHelper::boolFlag($data, 'is_active', 0);
 

@@ -1,18 +1,23 @@
 <?php
-/** @var string $csrf @var list<array<string, mixed>> $reasons */
+/**
+ * Break Reasons tab pane inside templates/views/pause_reports/index.php.
+ *
+ * @var string $csrf
+ * @var list<array<string, mixed>> $reasons
+ */
+$canEditReasons = hasModulePermission('pause_reports', 'edit');
 ?>
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-mug-hot', t('pause_reports.col_reason', 'Break Reasons'), 'pauseReasonsHelpBox'); ?>
-    <?php echo uiPageHeaderActions(); ?>
-        <a href="/pause-reports" class="btn btn-secondary btn-sm"><i class="fas fa-chart-column"></i> <?php echo h(t('pause_reports.title')); ?></a>
-        <button type="button" class="btn btn-primary btn-sm" onclick="openPauseReasonModal(null)">
-            <i class="fas fa-plus-circle"></i> <?php echo h(t('common.add_new')); ?>
-        </button>
-    <?php echo uiPageHeaderClose(); ?>
-
-    <?php echo uiHelpBoxOpen('pauseReasonsHelpBox', t('pause_reports.col_reason', 'Break Reasons')); ?>
-        <?php echo h(t('pause_reports.help_body')); ?>
-    <?php echo uiHelpBoxClose(); ?>
+    <div class="card-header">
+        <div class="card-title"><i class="fas fa-mug-hot"></i> <?php echo h(t('pause_reports.tab_reasons', 'Break Reasons')); ?></div>
+        <div class="page-actions">
+            <?php if ($canEditReasons): ?>
+                <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="openPauseReasonModal(null)" data-tip="<?php echo h(t('common.add_new')); ?>" aria-label="<?php echo h(t('common.add_new')); ?>">
+                    <i class="fas fa-plus" aria-hidden="true"></i>
+                </button>
+            <?php endif; ?>
+        </div>
+    </div>
 
     <?php echo uiTableOpen([
         ['label' => '#', 'class' => 'u-w-60'],
@@ -31,27 +36,32 @@
                         <?php if (!empty($r['max_minutes'])): ?>
                             <span class="badge badge-info u-fs-11 u-ml-6"><?php echo (int) $r['max_minutes']; ?> <?php echo h(t('common.min_short')); ?></span>
                             <?php if (!empty($r['warn_on_exceed'])): ?>
-                                <span class="badge badge-warning u-fs-11" title="<?php echo h(t('pause_reasons.warn_on_exceed')); ?>"><i class="fas fa-exclamation-triangle"></i></span>
+                                <span class="badge badge-warning u-fs-11" data-tip="<?php echo h(t('pause_reasons.warn_on_exceed')); ?>" aria-label="<?php echo h(t('pause_reasons.warn_on_exceed')); ?>"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i></span>
                             <?php endif; ?>
                             <?php if (!empty($r['auto_unpause'])): ?>
-                                <span class="badge badge-success u-fs-11" title="<?php echo h(t('pause_reasons.auto_unpause')); ?>"><i class="fas fa-rotate-left"></i></span>
+                                <span class="badge badge-success u-fs-11" data-tip="<?php echo h(t('pause_reasons.auto_unpause')); ?>" aria-label="<?php echo h(t('pause_reasons.auto_unpause')); ?>"><i class="fas fa-rotate-left" aria-hidden="true"></i></span>
                             <?php endif; ?>
                         <?php endif; ?>
                         <?php if (!empty($r['block_direct_calls'])): ?>
-                            <span class="badge badge-danger u-fs-11 u-ml-6" data-tip="<?php echo h(t('pause_reasons.block_direct_calls')); ?>" aria-label="<?php echo h(t('pause_reasons.block_direct_calls')); ?>"><i class="fas fa-phone-slash"></i></span>
+                            <span class="badge badge-danger u-fs-11 u-ml-6" data-tip="<?php echo h(t('pause_reasons.block_direct_calls')); ?>" aria-label="<?php echo h(t('pause_reasons.block_direct_calls')); ?>"><i class="fas fa-phone-slash" aria-hidden="true"></i></span>
                         <?php endif; ?>
                     </td>
                     <td class="text-right">
-                        <div class="table-actions-cell">
-<?php echo uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id'); ?>
-                            <?php echo uiEditButton($r, 'openPauseReasonModal'); ?>
-                            <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo jsArg(t('common.confirm_delete', 'Delete?')); ?>);">
-                                <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
-                                <input type="hidden" name="delete_reason" value="1">
-                                <input type="hidden" name="reason_id" value="<?php echo (int) $r['id']; ?>">
-                                <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt"></i></button>
-                            </form>
-                        </div>
+                        <?php echo uiRowActions(
+                            $r,
+                            'openPauseReasonModal',
+                            'reason_id',
+                            'delete_reason',
+                            t('common.confirm_delete', 'Delete?'),
+                            t('common.delete'),
+                            'fa-trash-alt',
+                            null,
+                            'fa-edit',
+                            ['_tab' => 'reasons'],
+                            true,
+                            'btn-secondary',
+                            uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id')
+                        ); ?>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -62,13 +72,14 @@
 <div class="modal-overlay" id="pauseReasonModal">
     <div class="modal-card u-maxw-480">
         <div class="modal-header">
-            <h3 class="u-title" id="pauseReasonModalTitle"><i class="fas fa-mug-hot u-primary"></i> <?php echo h(t('pause_reports.col_reason', 'Break Reasons')); ?></h3>
-            <button type="button" class="btn btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('pauseReasonModal')"><i class="fas fa-times"></i></button>
+            <h3 class="u-title" id="pauseReasonModalTitle"><i class="fas fa-mug-hot u-primary"></i> <?php echo h(t('pause_reports.tab_reasons', 'Break Reasons')); ?></h3>
+            <button type="button" class="btn btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('pauseReasonModal')" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <form method="POST" autocomplete="off">
             <div class="modal-body">
                 <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
                 <input type="hidden" name="save_reason" value="1">
+                <input type="hidden" name="_tab" value="reasons">
                 <input type="hidden" name="id" id="pr_id" value="0">
                 <div class="u-grid-2 u-gap-12">
                     <div class="form-group">

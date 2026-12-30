@@ -24,7 +24,6 @@ class RoleRepository extends BaseRepository
     {
         $all = self::ALL_ACTIONS;
         return [
-            'assistant'          => ['title' => 'PBX Assistant', 'group' => 'General', 'actions' => self::VAE],
             'dashboard'          => ['title' => 'Dashboard', 'group' => 'General', 'actions' => self::VAE],
             'my_phone'           => ['title' => 'My Phone', 'group' => 'General', 'actions' => self::VAE],
             'chat'               => ['title' => 'Chat', 'group' => 'General', 'actions' => self::VA],
@@ -50,6 +49,7 @@ class RoleRepository extends BaseRepository
             'asterisk_settings'  => ['title' => 'PBX Settings', 'group' => 'PBX Management', 'actions' => self::VAE],
             'extensions'         => ['title' => 'Extensions', 'group' => 'PBX Management', 'actions' => $all],
             'ivrs'               => ['title' => 'IVR Menus', 'group' => 'PBX Management', 'actions' => $all],
+            'dynamic_routing'    => ['title' => 'Dynamic Routing', 'group' => 'PBX Management', 'actions' => $all, 'admin_only' => true],
             'time_conditions'    => ['title' => 'Time Conditions', 'group' => 'PBX Management', 'actions' => $all],
             'ring_groups'        => ['title' => 'Ring Groups', 'group' => 'PBX Management', 'actions' => $all],
             'conferences'        => ['title' => 'Conference Rooms', 'group' => 'PBX Management', 'actions' => $all],
@@ -70,13 +70,13 @@ class RoleRepository extends BaseRepository
             'cc_agent'           => ['title' => 'Agent Screen', 'group' => 'Call Center', 'actions' => self::VA],
             'queues'             => ['title' => 'Queues', 'group' => 'Call Center', 'actions' => $all],
             'queue_reports'      => ['title' => 'Queue Report Centre', 'group' => 'Call Center', 'actions' => self::VA],
-            'pause_reports'      => ['title' => 'Pause Reports', 'group' => 'Call Center', 'actions' => self::VA],
+            'pause_reports'      => ['title' => 'Pause Reports & Reasons', 'group' => 'Call Center', 'actions' => $all],
             'queue_logs'         => ['title' => 'Queue Logs', 'group' => 'Call Center', 'actions' => self::VA],
             'fax_inbox'          => ['title' => 'Incoming Faxes', 'group' => 'Fax System', 'actions' => $all],
             'fax_send'           => ['title' => 'Send Fax', 'group' => 'Fax System', 'actions' => self::VAE],
             'fax_sent'           => ['title' => 'Sent Faxes', 'group' => 'Fax System', 'actions' => $all],
             'fax_settings'       => ['title' => 'Fax Units', 'group' => 'Fax System', 'actions' => $all],
-            'fax_mail_settings'  => ['title' => 'Fax Settings', 'group' => 'Fax System', 'actions' => self::VAE],
+            'fax_mail_settings'  => ['title' => 'Fax Settings', 'group' => 'Fax System', 'actions' => $all],
             'ai_tts'             => ['title' => 'Cloud TTS', 'group' => 'AI', 'actions' => $all, 'plugin' => 'ai-tts'],
             'builtin_ai_agent'   => ['title' => 'AI Agent', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true],
             'ai_local'           => ['title' => 'Local AI', 'group' => 'AI', 'actions' => self::VAE, 'admin_only' => true, 'plugin' => 'ailocal'],

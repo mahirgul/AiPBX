@@ -40,7 +40,10 @@ function renderConversationsList() {
         }
 
         const titleText = isGroup ? (c.title || __('js.chat.group')) : (c.target_name || c.target_ext);
-        const subtitleText = c.last_message_text || (isGroup ? `${c.member_count || 0} ${__('js.chat.members')}` : __('js.chat.started'));
+        const localizedSys = c.last_system_event
+            ? formatChatSystemEvent(c.last_system_event, c.last_system_meta, c.last_message_text, '')
+            : '';
+        const subtitleText = localizedSys || c.last_message_text || (isGroup ? `${c.member_count || 0} ${__('js.chat.members')}` : __('js.chat.started'));
 
         item.innerHTML = `
             ${avatarHtml}
@@ -108,7 +111,8 @@ function appendMessageToUI(msg, replaceEl) {
         const sysRow = document.createElement('div');
         sysRow.id = `chat-msg-${msg.id}`;
         sysRow.className = 'chat-system-message';
-        sysRow.innerHTML = chatCallCardHtml(msg) || appNoticeHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(msg.message)}`;
+        const sysText = formatChatSystemEvent(msg.system_event, msg.system_meta, msg.message, msg.sender_name || msg.sender_ext || '');
+        sysRow.innerHTML = chatCallCardHtml(msg) || appNoticeHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(sysText || msg.message)}`;
         scrollEl.appendChild(sysRow);
         markEndedChatCalls();
         return;
@@ -325,6 +329,43 @@ function appNoticeHtml(msg) {
 
 function chatCallMeta(msg) {
     try { return JSON.parse(msg.system_meta || '{}') || {}; } catch (e) { return {}; }
+}
+
+// Localized rendering for group & call system events so each viewer sees their own UI language
+// (including legacy messages stored before client-side rendering).
+function formatChatSystemEvent(event, metaStr, fallbackText, fallbackActor) {
+    if (!event) return '';
+    let meta = {};
+    try { meta = JSON.parse(metaStr || '{}') || {}; } catch (_) { meta = {}; }
+    const actor = String(meta.actor_name || fallbackActor || meta.actor || '').trim();
+    const target = String(meta.target_name || meta.target || '').trim();
+    const value = String(meta.value || '').trim();
+    switch (event) {
+        case 'group_created':
+            if (actor && value) return __('js.chat.sys_group_created', actor, value);
+            break;
+        case 'member_added':
+            if (actor && target) return __('js.chat.sys_member_added', actor, target);
+            break;
+        case 'member_removed':
+            if (actor && target) return __('js.chat.sys_member_removed', actor, target);
+            break;
+        case 'member_left':
+            if (actor) return __('js.chat.sys_member_left', actor);
+            break;
+        case 'group_updated':
+            if (actor) return __('js.chat.sys_group_updated', actor);
+            break;
+        case 'call_started':
+            if (actor) return __(meta.video === '1' ? 'js.chat.call_started_video' : 'js.chat.call_started_voice', actor);
+            break;
+        case 'call_ended': {
+            const secs = parseInt(meta.duration, 10) || 0;
+            const dur = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+            return __('js.chat.call_ended', dur);
+        }
+    }
+    return String(fallbackText || '');
 }
 
 // The "call started" / "call ended" card of a system message, '' for any other.

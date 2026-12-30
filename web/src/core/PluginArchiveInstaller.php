@@ -96,6 +96,15 @@ final class PluginArchiveInstaller
                 return false;
             }
         }
+        foreach (['admin_page', 'user_page'] as $hookKey) {
+            if (is_array($hooks[$hookKey] ?? null) && array_key_exists('after', $hooks[$hookKey])
+                && $hooks[$hookKey]['after'] !== null && $hooks[$hookKey]['after'] !== '') {
+                if (!is_string($hooks[$hookKey]['after'])
+                    || preg_match('/^[a-z0-9_-]{1,40}$/D', trim($hooks[$hookKey]['after'])) !== 1) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 

@@ -173,6 +173,9 @@ class PBXHelper {
                 }
                 return sprintf(t('common.status_set_apply'), $status_text);
             }
+            require_once __DIR__ . '/audit_log.php';
+            $lbl = ($row['label'] ?: (string) $id) . " ({$status_text})";
+            writeAuditLog('users', 'user', $id, $lbl, 'update', $_SESSION['user_id'] ?? null);
             return sprintf(t('common.status_set'), $status_text);
         });
     }

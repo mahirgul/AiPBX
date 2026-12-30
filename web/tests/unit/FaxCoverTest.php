@@ -6,6 +6,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/src/helpers.php';
 require_once dirname(__DIR__, 2) . '/src/services/FaxCoverService.php';
+require_once dirname(__DIR__, 2) . '/src/services/FaxSendService.php';
 
 final class FaxCoverTest extends TestCase
 {
@@ -55,5 +56,124 @@ final class FaxCoverTest extends TestCase
         $this->assertSame(120, mb_strlen($fields['to']));
         $this->assertSame('b', $fields['subject']);
         $this->assertSame(2000, mb_strlen($fields['message']));
+    }
+
+    public function testLogoPathFallsBackToDefaultBrandLogo(): void
+    {
+        $prevType = getSystemSetting('site_logo_type', 'image');
+        $prevImg = getSystemSetting('site_logo_image', '');
+        try {
+            setSystemSetting('site_logo_type', 'image');
+            setSystemSetting('site_logo_image', '');
+            $path = FaxCoverService::logoPath();
+            $this->assertNotNull($path);
+            $this->assertFileExists($path);
+            $this->assertStringEndsWith('aipbx-logo.png', $path);
+
+            setSystemSetting('site_logo_type', 'icon');
+            $this->assertNull(FaxCoverService::logoPath());
+        } finally {
+            setSystemSetting('site_logo_type', $prevType);
+            setSystemSetting('site_logo_image', $prevImg);
+        }
+    }
+
+    public function testFullFaxPreviewIncludesCoverAndBodyAndRespectsCoverToggle(): void
+    {
+        $prevMode = getSystemSetting('fax_cover_mode', 'off');
+        $prevCompany = getSystemSetting('fax_cover_company', '');
+        $prevLogo = getSystemSetting('fax_cover_logo', '0');
+        try {
+            setSystemSetting('fax_cover_mode', 'optional');
+            setSystemSetting('fax_cover_company', 'Test Corp');
+            setSystemSetting('fax_cover_logo', '1');
+
+            // 1. Text fax + cover enabled -> 2 pages (cover + typed body)
+            $withCover = FaxSendService::buildPreview([
+                'compose_mode' => 'text',
+                'fax_text_content' => '<p>Merhaba faks metni ığüşöç</p>',
+                'cover_enabled' => '1',
+                'cover_to' => 'Alici',
+                'cover_subject' => 'Deneme',
+                'dest_number' => '05551234567',
+            ], [], 1, '1000', 'admin');
+            $this->assertTrue($withCover['success'] ?? false, (string) ($withCover['error'] ?? ''));
+            $this->assertSame('application/pdf', $withCover['content_type']);
+            $this->assertStringStartsWith('%PDF-', $withCover['bytes']);
+            $tmpWith = tempnam(sys_get_temp_dir(), 'aipbx_prevtest');
+            file_put_contents($tmpWith, $withCover['bytes']);
+            try {
+                $this->assertSame(2, FaxCoverService::pageCount($tmpWith), 'cover + 1-page text body must produce 2 pages');
+            } finally {
+                @unlink($tmpWith);
+            }
+
+            // 2. Text fax + cover unchecked -> 1 page (body only)
+            $withoutCover = FaxSendService::buildPreview([
+                'compose_mode' => 'text',
+                'fax_text_content' => '<p>Sadece metin sayfasi</p>',
+                'dest_number' => '05551234567',
+            ], [], 1, '1000', 'admin');
+            $this->assertTrue($withoutCover['success'] ?? false, (string) ($withoutCover['error'] ?? ''));
+            $this->assertSame('application/pdf', $withoutCover['content_type']);
+            $tmpWithout = tempnam(sys_get_temp_dir(), 'aipbx_prevtest');
+            file_put_contents($tmpWithout, $withoutCover['bytes']);
+            try {
+                $this->assertSame(1, FaxCoverService::pageCount($tmpWithout), 'body-only preview must produce 1 page');
+            } finally {
+                @unlink($tmpWithout);
+            }
+
+            // 3. Uploaded PDF + cover enabled -> 2 pages (cover + uploaded PDF)
+            $samplePdf = tempnam(sys_get_temp_dir(), 'aipbx_sample');
+            TextFaxHelper::htmlToPdf('<p>Uploaded PDF page</p>', $samplePdf);
+            try {
+                $pdfWithCover = FaxSendService::buildPreview([
+                    'compose_mode' => 'pdf',
+                    'cover_enabled' => '1',
+                    'cover_subject' => 'PDF eki',
+                ], [
+                    'pdf_file' => [
+                        'name' => 'doc.pdf',
+                        'tmp_name' => $samplePdf,
+                        'size' => filesize($samplePdf),
+                        'error' => UPLOAD_ERR_OK,
+                    ],
+                ], 1, '1000', 'admin');
+                $this->assertTrue($pdfWithCover['success'] ?? false, (string) ($pdfWithCover['error'] ?? ''));
+                $this->assertSame('application/pdf', $pdfWithCover['content_type']);
+                $tmpPdf = tempnam(sys_get_temp_dir(), 'aipbx_prevtest');
+                file_put_contents($tmpPdf, $pdfWithCover['bytes']);
+                try {
+                    $this->assertSame(2, FaxCoverService::pageCount($tmpPdf), 'cover + 1-page PDF upload must produce 2 pages');
+                } finally {
+                    @unlink($tmpPdf);
+                }
+            } finally {
+                @unlink($samplePdf);
+            }
+
+            // 4. Cover-settings preview (no compose_mode) works even when global mode is off
+            setSystemSetting('fax_cover_mode', 'off');
+            $settingsPreview = FaxSendService::buildPreview([
+                'fax_cover_company' => 'Unsaved Co',
+                'fax_cover_notice' => 'Unsaved notice',
+                'fax_cover_logo' => '1',
+            ], [], 1, '1000', 'admin');
+            $this->assertTrue($settingsPreview['success'] ?? false, (string) ($settingsPreview['error'] ?? ''));
+            $this->assertStringStartsWith('%PDF-', $settingsPreview['bytes']);
+
+            // 5. Empty text + cover off -> clear error instead of empty output
+            $emptyFail = FaxSendService::buildPreview([
+                'compose_mode' => 'text',
+                'fax_text_content' => '',
+            ], [], 1, '1000', 'admin');
+            $this->assertFalse($emptyFail['success'] ?? true);
+            $this->assertNotEmpty($emptyFail['error'] ?? '');
+        } finally {
+            setSystemSetting('fax_cover_mode', $prevMode);
+            setSystemSetting('fax_cover_company', $prevCompany);
+            setSystemSetting('fax_cover_logo', $prevLogo);
+        }
     }
 }

@@ -7,11 +7,13 @@ against the PluginManager specification:
   2. Hook definitions and matching handler files (admin, events, worker, public, sync)
   3. Settings schema consistency (no duplicate keys, secret=password, type validity)
   4. Static code analysis: verifies PHP code does not read undeclared settings keys
-  5. Database schema security: enforces plg_* prefix and rejects destructive SQL
-  6. PHP syntax linting (php -l) on all plugin scripts
+  5. Core contract verification: checks RBAC module/action keys and audit log domains
+  6. Database schema security: enforces plg_* prefix and rejects destructive SQL
+  7. PHP syntax linting (php -l) on all plugin scripts
 
 Usage:
   python3 scripts/check_plugins.py                     # check all plugins in plugins/
+  python3 scripts/check_plugins.py --plugins-dir <dir> # check all plugins in another directory
   python3 scripts/check_plugins.py --plugin <slug>     # check a single plugin
   python3 scripts/check_plugins.py --path <dir>        # check an external/uploaded plugin folder
   python3 scripts/test_check_plugins.py                # run self-tests
@@ -54,6 +56,9 @@ VALID_SETTING_TYPES = {
     "textarea",
     "email",
     "url",
+    "roles",
+    "users",
+    "extensions",
 }
 
 SERVICE_RUNTIMES = {"php", "python", "binary"}
@@ -162,6 +167,92 @@ AI_PROVIDER_BUILTIN_RESERVED = frozenset({
 })
 
 
+_CORE_RBAC_CACHE: dict[str, dict[str, set[str]]] = {}
+_CORE_AUDIT_CACHE: dict[str, set[str]] = {}
+
+PHP_TOKEN_COMMENT_RE = re.compile(
+    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*[\s\S]*?\*/|//[^\n]*"""
+)
+RBAC_CALL_RE = re.compile(
+    r"\b(hasModulePermission|requireModulePermission|requireModule|hasNonReadOnlyModulePermission)\s*\(\s*"
+    r"(['\"])([a-zA-Z0-9_.-]+)\2(?:\s*,\s*(['\"])([a-zA-Z_]+)\4)?"
+)
+AUDIT_CALL_RE = re.compile(
+    r"\bwriteAuditLog\s*\(\s*(['\"])([a-zA-Z0-9_-]+)\1"
+)
+
+
+def _strip_php_comments(src: str) -> str:
+    return PHP_TOKEN_COMMENT_RE.sub(
+        lambda m: m.group(0) if m.group(0)[0] in ("'", '"') else " ",
+        src,
+    )
+
+
+def _load_core_rbac_modules(core_root: str = ROOT) -> dict[str, set[str]]:
+    key = os.path.abspath(core_root)
+    if key in _CORE_RBAC_CACHE:
+        return _CORE_RBAC_CACHE[key]
+    repo_file = os.path.join(key, "web", "src", "repositories", "RoleRepository.php")
+    modules: dict[str, set[str]] = {}
+    try:
+        with open(repo_file, "r", encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError:
+        _CORE_RBAC_CACHE[key] = modules
+        return modules
+
+    m_fn = re.search(r"function\s+modulesDefinition\s*\([^)]*\)\s*:\s*array\s*\{(.*?)\n    \}", src, re.DOTALL)
+    body = m_fn.group(1) if m_fn else src
+    action_sets: dict[str, set[str]] = {}
+    for cm in re.finditer(r"const\s+([A-Z_]+)\s*=\s*\[([^\]]*)\]\s*;", src):
+        action_sets["self::" + cm.group(1)] = set(re.findall(r"'([a-z_]+)'", cm.group(2)))
+    if "self::ALL_ACTIONS" in action_sets:
+        action_sets["$all"] = set(action_sets["self::ALL_ACTIONS"])
+    for m in re.finditer(
+        r"'([a-z0-9_]+)'\s*=>\s*\[[^\n]*?'actions'\s*=>\s*(\$all|self::[A-Z_]+|\[[^\]]*\])",
+        body,
+    ):
+        mod_key, expr = m.group(1), m.group(2).strip()
+        if expr in action_sets:
+            modules[mod_key] = set(action_sets[expr])
+        elif expr.startswith("["):
+            modules[mod_key] = set(re.findall(r"'([a-z_]+)'", expr))
+
+    _CORE_RBAC_CACHE[key] = modules
+    return modules
+
+
+def _load_core_audit_domains(core_root: str = ROOT) -> set[str]:
+    key = os.path.abspath(core_root)
+    if key in _CORE_AUDIT_CACHE:
+        return _CORE_AUDIT_CACHE[key]
+    domains: set[str] = set()
+
+    pending_file = os.path.join(key, "web", "src", "pending_sync.php")
+    try:
+        with open(pending_file, "r", encoding="utf-8") as fh:
+            psrc = fh.read()
+        m_ps = re.search(r"define\(\s*'PENDING_SYNC_DOMAIN_MAP'\s*,\s*\[(.*?)\]\s*\);", psrc, re.DOTALL)
+        if m_ps:
+            domains.update(re.findall(r"'([a-z0-9_-]+)'\s*=>", m_ps.group(1)))
+    except OSError:
+        pass
+
+    audit_ctrl = os.path.join(key, "web", "src", "controllers", "AuditLogController.php")
+    try:
+        with open(audit_ctrl, "r", encoding="utf-8") as fh:
+            asrc = fh.read()
+        m_ac = re.search(r"\$audit_domains\s*=\s*array_merge\(\s*PENDING_SYNC_DOMAIN_MAP\s*,\s*\[(.*?)\]\s*\);", asrc, re.DOTALL)
+        if m_ac:
+            domains.update(re.findall(r"'([a-z0-9_-]+)'\s*=>", m_ac.group(1)))
+    except OSError:
+        pass
+
+    _CORE_AUDIT_CACHE[key] = domains
+    return domains
+
+
 def _load_builtin_ai_provider_ids() -> set[str]:
     ids = set(AI_PROVIDER_BUILTIN_RESERVED)
     providers_json = os.path.join(ROOT, "ai", "aipbx_ai", "providers.json")
@@ -221,10 +312,11 @@ def _is_safe_public_https_url(url: object, allow_query: bool, max_len: int) -> b
 
 
 class PluginValidator:
-    def __init__(self, plugin_dir: str, slug: str | None = None, check_php_syntax: bool = True):
+    def __init__(self, plugin_dir: str, slug: str | None = None, check_php_syntax: bool = True, core_root: str = ROOT):
         self.plugin_dir = os.path.abspath(plugin_dir)
         self.slug = slug or os.path.basename(self.plugin_dir)
         self.check_php_syntax = check_php_syntax
+        self.core_root = os.path.abspath(core_root)
         self.errors: list[str] = []
         self.warnings: list[str] = []
         self.manifest_data: dict = {}
@@ -289,6 +381,7 @@ class PluginValidator:
         self._validate_hooks()
         self._validate_settings_schema()
         self._validate_settings_usage_in_code()
+        self._validate_core_contracts()
         self._validate_database_schema()
         self._validate_view_markup()
         self._validate_lang_files()
@@ -933,6 +1026,53 @@ class PluginValidator:
             parts.append((c_trim, u_trim))
         return parts
 
+    def _validate_core_contracts(self) -> None:
+        """Verify plugin PHP code only references valid core RBAC module/action keys and audit log domains."""
+        core_modules = _load_core_rbac_modules(self.core_root)
+        core_audit_domains = _load_core_audit_domains(self.core_root)
+        if not core_modules and not core_audit_domains:
+            return
+
+        skip_dirs = {"tests", "vendor", "node_modules", "__pycache__"}
+        for root_dir, dirs, files in os.walk(self.plugin_dir):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for file_name in sorted(files):
+                if not file_name.endswith(".php"):
+                    continue
+                path = os.path.join(root_dir, file_name)
+                rel = os.path.relpath(path, self.plugin_dir)
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        src = _strip_php_comments(fh.read())
+                except OSError:
+                    continue
+
+                if core_modules:
+                    for m in RBAC_CALL_RE.finditer(src):
+                        fn_name = m.group(1)
+                        mod_key = m.group(3)
+                        action = m.group(5)
+                        if mod_key not in core_modules:
+                            self.add_error(
+                                f"{rel}: unknown RBAC module key '{mod_key}' in {fn_name}() "
+                                "(not in core RoleRepository::modulesDefinition())"
+                            )
+                        elif action and action not in core_modules[mod_key]:
+                            allowed = ", ".join(sorted(core_modules[mod_key]))
+                            self.add_error(
+                                f"{rel}: unsupported RBAC action '{action}' for module '{mod_key}' in {fn_name}() "
+                                f"(allowed: {allowed})"
+                            )
+
+                if core_audit_domains:
+                    for m in AUDIT_CALL_RE.finditer(src):
+                        dom = m.group(2)
+                        if dom not in core_audit_domains:
+                            self.add_error(
+                                f"{rel}: unknown audit domain '{dom}' in writeAuditLog() "
+                                "(not registered in core AuditLogController)"
+                            )
+
     def _validate_database_schema(self) -> None:
         """Enforce plg_* prefix and security rules on schema.sql and migrations/install.sql."""
         schema_candidates = [
@@ -1092,7 +1232,7 @@ class PluginValidator:
                     self.add_error(f"PHP syntax error in {rel_path}: {err_msg}")
 
 
-def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True) -> int:
+def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True, core_root: str = ROOT) -> int:
     if not os.path.isdir(plugins_root):
         print(f"Plugins directory not found: {plugins_root}", file=sys.stderr)
         return 1
@@ -1105,10 +1245,10 @@ def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True) 
 
     for entry in sorted(os.listdir(plugins_root)):
         full_path = os.path.join(plugins_root, entry)
-        if not os.path.isdir(full_path):
-            continue  # Skip files like README.md
+        if not os.path.isdir(full_path) or entry == "shared":
+            continue  # Skip files like README.md and shared helper library directories
 
-        validator = PluginValidator(full_path, slug=entry, check_php_syntax=check_php_syntax)
+        validator = PluginValidator(full_path, slug=entry, check_php_syntax=check_php_syntax, core_root=core_root)
         total_plugins += 1
         success = validator.validate()
 
@@ -1136,17 +1276,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plugin", help="Check a specific plugin by slug under plugins/")
     parser.add_argument("--path", help="Check a specific plugin directory anywhere on disk")
+    parser.add_argument("--plugins-dir", help="Check all plugin directories under a given directory")
     parser.add_argument("--no-php-lint", action="store_true", help="Skip php -l syntax check")
     parser.add_argument("--root", help="Override repository root directory")
     args = parser.parse_args(argv)
 
     root_dir = os.path.abspath(args.root) if args.root else ROOT
-    plugins_dir = os.path.join(root_dir, "plugins")
+    plugins_dir = os.path.abspath(args.plugins_dir) if args.plugins_dir else os.path.join(root_dir, "plugins")
     check_syntax = not args.no_php_lint
 
     if args.path:
         target_path = os.path.abspath(args.path)
-        validator = PluginValidator(target_path, check_php_syntax=check_syntax)
+        validator = PluginValidator(target_path, check_php_syntax=check_syntax, core_root=root_dir)
         ok = validator.validate()
         for w in validator.warnings:
             print(w)
@@ -1159,7 +1300,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.plugin:
         target_path = os.path.join(plugins_dir, args.plugin)
-        validator = PluginValidator(target_path, slug=args.plugin, check_php_syntax=check_syntax)
+        validator = PluginValidator(target_path, slug=args.plugin, check_php_syntax=check_syntax, core_root=root_dir)
         ok = validator.validate()
         for w in validator.warnings:
             print(w)
@@ -1170,7 +1311,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return 1
 
-    return check_all_catalog_plugins(plugins_dir, check_php_syntax=check_syntax)
+    return check_all_catalog_plugins(plugins_dir, check_php_syntax=check_syntax, core_root=root_dir)
 
 
 if __name__ == "__main__":

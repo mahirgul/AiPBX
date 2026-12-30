@@ -174,7 +174,7 @@ class PauseReasonRepository extends BaseRepository
         int $warnOnExceed = 1,
         int $autoUnpause = 0,
         int $blockDirectCalls = 0
-    ): void {
+    ): int {
         $code = trim($code);
         $name = self::sanitizeName($name);
         $icon = trim($icon);
@@ -192,10 +192,27 @@ class PauseReasonRepository extends BaseRepository
             $nameIsCustom = (!empty($existing['name_is_custom']) || $name !== (string) ($existing['name'] ?? '')) ? 1 : 0;
             $stmt = $db->prepare('UPDATE cc_pause_reasons SET code = ?, name = ?, name_is_custom = ?, icon = ?, max_minutes = ?, warn_on_exceed = ?, auto_unpause = ?, block_direct_calls = ?, sort_order = ?, is_active = ? WHERE id = ?');
             $stmt->execute([$code, $name, $nameIsCustom, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $blockDirectCalls ? 1 : 0, $sortOrder, $isActive, $id]);
-        } else {
-            $stmt = $db->prepare('INSERT INTO cc_pause_reasons (code, reason_key, name, name_is_custom, icon, max_minutes, warn_on_exceed, auto_unpause, block_direct_calls, sort_order, is_active) VALUES (?, NULL, ?, 1, ?, ?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$code, $name, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $blockDirectCalls ? 1 : 0, $sortOrder, $isActive]);
+            return $id;
         }
+        $stmt = $db->prepare('INSERT INTO cc_pause_reasons (code, reason_key, name, name_is_custom, icon, max_minutes, warn_on_exceed, auto_unpause, block_direct_calls, sort_order, is_active) VALUES (?, NULL, ?, 1, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$code, $name, $icon, $maxMinutes, $warnOnExceed, $autoUnpause, $blockDirectCalls ? 1 : 0, $sortOrder, $isActive]);
+        return (int) $db->lastInsertId();
+    }
+
+    public static function findLabelById(int $id): string
+    {
+        if ($id <= 0) {
+            return '';
+        }
+        $stmt = static::db()->prepare('SELECT code, name FROM cc_pause_reasons WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return '#' . $id;
+        }
+        $code = trim((string) ($row['code'] ?? ''));
+        $name = trim((string) ($row['name'] ?? ''));
+        return $code !== '' ? "{$name} ({$code})" : ($name !== '' ? $name : '#' . $id);
     }
 
     public static function toggleActive(int $id): void

@@ -92,6 +92,7 @@
                 try { evt = JSON.parse(line); } catch (_) { continue; }
                 st.listeners.forEach(fn => { try { fn(evt); } catch (_) {} });
                 if (evt.event === 'new_message' && evt.data) onMessage(evt.data);
+                else if (evt.event === 'external_message' && evt.data) onExternalMessage(evt.data);
                 else if (evt.event === 'messages_read' || evt.event === 'conversation_deleted') refreshUnreadSoon();
             }
         };
@@ -137,6 +138,32 @@
                 n.onclick = () => {
                     window.focus();
                     openChat(m);
+                    n.close();
+                };
+            } catch (_) {}
+        }
+    }
+
+    function onExternalMessage(d) {
+        if (!d) return;
+        const channel = String(d.channel || '').trim();
+        const threadId = String(d.thread_id || '').trim();
+        if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(channel)) return;
+        const viewingChannel = !document.hidden && window.location.pathname === '/apps/' + channel;
+        if (viewingChannel) return;
+        const who = String(d.title || channel);
+        const text = String(d.text || '').slice(0, 120);
+        if (window.notify) window.notify.info('💬 ' + __('js.chat_global.from', who) + (text ? ': ' + text : ''), 8000);
+        if (!onChatPage()) beep();
+        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                const safeTag = ('aipbx_ext_' + channel + '_' + threadId).replace(/[^A-Za-z0-9._:-]/g, '_');
+                const n = new Notification('💬 ' + __('js.chat_global.from', who), { body: text, icon: '/favicon.ico', tag: safeTag });
+                n.onclick = () => {
+                    window.focus();
+                    const href = '/apps/' + channel + (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(threadId) ? '?focus=' + encodeURIComponent(threadId) : '');
+                    if (typeof window.loadSPAPage === 'function') window.loadSPAPage(href, true);
+                    else window.location.href = href;
                     n.close();
                 };
             } catch (_) {}

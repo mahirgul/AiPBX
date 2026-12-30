@@ -82,8 +82,25 @@
 
                 <div class="form-group">
                     <label class="form-label"><?php echo t('fc.field_allowed_roles'); ?> <?php echo uiHint(t('fc.allowed_roles_help')); ?></label>
-                    <input type="text" name="allowed_roles" id="modal_allowed_roles" class="form-control" placeholder="<?php echo t('fc.allowed_roles_placeholder'); ?>">
-                    <small class="u-muted"><?php echo t('fc.available_roles'); ?> <?php echo htmlspecialchars(implode(', ', $valid_role_keys)); ?></small>
+                    <?php
+                    $fcRoleItems = [];
+                    foreach (($all_roles ?? []) as $r) {
+                        $rk = (string) ($r['role_key'] ?? '');
+                        if ($rk === '') continue;
+                        $fcRoleItems[] = [
+                            'value' => $rk,
+                            'label' => (string) ($r['role_name'] ?? $rk),
+                            'sub' => $rk,
+                        ];
+                    }
+                    echo uiCheckPicker([
+                        'name' => 'allowed_roles[]',
+                        'id' => 'modal_allowed_roles',
+                        'items' => $fcRoleItems,
+                        'columns' => 'compact',
+                        'max_height' => 180,
+                    ]);
+                    ?>
                 </div>
 
                 <div class="form-group">

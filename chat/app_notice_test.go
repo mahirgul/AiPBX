@@ -197,6 +197,94 @@ func TestAppNoticeConversationLifecycle(t *testing.T) {
 	}
 }
 
+func TestMobileInboxNoticeSkipsChatGroupAndRetiresLegacy(t *testing.T) {
+	ext, _ := testExtensions(t)
+	const secret = "0123456789abcdef0123456789abcdef"
+	app := fmt.Sprintf("zz-wa-%d", time.Now().UnixNano())
+	h := NewHub()
+	s := NewServer(&Config{SecretKey: secret}, h)
+	c := newTestClient(h, ext, false)
+	key := appNoticeKey(app, ext)
+	cleanup := func() {
+		var id int
+		if db.QueryRow("SELECT id FROM chat_conversations WHERE direct_key = ?", key).Scan(&id) == nil {
+			_, _ = db.Exec("DELETE FROM chat_messages WHERE conversation_id = ?", id)
+			_, _ = db.Exec("DELETE FROM chat_participants WHERE conversation_id = ?", id)
+			_, _ = db.Exec("DELETE FROM chat_conversations WHERE id = ?", id)
+		}
+	}
+	cleanup()
+	defer cleanup()
+
+	sendMobile := func(text, focus string) map[string]interface{} {
+		body, _ := json.Marshal(map[string]interface{}{
+			"extension":    ext,
+			"app":          app,
+			"title":        "WhatsApp",
+			"text":         text,
+			"page":         true,
+			"focus":        focus,
+			"mobile_inbox": true,
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/internal/app-notice", strings.NewReader(string(body)))
+		req.RemoteAddr = "127.0.0.1:4000"
+		req.Header.Set("X-AiPBX-Internal", internalTokenForScope(secret, "app-notice"))
+		rec := httptest.NewRecorder()
+		s.HandleInternalAppNotice(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mobile_inbox notice %q: %d %s", text, rec.Code, rec.Body.String())
+		}
+		var out map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+
+	out := sendMobile("Jane: Hello", "42")
+	if out["direct_push"] != true || out["delivered"] != true {
+		t.Fatalf("expected direct_push=true, delivered=true; got %v", out)
+	}
+	if cid, _ := out["conversation_id"].(float64); cid != 0 {
+		t.Fatalf("mobile_inbox notice must not create a chat conversation, got conversation_id=%v", cid)
+	}
+	var convCount int
+	_ = db.QueryRow("SELECT COUNT(*) FROM chat_conversations WHERE direct_key = ?", key).Scan(&convCount)
+	if convCount != 0 {
+		t.Fatalf("expected 0 chat_conversations rows for mobile_inbox notice, got %d", convCount)
+	}
+	var ev map[string]interface{}
+	if err := json.Unmarshal(<-c.send, &ev); err != nil || ev["event"] != "external_message" {
+		t.Fatalf("expected external_message WS event, got %v (%v)", ev, err)
+	}
+	data, _ := ev["data"].(map[string]interface{})
+	if data["channel"] != app || data["thread_id"] != "42" || data["title"] != "WhatsApp" || data["text"] != "Jane: Hello" {
+		t.Fatalf("unexpected external_message payload: %v", data)
+	}
+
+	// If a legacy read-only notice group existed from an older server version, the next
+	// mobile_inbox notice silently retires it (is_deleted=1) and still delivers the alert.
+	legacyID, _, err := openAppNoticeConversation(app, "WhatsApp", ext)
+	if err != nil || legacyID <= 0 {
+		t.Fatalf("setup legacy group: id=%d err=%v", legacyID, err)
+	}
+	out2 := sendMobile("Jane: Follow-up", "42")
+	if out2["direct_push"] != true || out2["muted"] != nil {
+		t.Fatalf("legacy group must not block direct mobile_inbox delivery: %v", out2)
+	}
+	var isDeleted int
+	_ = db.QueryRow("SELECT is_deleted FROM chat_conversations WHERE id = ?", legacyID).Scan(&isDeleted)
+	if isDeleted != 1 {
+		t.Fatalf("expected legacy mobile_inbox notice group %d to be retired (is_deleted=1), got %d", legacyID, isDeleted)
+	}
+	var delEv map[string]interface{}
+	if err := json.Unmarshal(<-c.send, &delEv); err != nil || delEv["event"] != "conversation_deleted" {
+		t.Fatalf("expected conversation_deleted event for retired legacy group, got %v (%v)", delEv, err)
+	}
+	var followEv map[string]interface{}
+	if err := json.Unmarshal(<-c.send, &followEv); err != nil || followEv["event"] != "external_message" {
+		t.Fatalf("expected follow-up external_message event, got %v (%v)", followEv, err)
+	}
+}
+
 func mustConversations(t *testing.T, ext string) []Conversation {
 	t.Helper()
 	convs, err := GetConversations(ext)

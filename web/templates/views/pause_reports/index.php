@@ -1,18 +1,29 @@
+<?php
+$active_tab = ($active_tab ?? 'reports') === 'reasons' && !empty($can_manage_reasons) ? 'reasons' : 'reports';
+$can_manage_reasons = !empty($can_manage_reasons);
+$pauseTabs = [
+    'reports' => ['label' => t('pause_reports.tab_reports', 'Break Report'), 'icon' => 'fa-chart-column'],
+    'reasons' => ['label' => t('pause_reports.tab_reasons', 'Break Reasons'), 'icon' => 'fa-mug-hot'],
+];
+?>
 <div class="card page-header-card">
     <?php echo uiPageHeaderOpen('fa-mug-hot', t('pause_reports.header_title'), 'pauseReportHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
-<?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?>
-            
+<span id="prExportActions" class="u-d-inline-flex u-gap-8" style="<?php echo $active_tab === 'reasons' ? 'display: none;' : ''; ?>"><?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?></span>
 <?php echo uiPageHeaderClose(); ?>
+<?php if ($can_manage_reasons): ?>
+    <?php echo uiTabs($pauseTabs, $active_tab); ?>
+<?php endif; ?>
 
         <?php echo uiHelpBoxOpen('pauseReportHelpBox', t('pause_reports.help_title')); ?>
         <?php echo t('pause_reports.help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 </div>
 
+<div data-tab-pane="reports"<?php echo $active_tab === 'reports' ? '' : ' hidden'; ?>>
 <div class="card">
     <!-- Filter Form -->
-    <form method="GET" autocomplete="off" class="u-d-flex u-wrap u-gap-12 u-ai-flex-end">
+    <form method="GET" action="/pause-reports" autocomplete="off" class="u-d-flex u-wrap u-gap-12 u-ai-flex-end">
         <?php $date_range = $date_range ?? 'custom'; ?>
         <div class="u-d-flex u-col u-gap-4">
             <label class="u-muted u-fw-600 u-fs-12"><?php echo t('pause_reports.field_period'); ?></label>
@@ -294,3 +305,28 @@ $sumReasons = array_keys($summary['by_reason']);
                 <?php endif; ?>
             <?php echo uiTableClose(); ?>
 </div>
+</div>
+
+<?php if ($can_manage_reasons): ?>
+<div data-tab-pane="reasons"<?php echo $active_tab === 'reasons' ? '' : ' hidden'; ?>>
+    <?php require __DIR__ . '/_reasons_tab.php'; ?>
+</div>
+<script>
+(function () {
+    const exp = document.getElementById('prExportActions');
+    const bar = document.querySelector('.page-header-card .ui-tabs');
+    if (!bar) return;
+    bar.addEventListener('tabchange', function (ev) {
+        const tab = ev.detail || 'reports';
+        if (exp) exp.style.display = tab === 'reasons' ? 'none' : '';
+        try {
+            const url = new URL(window.location.href);
+            url.pathname = '/pause-reports';
+            if (tab === 'reasons') url.searchParams.set('tab', 'reasons');
+            else url.searchParams.delete('tab');
+            window.history.replaceState({}, '', url.pathname + url.search);
+        } catch (_) {}
+    });
+})();
+</script>
+<?php endif; ?>

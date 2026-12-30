@@ -23,7 +23,6 @@ if (empty($user['id'])) {
 }
 
 $canLookup = hasModulePermission('my_phone', 'view')
-    || hasModulePermission('contacts', 'view')
     || hasModulePermission('extensions', 'view')
     || hasModulePermission('queue_monitor', 'view')
     || hasModulePermission('cc_agent', 'view');

@@ -49,7 +49,7 @@ $using_relay = ($android_provider === 'relay' || $apns_mode === 'relay');
 
             <div class="form-group">
                 <label class="form-label u-fw-600"><?php echo t('push.wake_wait'); ?></label>
-                <input type="number" name="push_wait_seconds" class="form-control" min="3" max="30" value="<?php echo htmlspecialchars($settings['push_wait_seconds'] ?? '8'); ?>">
+                <input type="number" name="push_wait_seconds" class="form-control" min="3" max="30" value="<?php echo htmlspecialchars($settings['push_wait_seconds'] ?? '15'); ?>">
                 <small class="u-hint"><?php echo t('push.wake_wait_hint'); ?></small>
             </div>
         </div>

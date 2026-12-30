@@ -48,7 +48,6 @@ function uiResolveShortPageTitle(string $title): array {
         '/advanced-config'      => 'sidebar.item_advanced_config',
         '/ai-cloud'             => 'sidebar.item_ai_cloud',
         '/ai-tts'               => 'sidebar.item_ai_tts',
-        '/api-keys'             => 'sidebar.item_api_keys',
         '/audit-log'            => 'sidebar.item_audit_log',
         '/backup'               => 'sidebar.item_backup',
         '/blacklist'            => 'sidebar.item_blacklist',
@@ -65,8 +64,6 @@ function uiResolveShortPageTitle(string $title): array {
         '/extensions'           => 'sidebar.item_extensions',
         '/external-dbs'         => 'sidebar.item_external_dbs',
         '/fail2ban'             => 'sidebar.item_fail2ban',
-        '/fax-inbox'            => 'sidebar.item_fax_inbox',
-        '/fax-sent'             => 'sidebar.item_fax_sent',
         '/feature-codes'        => 'sidebar.item_feature_codes',
         '/feature-codes-status' => 'sidebar.item_feature_codes_status',
         '/file-storage'         => 'sidebar.item_file_storage',
@@ -80,6 +77,7 @@ function uiResolveShortPageTitle(string $title): array {
         '/ms-teams'             => 'sidebar.item_ms_teams',
         '/network-services'     => 'sidebar.item_network_services',
         '/pause-reports'        => 'sidebar.item_pause_reports',
+        '/pause-reasons'        => 'sidebar.item_pause_reports',
         '/pending-sync'         => 'sidebar.item_pending_sync',
         '/plugins'              => 'sidebar.item_plugins',
         '/privacy'              => 'sidebar.item_privacy',
@@ -594,5 +592,119 @@ function uiAudioPicker(array $config): string {
         . $actionsHtml
         . '</div>'
         . $randomHtml
+        . '</div>';
+}
+
+/**
+ * Unified searchable checkbox-card multi-picker for roles, users, and extensions.
+ * Matches the Queues supervisor card grid & uiAudioPicker active styling across core
+ * pages and plugins while submitting standard checkbox arrays (`name[]`).
+ *
+ * @param array<string, mixed> $config
+ */
+function uiCheckPicker(array $config): string {
+    $name = (string) ($config['name'] ?? '');
+    $id = (string) ($config['id'] ?? '');
+    $items = is_array($config['items'] ?? null) ? $config['items'] : [];
+    $selectedRaw = $config['selected'] ?? [];
+    if (is_array($selectedRaw)) {
+        $selectedList = array_values(array_filter(array_map(static fn($v): string => trim((string) $v), $selectedRaw), static fn(string $v): bool => $v !== ''));
+    } else {
+        $selectedList = array_values(array_filter(array_map('trim', explode(',', (string) $selectedRaw)), static fn(string $v): bool => $v !== ''));
+    }
+    $selectedMap = array_fill_keys($selectedList, true);
+
+    $total = count($items);
+    $searchable = array_key_exists('searchable', $config) ? !empty($config['searchable']) : ($total >= 7);
+    $showActions = array_key_exists('show_actions', $config) ? !empty($config['show_actions']) : ($total >= 4);
+    $columns = (string) ($config['columns'] ?? '2');
+    $maxHeight = max(100, min(420, (int) ($config['max_height'] ?? 200)));
+    $checkboxClass = trim('u-accent ' . (string) ($config['checkbox_class'] ?? ''));
+    $sentField = trim((string) ($config['sent_field'] ?? ''));
+    $emptyText = (string) ($config['empty_text'] ?? t('common.no_records'));
+    $searchPh = (string) ($config['search_placeholder'] ?? t('common.filter_placeholder', 'Filter…'));
+    $labelledByAttr = !empty($config['labelled_by']) ? ' aria-labelledby="' . h((string) $config['labelled_by']) . '"' : '';
+    $idAttr = $id !== '' ? ' id="' . h($id) . '"' : '';
+
+    $gridClass = 'ui-check-picker-grid';
+    if ($columns === '1') {
+        $gridClass .= ' ui-check-picker-cols-1';
+    } elseif ($columns === 'compact') {
+        $gridClass .= ' ui-check-picker-cols-compact';
+    }
+
+    $checkedCount = 0;
+    $itemsHtml = '';
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $val = (string) ($item['value'] ?? '');
+        $label = (string) ($item['label'] ?? $val);
+        $sub = (string) ($item['sub'] ?? '');
+        $badge = (string) ($item['badge'] ?? '');
+        $badgeClass = (string) ($item['badge_class'] ?? 'badge-secondary');
+        $disabled = !empty($item['disabled']);
+        $isChecked = !$disabled && isset($selectedMap[$val]);
+        if ($isChecked) {
+            $checkedCount++;
+        }
+        $searchHay = mb_strtolower(trim($label . ' ' . $sub . ' ' . $val . ' ' . $badge), 'UTF-8');
+
+        $metaHtml = '<span class="ui-check-picker-text">'
+            . '<span class="ui-check-picker-title">' . h($label) . '</span>'
+            . ($sub !== '' && $sub !== $label ? '<span class="ui-check-picker-sub">' . h($sub) . '</span>' : '')
+            . '</span>';
+        $badgeHtml = $badge !== ''
+            ? '<span class="badge ' . h($badgeClass) . ' ui-check-picker-badge">' . h($badge) . '</span>'
+            : '';
+
+        $itemsHtml .= '<label class="ui-check-picker-item" data-check-search="' . h($searchHay) . '">'
+            . '<input type="checkbox" name="' . h($name) . '" value="' . h($val) . '" class="' . h($checkboxClass) . '"'
+            . ($isChecked ? ' checked' : '')
+            . ($disabled ? ' disabled' : '')
+            . '>'
+            . $metaHtml
+            . $badgeHtml
+            . '</label>';
+    }
+
+    if ($itemsHtml === '') {
+        $itemsHtml = '<div class="ui-check-picker-empty">' . h($emptyText) . '</div>';
+    }
+
+    $barHtml = '';
+    if ($total > 0 && ($searchable || $showActions)) {
+        $searchHtml = '';
+        if ($searchable) {
+            $searchHtml = '<div class="ui-check-picker-search">'
+                . '<i class="fas fa-search" aria-hidden="true"></i>'
+                . '<input type="search" class="form-control ui-check-picker-filter" placeholder="' . h($searchPh) . '" aria-label="' . h($searchPh) . '" data-check-picker-search>'
+                . '</div>';
+        }
+        $selectAllTip = h(t('common.select_all', 'Select all'));
+        $clearTip = h(t('common.clear_selection', 'Clear selection'));
+        $actionsHtml = '<div class="ui-check-picker-meta">'
+            . '<span class="ui-check-picker-count" data-check-picker-count>' . $checkedCount . ' / ' . $total . '</span>';
+        if ($showActions) {
+            $actionsHtml .= '<button type="button" class="btn btn-icon btn-secondary btn-xs" data-check-picker-all data-tip="' . $selectAllTip . '" aria-label="' . $selectAllTip . '">'
+                . '<i class="fas fa-check-double" aria-hidden="true"></i></button>'
+                . '<button type="button" class="btn btn-icon btn-secondary btn-xs" data-check-picker-none data-tip="' . $clearTip . '" aria-label="' . $clearTip . '">'
+                . '<i class="fas fa-times" aria-hidden="true"></i></button>';
+        }
+        $actionsHtml .= '</div>';
+        $barHtml = '<div class="ui-check-picker-bar">' . $searchHtml . $actionsHtml . '</div>';
+    }
+
+    $sentHtml = $sentField !== ''
+        ? '<input type="hidden" name="' . h($sentField) . '" value="1">'
+        : '';
+
+    return '<div' . $idAttr . ' class="ui-check-picker" data-check-picker>'
+        . $sentHtml
+        . $barHtml
+        . '<div class="' . $gridClass . '" role="group"' . $labelledByAttr . ' data-check-picker-grid style="--ui-cp-maxh:' . $maxHeight . 'px">'
+        . $itemsHtml
+        . '</div>'
         . '</div>';
 }

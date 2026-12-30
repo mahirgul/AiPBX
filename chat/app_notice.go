@@ -18,12 +18,15 @@ import (
 
 // App notices: a plugin tells one user something in the chat ("your ticket #42 was answered").
 //
-// Each app has its own conversation with each user, titled with the app's name, created on the
-// first notice: a group with that user as its only member, marked by its direct_key
-// ("app:<hash of the slug>:<extension>"). Nobody can write or call there: the user only reads,
-// and leaving the conversation stops that app's notices (the conversation is then gone and is
-// not opened again). The notice is a system message (system_event "app_notice", sender "app"),
-// counted as unread and pushed to the mobile app like any message.
+// General plugins (mobile_inbox=false) get a read-only conversation per app and user, titled with
+// the app's name and created on the first notice: a group with that user as its only member, marked
+// by its direct_key ("app:<hash of the slug>:<extension>"). Nobody can write or call there: the user
+// only reads, and leaving the conversation stops that app's notices.
+//
+// External messaging inbox plugins (mobile_inbox=true, e.g. WhatsApp/Telegram/Messenger/SMS) already
+// have their own dedicated inbox UI on web and mobile, so they do NOT create a chat conversation at
+// all: they emit a live "external_message" WebSocket event and trigger a direct "external_message"
+// push notification with deep-link metadata, and silently retire any legacy notice group.
 //
 // Only the portal calls this (PluginChat::notice), on loopback, signed for the "app-notice" scope.
 
@@ -118,6 +121,45 @@ func (s *Server) HandleInternalAppNotice(w http.ResponseWriter, r *http.Request)
 	}
 	if u, err := GetUserByExt(in.Extension); err != nil || u == nil || !u.IsActive || u.Role == "fax_user" {
 		writeJSONError(w, http.StatusNotFound, errNotChatUser.Error()+".")
+		return
+	}
+
+	if in.MobileInbox {
+		if retiredID := retireLegacyMobileInboxNotice(in.App, in.Extension); retiredID > 0 {
+			delPayload, _ := json.Marshal(map[string]interface{}{
+				"event":           "conversation_deleted",
+				"conversation_id": retiredID,
+			})
+			s.hub.SendToExtension(in.Extension, delPayload)
+		}
+		extPayload, _ := json.Marshal(map[string]interface{}{
+			"event": "external_message",
+			"data": map[string]interface{}{
+				"channel":   in.App,
+				"thread_id": in.Focus,
+				"title":     in.Title,
+				"text":      in.Text,
+				"page":      in.Page,
+			},
+		})
+		delivered := s.hub.SendToExtension(in.Extension, extPayload)
+		pushExtra := map[string]string{
+			"sender_ext":         appNoticeSender,
+			"sender_name":        in.Title,
+			"app_slug":           in.App,
+			"app_focus":          in.Focus,
+			"channel":            in.App,
+			"thread_id":          in.Focus,
+			"external_channel":   in.App,
+			"external_thread_id": in.Focus,
+		}
+		TriggerFcmPush(in.Extension, in.Title, truncateRunes(in.Text, 100), "external_message", pushExtra)
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success":         true,
+			"delivered":       delivered,
+			"direct_push":     true,
+			"conversation_id": 0,
+		})
 		return
 	}
 
@@ -257,4 +299,53 @@ func isAppNoticeConversation(convID int) bool {
 		return false
 	}
 	return isAppNoticeKey(key)
+}
+
+// retireLegacyMobileInboxNotice hides any previously auto-created read-only notice group for an
+// external inbox plugin (e.g. WhatsApp/Telegram/Messenger/SMS) so it no longer clutters the user's
+// main chat list now that external inbox alerts go via direct external_message push/WS events.
+func retireLegacyMobileInboxNotice(app, ext string) int {
+	if db == nil {
+		return 0
+	}
+	key := appNoticeKey(app, ext)
+	var id int
+	if err := db.QueryRow("SELECT id FROM chat_conversations WHERE direct_key = ? AND is_deleted = 0 LIMIT 1", key).Scan(&id); err != nil {
+		return 0
+	}
+	res, err := db.Exec("UPDATE chat_conversations SET is_deleted = 1 WHERE id = ? AND is_deleted = 0", id)
+	if err != nil {
+		return 0
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Printf("[AppNotice] retired legacy mobile_inbox notice conversation %d for ext %s", id, ext)
+		return id
+	}
+	return 0
+}
+
+// retireLegacyMobileInboxConversations runs once at startup to hide any existing app_notice
+// groups that belonged to mobile_inbox channels without hardcoding plugin slugs.
+func retireLegacyMobileInboxConversations() {
+	if db == nil {
+		return
+	}
+	res, err := db.Exec(`
+		UPDATE chat_conversations c
+		SET c.is_deleted = 1
+		WHERE c.direct_key LIKE 'app:%'
+		  AND c.is_deleted = 0
+		  AND EXISTS (
+		      SELECT 1 FROM chat_messages m
+		      WHERE m.conversation_id = c.id
+		        AND m.system_event = 'app_notice'
+		        AND m.system_meta LIKE '%"mobile_inbox":"1"%'
+		  )`)
+	if err != nil {
+		log.Printf("[AppNotice] Could not retire legacy mobile_inbox notice conversations: %v", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Printf("[AppNotice] Retired %d legacy mobile_inbox notice conversation(s) on startup", n)
+	}
 }

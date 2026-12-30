@@ -294,9 +294,10 @@ class AsteriskHelper {
      * Resolve a user's unified presence state across their SIP, WebRTC, and mobile endpoints.
      *
      * @param array<string, string> $statuses result of getPJSIPStatuses()
-     * @return 'dnd'|'busy'|'ringing'|'available'|'unknown'|'offline'
+     * @param bool $pushReachable true when the extension has an active push-enabled mobile app
+     * @return 'dnd'|'busy'|'ringing'|'available'|'standby'|'unknown'|'offline'
      */
-    public static function resolveUserPresence(array $statuses, string $ext, bool $dndEnabled): string
+    public static function resolveUserPresence(array $statuses, string $ext, bool $dndEnabled, bool $pushReachable = false): string
     {
         $own = self::endpointStatuses($statuses, $ext);
         $raw = [$own['sip'] ?? '', $own['webrtc'] ?? '', $own['mobile'] ?? ''];
@@ -307,6 +308,7 @@ class AsteriskHelper {
             in_array('Ringing', $raw, true) => 'ringing',
             in_array('idle', $classified, true) => 'available',
             !$own['available'] => 'unknown',
+            $pushReachable => 'standby',
             default => 'offline',
         };
     }

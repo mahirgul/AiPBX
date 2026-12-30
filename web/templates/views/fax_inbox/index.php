@@ -1,5 +1,6 @@
 <div class="card">
-    <?php echo uiPageHeader('fa-inbox', t('fax_inbox.header_title'), 'faxInboxHelpBox'); ?>
+    <?php echo uiPageHeader('fa-fax', t('sidebar.group_fax'), 'faxInboxHelpBox'); ?>
+    <?php $faxActiveTab = 'inbox'; require __DIR__ . '/_fax_tabs_bar.php'; ?>
 
         <?php echo uiHelpBoxOpen('faxInboxHelpBox', t('fax_inbox.help_title')); ?>
         <?php echo t('fax_inbox.help_body'); ?>

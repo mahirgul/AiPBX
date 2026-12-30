@@ -6,16 +6,16 @@ require_once __DIR__ . '/PluginManager.php';
 require_once __DIR__ . '/PortalSecrets.php';
 
 /**
- * Chat notices for plugins: tell one user something in the chat, e.g. "your ticket #42 was
- * answered".
+ * Chat & push notices for plugins: tell one user something ("your ticket #42 was answered").
  *
- * The manifest must ask for the scope "chat.notice". Each plugin has its own conversation with
- * each user, titled with the plugin's user page label (or its name) and opened by the first notice.
- * The user only reads there (nobody can write or call in it), gets the notice as unread and as a
- * push on the mobile app, and stops that plugin's notices by leaving the conversation. The text is
- * plain (at most 250 characters); with a user page, the notice links to `/apps/<slug>` (with
- * `?focus=<ref>` for a checked reference), an address the core builds. The chat service limits each plugin to 20 notices at
- * once per user, then one every 30 seconds.
+ * The manifest must ask for the scope "chat.notice". General plugins get a read-only conversation
+ * with each user, titled with the plugin's user page label (or its name) and opened by the first
+ * notice (leaving stops that plugin's notices). External messaging inbox plugins (those shipping
+ * `user/mobile_inbox.php` with a valid focus ref) do NOT create a chat conversation at all — they
+ * deliver directly via a live `external_message` WebSocket event and an `external_message` push
+ * notification so the main Chat list stays uncluttered. The text is plain (at most 250 characters);
+ * with a user page, the notice links to `/apps/<slug>` (with `?focus=<ref>` for a checked
+ * reference), an address the core builds.
  */
 final class PluginChat
 {
@@ -68,7 +68,10 @@ final class PluginChat
         $token = hash_hmac('sha256', 'chat-internal:app-notice', PortalSecrets::mobileTokenSecret());
         $port = filter_var(portalEnv('CHAT_PORT', '8086'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) ?: 8086;
         $answer = (self::$transport ?? self::post(...))("http://127.0.0.1:{$port}/api/internal/app-notice", $payload, $token);
-        return is_array($answer) && !empty($answer['success']) && empty($answer['muted']) && !empty($answer['conversation_id']);
+        return is_array($answer)
+            && !empty($answer['success'])
+            && empty($answer['muted'])
+            && (!empty($answer['conversation_id']) || !empty($answer['direct_push']));
     }
 
     /**

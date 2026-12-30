@@ -112,7 +112,7 @@ class PushSettingsService
         }
 
         $enabled = isset($post['push_enabled']) && (string)$post['push_enabled'] === '1' ? '1' : '0';
-        $waitSeconds = max(3, min(30, (int)($post['push_wait_seconds'] ?? 8)));
+        $waitSeconds = max(3, min(30, (int)($post['push_wait_seconds'] ?? 15)));
 
         $rawRelayUrl = trim((string)($post['push_relay_url'] ?? ($current['push_relay_url'] ?? RelayPushProvider::DEFAULT_RELAY_URL)));
         $relayUrl = RelayPushProvider::normalizeRelayUrl($rawRelayUrl);

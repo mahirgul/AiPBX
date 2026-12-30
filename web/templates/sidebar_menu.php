@@ -26,6 +26,19 @@ $canSuperviseQueues = !empty($user['can_view_queue_monitor'])
 require_once dirname(__DIR__) . '/src/core/PluginManager.php';
 $pluginOn = fn(string $slug) => PluginManager::isEnabled($slug);
 
+$dashboardPlugins = [
+    ...PluginManager::dynamicSidebarItems($isAdmin, 'dashboard'),
+    ...(!$isAdmin ? PluginManager::userSidebarItems((array) ($user ?? []), 'dashboard') : []),
+];
+$dashboardAfterContacts = array_values(array_filter(
+    $dashboardPlugins,
+    static fn(array $it): bool => (string) ($it['after'] ?? '') === 'contacts'
+));
+$dashboardOtherPlugins = array_values(array_filter(
+    $dashboardPlugins,
+    static fn(array $it): bool => (string) ($it['after'] ?? '') !== 'contacts'
+));
+
 return [
     [
         'id' => 'dashboard', 'section' => 'ops', 'icon' => 'fas fa-chart-pie u-primary', 'label' => 'sidebar.group_dashboard',
@@ -34,12 +47,13 @@ return [
             ['href' => '/dashboard', 'icon' => 'fas fa-tachometer-alt', 'label' => 'sidebar.item_dashboard_overview', 'show' => $can('dashboard'), 'pages' => ['dashboard.php']],
             ['href' => '/my-phone', 'icon' => 'fas fa-phone-volume', 'label' => 'sidebar.item_my_phone', 'show' => $can('my_phone'), 'pages' => [], 'uri' => '/my-phone'],
             ['href' => '/contacts', 'icon' => 'fas fa-star', 'label' => 'sidebar.item_contacts', 'show' => $can('my_phone'), 'pages' => ['contacts.php'], 'uri' => '/contacts'],
+            ...$dashboardAfterContacts,
             ['href' => '/reminders', 'icon' => 'fas fa-bell', 'label' => 'sidebar.item_reminders', 'show' => $can('my_phone'), 'pages' => ['reminders.php'], 'uri' => '/reminders'],
             ['href' => '/chat', 'icon' => 'fas fa-comments', 'label' => 'sidebar.item_chat', 'show' => $can('chat'), 'pages' => ['chat.php']],
             ['href' => '/meetings', 'icon' => 'fas fa-video', 'label' => 'sidebar.item_meetings', 'show' => $can('meetings'), 'pages' => ['meetings.php'], 'uri' => '/meetings'],
-            ['href' => '/cdr-reports', 'icon' => 'fas fa-file-audio', 'label' => 'sidebar.item_cdr_reports', 'show' => $can('cdr_reports') || $can('cc_reports'), 'pages' => ['cdr_reports.php', 'reports.php']],
+            ['href' => '/cdr-reports', 'icon' => 'fas fa-file-audio', 'label' => 'sidebar.item_cdr_reports', 'show' => $can('cdr_reports'), 'pages' => ['cdr_reports.php', 'reports.php']],
             ['href' => '/phonebook', 'icon' => 'fas fa-address-book', 'label' => 'sidebar.item_phonebook', 'show' => $can('phonebook'), 'pages' => ['phonebook.php']],
-            ...PluginManager::dynamicSidebarItems($isAdmin, 'dashboard'),
+            ...$dashboardOtherPlugins,
             ...PluginManager::userSidebarItems((array) ($user ?? [])),
         ],
     ],
@@ -79,6 +93,7 @@ return [
             ['href' => '/transports', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_transports', 'show' => $isAdmin, 'pages' => ['transports.php']],
             ['href' => '/extensions', 'icon' => 'fas fa-phone-square-alt', 'label' => 'sidebar.item_extensions', 'show' => $can('extensions'), 'pages' => ['extensions.php', 'users.php']],
             ['href' => '/ivrs', 'icon' => 'fas fa-microphone-alt', 'label' => 'sidebar.item_ivrs', 'show' => $can('ivrs'), 'pages' => ['ivrs.php']],
+            ['href' => '/dynamic-routing', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_dynamic_routing', 'title' => 'dynamic_routing.title', 'show' => $isAdmin, 'pages' => ['ivr_data_steps.php']],
             ['href' => '/time-conditions', 'icon' => 'fas fa-clock', 'label' => 'sidebar.item_time_conditions', 'show' => $can('time_conditions'), 'pages' => ['time_conditions.php']],
             ['href' => '/ring-groups', 'icon' => 'fas fa-users', 'label' => 'sidebar.item_ring_groups', 'show' => $can('ring_groups'), 'pages' => ['ring_groups.php'], 'uri' => '/ring-groups'],
             ['href' => '/conferences', 'icon' => 'fas fa-users-rectangle', 'label' => 'sidebar.item_conferences', 'show' => $can('conferences'), 'pages' => ['conferences.php'], 'uri' => '/conferences'],
@@ -120,10 +135,8 @@ return [
             ['href' => '/cc-board', 'icon' => 'fas fa-chart-line u-primary', 'label' => 'sidebar.item_cc_board_unified', 'title' => 'sidebar.item_cc_board_unified_tooltip', 'show' => $canSuperviseQueues || $can('cc_board'), 'pages' => ['cc_board.php', 'cc_supervisor.php']],
             ['href' => '/cc-agent', 'icon' => 'fas fa-phone-alt', 'label' => 'sidebar.item_cc_agent', 'show' => $can('cc_agent'), 'pages' => ['cc_agent.php']],
             ['href' => '/queues', 'icon' => 'fas fa-layer-group', 'label' => 'sidebar.item_queues', 'show' => $can('queues'), 'pages' => ['queues.php']],
-            ['href' => '/queue-reports', 'icon' => 'fas fa-chart-column', 'label' => 'sidebar.item_queue_reports', 'show' => $can('queue_reports'), 'pages' => ['queue_reports.php']],
-            ['href' => '/pause-reports', 'icon' => 'fas fa-coffee', 'label' => 'sidebar.item_pause_reports', 'show' => $can('pause_reports'), 'pages' => [], 'uri' => '/pause-reports'],
-            ['href' => '/pause-reasons', 'icon' => 'fas fa-mug-hot', 'label' => 'pause_reports.col_reason', 'show' => $isAdmin || $canSuperviseQueues, 'pages' => ['pause_reasons.php'], 'uri' => '/pause-reasons'],
-            ['href' => '/queue-logs', 'icon' => 'fas fa-list-alt', 'label' => 'sidebar.item_queue_logs', 'show' => $can('queue_logs'), 'pages' => ['queue_logs.php']],
+            ['href' => '/queue-reports', 'icon' => 'fas fa-chart-column', 'label' => 'sidebar.item_queue_reports', 'show' => $can('queue_reports') || $can('queue_logs'), 'pages' => ['queue_reports.php', 'queue_logs.php']],
+            ['href' => '/pause-reports', 'icon' => 'fas fa-coffee', 'label' => 'sidebar.item_pause_reports', 'show' => $can('pause_reports') || $isAdmin || $canSuperviseQueues, 'pages' => ['pause_reports.php', 'pause_reasons.php'], 'uri' => '/pause-reports'],
             // Plugins that put their page under "call_center" (e.g. the auto-dialer) join this menu.
             ...PluginManager::dynamicSidebarItems($isAdmin, 'call_center'),
             ...(!$isAdmin ? PluginManager::userSidebarItems((array) ($user ?? []), 'call_center') : []),
@@ -132,17 +145,14 @@ return [
     [
         'id' => 'fax', 'section' => 'ops', 'icon' => 'fas fa-fax u-primary', 'label' => 'sidebar.group_fax',
         'items' => [
-            ['href' => '/fax-inbox', 'icon' => 'fas fa-inbox', 'label' => 'sidebar.item_fax_inbox', 'show' => $can('fax_inbox'), 'pages' => ['fax_inbox.php']],
-            ['href' => '/fax-send', 'icon' => 'fas fa-paper-plane', 'label' => 'sidebar.item_fax_send', 'show' => $can('fax_send'), 'pages' => ['fax_send.php']],
-            ['href' => '/fax-sent', 'icon' => 'fas fa-history', 'label' => 'sidebar.item_fax_sent', 'show' => $can('fax_sent'), 'pages' => ['fax_sent.php']],
-            ['href' => '/fax-settings', 'icon' => 'fas fa-fax', 'label' => 'sidebar.item_fax_settings', 'show' => $can('fax_settings'), 'pages' => ['fax_settings.php']],
-            ['href' => '/fax-mail-settings', 'icon' => 'fas fa-sliders', 'label' => 'fax_mail_settings.title', 'show' => $can('fax_mail_settings'), 'pages' => ['fax_mail_settings.php']],
+            ['href' => $can('fax_inbox') ? '/fax-inbox' : ($can('fax_sent') ? '/fax-sent' : '/fax-send'), 'icon' => 'fas fa-inbox', 'label' => 'sidebar.item_fax_messages', 'show' => $can('fax_inbox') || $can('fax_sent') || $can('fax_send'), 'pages' => ['fax_inbox.php', 'fax_sent.php', 'fax_send.php']],
+            ['href' => '/fax-mail-settings', 'icon' => 'fas fa-sliders', 'label' => 'fax_mail_settings.title', 'show' => $can('fax_mail_settings') || $can('fax_settings'), 'pages' => ['fax_mail_settings.php', 'fax_settings.php']],
         ],
     ],
     [
         'id' => 'ai', 'section' => 'ops', 'icon' => 'fas fa-wand-magic-sparkles', 'icon_style' => 'color: var(--purple);', 'label' => ['sidebar.group_ai_apps', 'AI Apps'],
         'items' => [
-            ['href' => '/ai-tts', 'icon' => 'fas fa-comment-dots', 'label' => 'sidebar.item_ai_tts', 'show' => $can('ai_tts') && $pluginOn('ai-tts'), 'pages' => ['ai_tts.php']],
+            ['href' => '/ai-tts', 'icon' => 'fas fa-comment-dots', 'label' => 'sidebar.item_ai_tts', 'show' => $can('ai_tts') && $pluginOn('ai-tts'), 'pages' => ['ai_tts.php'], 'is_plugin' => true],
             ['href' => '/ai-agent', 'icon' => 'fas fa-headset', 'label' => 'builtin_ai_agent.title', 'show' => $isAdmin, 'pages' => ['builtin_ai_agent.php']],
             ...PluginManager::dynamicSidebarItems($isAdmin, 'ai'),
         ],
@@ -150,25 +160,22 @@ return [
     [
         'id' => 'ai_settings', 'section' => 'settings', 'icon' => 'fas fa-sliders', 'icon_style' => 'color: var(--purple);', 'label' => ['sidebar.group_ai_settings', 'AI Settings'],
         'items' => [
-            ['href' => '/ai-local', 'icon' => 'fas fa-microchip', 'label' => ['sidebar.item_ai_local', 'Local AI'], 'show' => $isAdmin && $pluginOn('ailocal'), 'pages' => ['ai_local.php']],
-            ['href' => '/ai-cloud', 'icon' => 'fas fa-cloud', 'label' => ['sidebar.item_ai_cloud', 'Cloud AI'], 'show' => $isAdmin && $pluginOn('aicloud'), 'pages' => ['ai_cloud.php']],
-            ['href' => '/ai-voicemail', 'icon' => 'fas fa-voicemail', 'label' => 'sidebar.item_ai_voicemail', 'show' => $can('ai_voicemail') && $pluginOn('ai-voicemail'), 'pages' => ['ai_voicemail.php']],
-            ['href' => '/ai-call-analysis', 'icon' => 'fas fa-chart-line', 'label' => 'sidebar.item_ai_call_analysis', 'show' => $can('ai_call_analysis') && $pluginOn('ai-call-analysis'), 'pages' => ['ai_call_analysis.php']],
-            ['href' => '/ai-knowledge', 'icon' => 'fas fa-book-open', 'label' => 'sidebar.item_ai_knowledge', 'show' => $can('ai_knowledge') && $pluginOn('ai-knowledge'), 'pages' => ['ai_knowledge.php']],
+            ['href' => '/ai-local', 'icon' => 'fas fa-microchip', 'label' => ['sidebar.item_ai_local', 'Local AI'], 'show' => $isAdmin && $pluginOn('ailocal'), 'pages' => ['ai_local.php'], 'is_plugin' => true],
+            ['href' => '/ai-cloud', 'icon' => 'fas fa-cloud', 'label' => ['sidebar.item_ai_cloud', 'Cloud AI'], 'show' => $isAdmin && $pluginOn('aicloud'), 'pages' => ['ai_cloud.php'], 'is_plugin' => true],
+            ['href' => '/ai-voicemail', 'icon' => 'fas fa-voicemail', 'label' => 'sidebar.item_ai_voicemail', 'show' => $can('ai_voicemail') && $pluginOn('ai-voicemail'), 'pages' => ['ai_voicemail.php'], 'is_plugin' => true],
+            ['href' => '/ai-call-analysis', 'icon' => 'fas fa-chart-line', 'label' => 'sidebar.item_ai_call_analysis', 'show' => $can('ai_call_analysis') && $pluginOn('ai-call-analysis'), 'pages' => ['ai_call_analysis.php'], 'is_plugin' => true],
+            ['href' => '/ai-knowledge', 'icon' => 'fas fa-book-open', 'label' => 'sidebar.item_ai_knowledge', 'show' => $can('ai_knowledge') && $pluginOn('ai-knowledge'), 'pages' => ['ai_knowledge.php'], 'is_plugin' => true],
         ],
     ],
     [
         'id' => 'integrations', 'section' => 'settings', 'icon' => 'fas fa-plug', 'icon_style' => 'color: #3b82f6;', 'label' => 'sidebar.group_integrations',
         'items' => [
             ['href' => '/plugins', 'icon' => 'fas fa-puzzle-piece', 'label' => 'sidebar.item_plugins', 'show' => $isAdmin, 'pages' => ['plugins.php']],
-            ['href' => '/api-keys', 'icon' => 'fas fa-key', 'label' => 'sidebar.item_api_keys', 'show' => $isAdmin, 'pages' => ['api_keys.php'], 'uri' => '/api-keys'],
-            ['href' => '/webhooks', 'icon' => 'fas fa-satellite-dish', 'label' => 'sidebar.item_webhooks', 'show' => $isAdmin, 'pages' => ['webhooks.php'], 'uri' => '/webhooks'],
-            ['href' => '/connections', 'icon' => 'fas fa-link', 'label' => 'sidebar.item_connections', 'show' => $isAdmin, 'pages' => ['connections.php'], 'uri' => '/connections'],
+            ['href' => '/api-keys', 'icon' => 'fas fa-key', 'label' => 'sidebar.item_api_hub', 'show' => $isAdmin, 'pages' => ['api_keys.php', 'webhooks.php', 'connections.php']],
             ['href' => '/external-dbs', 'icon' => 'fas fa-database', 'label' => 'sidebar.item_external_dbs', 'show' => $isAdmin, 'pages' => ['external_dbs.php'], 'uri' => '/external-dbs'],
-            ['href' => '/dynamic-routing', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_dynamic_routing', 'title' => 'dynamic_routing.title', 'show' => $isAdmin, 'pages' => ['ivr_data_steps.php']],
             ['href' => '/directory-sync', 'icon' => 'fas fa-users-between-lines', 'label' => 'sidebar.item_directory_sync', 'title' => 'directory_sync.page_title', 'show' => $isAdmin, 'pages' => ['directory_sync.php'], 'uri' => '/directory-sync'],
-            ['href' => '/ms-teams', 'icon' => 'fas fa-users-rectangle u-info', 'label' => 'sidebar.item_ms_teams', 'show' => $can('ms_teams') && $pluginOn('ms-teams'), 'pages' => ['ms_teams.php']],
-            ['href' => '/web-widgets', 'icon' => 'fas fa-headset', 'label' => 'sidebar.item_web_widgets', 'show' => $can('web_widgets') && $pluginOn('web-widgets'), 'pages' => ['web_widgets.php']],
+            ['href' => '/ms-teams', 'icon' => 'fas fa-users-rectangle u-info', 'label' => 'sidebar.item_ms_teams', 'show' => $can('ms_teams') && $pluginOn('ms-teams'), 'pages' => ['ms_teams.php'], 'is_plugin' => true],
+            ['href' => '/web-widgets', 'icon' => 'fas fa-headset', 'label' => 'sidebar.item_web_widgets', 'show' => $can('web_widgets') && $pluginOn('web-widgets'), 'pages' => ['web_widgets.php'], 'is_plugin' => true],
             ...PluginManager::dynamicSidebarItems($isAdmin, 'integrations'),
         ],
     ],
@@ -194,7 +201,7 @@ return [
             ['href' => '/firewall', 'icon' => 'fas fa-fire', 'label' => 'sidebar.item_firewall', 'show' => $isAdmin, 'pages' => ['firewall.php']],
             ['href' => '/fail2ban', 'icon' => 'fas fa-user-shield', 'label' => 'sidebar.item_fail2ban', 'show' => $isAdmin, 'pages' => ['fail2ban.php']],
             ['href' => '/sign-in-settings', 'icon' => 'fas fa-right-to-bracket', 'label' => 'sidebar.item_sign_in_settings', 'show' => $isAdmin, 'pages' => ['sign_in_settings.php']],
-            ['href' => '/google-integration', 'icon' => 'fas fa-user-shield u-primary', 'label' => 'sidebar.item_google_integration', 'show' => $isAdmin && $pluginOn('google-auth'), 'pages' => ['google_integration.php'], 'uri' => '/google-integration'],
+            ['href' => '/google-integration', 'icon' => 'fas fa-user-shield u-primary', 'label' => 'sidebar.item_google_integration', 'show' => $isAdmin && $pluginOn('google-auth'), 'pages' => ['google_integration.php'], 'uri' => '/google-integration', 'is_plugin' => true],
             ['href' => '/certificates', 'icon' => 'fas fa-certificate', 'label' => 'sidebar.item_certificates', 'show' => $isAdmin, 'pages' => ['certificates.php']],
             ['href' => '/privacy', 'icon' => 'fas fa-user-lock', 'label' => 'sidebar.item_privacy', 'show' => $isAdmin, 'pages' => ['privacy.php']],
             ['href' => '/audit-log', 'icon' => 'fas fa-shield-alt', 'label' => 'sidebar.item_audit_log', 'show' => $can('audit_log'), 'pages' => ['audit_log.php']],

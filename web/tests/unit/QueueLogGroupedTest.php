@@ -138,5 +138,15 @@ final class QueueLogGroupedTest extends TestCase
         $resRawPage1 = QueueLogRepository::searchAndParse($baseTs - 10, $baseTs2 + 50, '', '', 'test-q-call-', $agentMap, 'raw', 1, 3);
         $this->assertCount(3, $resRawPage1['logs'], 'Page 1 with limit 3 should return 3 raw logs');
         $this->assertEquals(7, $resRawPage1['total'], 'Total raw count should remain 7');
+
+        // Test Queue Filter in Grouped and Raw Modes
+        $resQueueGrouped = QueueLogRepository::searchAndParse($baseTs - 10, $baseTs2 + 50, '', '', 'test-q-call-', $agentMap, 'grouped', 1, 50, 'Destek');
+        $this->assertCount(1, $resQueueGrouped['logs'], 'Queue filter Destek should return only the Destek call');
+        $this->assertEquals($callId1, $resQueueGrouped['logs'][0]['call_id']);
+        $this->assertEquals(1, $resQueueGrouped['stat_total_enter']);
+
+        $resQueueRaw = QueueLogRepository::searchAndParse($baseTs - 10, $baseTs2 + 50, '', '', 'test-q-call-', $agentMap, 'raw', 1, 50, 'Satis');
+        $this->assertCount(3, $resQueueRaw['logs'], 'Queue filter Satis in raw mode should return only the 3 Satis events');
+        $this->assertEquals(3, $resQueueRaw['total']);
     }
 }

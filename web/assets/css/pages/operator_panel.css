@@ -297,6 +297,7 @@
 .op-actions { display: flex; gap: 6px; flex: none; }
 .op-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: #64748b; }
 .op-dot.is-available { background: var(--success); }
+.op-dot.is-standby { background: var(--info, #0ea5e9); }
 .op-dot.is-busy, .op-dot.is-dnd { background: var(--danger); }
 .op-dot.is-ringing { background: var(--warning); }
 .op-ext-ico { width: 12px; text-align: center; font-size: 0.7857rem; color: var(--text-muted); flex: none; }

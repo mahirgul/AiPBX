@@ -272,3 +272,184 @@ select.form-control[multiple] option:checked {
     cursor: pointer;
     color: var(--text-muted);
 }
+
+/* Unified searchable checkbox-card multi-picker (uiCheckPicker) */
+.ui-check-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background-color: var(--bg-sidebar, var(--bg-card));
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+
+.ui-check-picker-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ui-check-picker-search {
+    position: relative;
+    flex: 1 1 150px;
+    min-width: 120px;
+}
+
+.ui-check-picker-search > i {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.7857rem;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+.ui-check-picker-filter.form-control {
+    height: 28px;
+    padding: 3px 8px 3px 26px;
+    font-size: 0.8571rem;
+}
+
+.ui-check-picker-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.ui-check-picker-count {
+    font-size: 0.7857rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
+.ui-check-picker-meta .btn.btn-xs {
+    width: 24px;
+    min-width: 24px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+    font-size: 0.75rem;
+}
+
+.ui-check-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 6px;
+    max-height: var(--ui-cp-maxh, 200px);
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.ui-check-picker-grid.ui-check-picker-cols-1 {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-check-picker-grid.ui-check-picker-cols-compact {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.ui-check-picker-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    margin: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-input);
+    color: var(--text-main);
+    font-size: 0.8571rem;
+    line-height: 1.25;
+    cursor: pointer;
+    user-select: none;
+    min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .ui-check-picker-item {
+        transition: background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+    }
+}
+
+.ui-check-picker-item[hidden] {
+    display: none;
+}
+
+.ui-check-picker-item:hover {
+    border-color: var(--primary);
+}
+
+.ui-check-picker-item:has(input[type="checkbox"]:checked) {
+    background-color: rgba(2, 132, 199, 0.12);
+    border-color: rgba(2, 132, 199, 0.45);
+}
+
+.ui-check-picker-item:has(input[type="checkbox"]:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+.ui-check-picker-item:has(input[type="checkbox"]:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.ui-check-picker-item input[type="checkbox"] {
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.ui-check-picker-item input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+}
+
+.ui-check-picker-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ui-check-picker-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ui-check-picker-sub {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ui-check-picker-badge {
+    flex-shrink: 0;
+    font-size: 0.7143rem;
+    padding: 1px 5px;
+}
+
+.ui-check-picker-empty {
+    grid-column: 1 / -1;
+    padding: 10px 8px;
+    font-size: 0.8571rem;
+    color: var(--text-muted);
+    text-align: center;
+}

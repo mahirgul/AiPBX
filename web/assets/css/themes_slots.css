@@ -819,12 +819,15 @@ body:has(> .app-container) {
 }
 .topbar-nav-dropdown {
     display: none;
+    flex-direction: column;
+    gap: 2px;
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
     min-width: 220px;
     max-height: 70vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px;
     border-radius: 8px;
     border: 1px solid var(--border-color);
@@ -837,7 +840,7 @@ body:has(> .app-container) {
     right: 0;
 }
 .topbar-nav-group.open > .topbar-nav-dropdown {
-    display: block;
+    display: flex;
 }
 /* Dropup when nav_menu is in footer-* */
 .app-footer-bar .topbar-nav-dropdown {

@@ -226,7 +226,7 @@
             if (item.kind === 'internal') {
                 const c = item.data;
                 const p = c.presence || 'unknown';
-                const dim = inCall() && p !== 'available' ? ' is-not-available' : '';
+                const dim = inCall() && p !== 'available' && p !== 'standby' ? ' is-not-available' : '';
                 const ext = String(c.extension || '');
                 const display = c.name || ext;
                 const fullTip = c.name && ext && c.name !== ext ? `${c.name} (${ext})` : display;

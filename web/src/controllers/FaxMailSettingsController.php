@@ -1,27 +1,78 @@
 <?php
+require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../services/FaxMailSettingsService.php';
+require_once __DIR__ . '/../services/FaxSettingsService.php';
+require_once __DIR__ . '/../services/FaxCoverService.php';
 
 /**
- * Fax Mail page (/fax-mail-settings).
- * Renders templates/views/fax_mail_settings/index.php.
- * Logic: FaxMailSettingsRepository, FaxMailSettingsService.
- * POST actions: save_fax_email_settings.
+ * Unified Fax Settings page (/fax-mail-settings, /fax-settings).
+ * Renders templates/views/fax_mail_settings/index.php with 4 tabs:
+ * Fax Units, Fax Cover Page (global + shared templates), E-Mail, and Device.
  * Admins only.
  */
 class FaxMailSettingsController extends BaseController
 {
+    public const TABS = ['units', 'cover', 'email', 'device'];
+
     public static function index(): void
     {
+        requireLogin();
+        // Roles granted only 'fax_settings' (Fax Units) may still open the unified page on its Units tab.
+        if (!hasModulePermission('fax_mail_settings', 'access') && hasModulePermission('fax_settings', 'access')) {
+            $_SERVER['PHP_SELF'] = '/fax_settings.php';
+        }
         static::requireRole('admin');
+        static::renderUnified('units');
+    }
 
-        $notices = static::handlePost([
-            'save_fax_email_settings' => fn() => FaxMailSettingsService::saveSettings($_POST),
-        ]);
+    protected static function renderUnified(string $defaultTab = 'units'): void
+    {
+        $canFullFaxSettings = hasModulePermission('fax_mail_settings', 'access');
+        $canUnitsOnly = !$canFullFaxSettings && hasModulePermission('fax_settings', 'access');
+        $allowedTabs = $canUnitsOnly ? ['units'] : self::TABS;
+
+        $postHandlers = [
+            'save_did' => fn() => FaxSettingsService::saveAccount($_POST),
+            'toggle_status' => fn() => FaxSettingsService::toggleAccount($_POST),
+            'delete_did' => fn() => FaxSettingsService::deleteAccount($_POST),
+        ];
+        if (!$canUnitsOnly) {
+            $postHandlers += [
+                'save_fax_cover' => fn() => FaxCoverService::saveSettings($_POST),
+                'save_shared_cover_template' => fn() => FaxCoverService::saveSharedTemplate($_POST),
+                'delete_shared_cover_template' => fn() => FaxCoverService::deleteSharedTemplate($_POST),
+                'save_fax_email_settings' => fn() => FaxMailSettingsService::saveSettings($_POST),
+            ];
+        }
+        $notices = static::handlePost($postHandlers);
+
+        $postTab = trim((string) ($_POST['_tab'] ?? ''));
+        if ($postTab === '' && static::isPost()) {
+            if (isset($_POST['save_did']) || isset($_POST['toggle_status']) || isset($_POST['delete_did'])) {
+                $postTab = 'units';
+            } elseif (isset($_POST['save_fax_cover']) || isset($_POST['save_shared_cover_template']) || isset($_POST['delete_shared_cover_template'])) {
+                $postTab = 'cover';
+            } elseif (isset($_POST['save_fax_email_settings'])) {
+                $sec = trim((string) ($_POST['_section'] ?? ''));
+                $postTab = $sec === 'device' ? 'device' : 'email';
+            }
+        }
+        $reqTab = $postTab !== '' ? $postTab : trim((string) ($_GET['tab'] ?? $defaultTab));
+        $active_tab = in_array($reqTab, $allowedTabs, true) ? $reqTab : $allowedTabs[0];
 
         $sys_settings = FaxMailSettingsRepository::allSettings();
 
         $page_title = t('fax_mail_settings.title');
         static::renderPage('fax_mail_settings/index', [
+            'active_tab' => $active_tab,
+            'can_full_fax_settings' => !$canUnitsOnly,
+            'accounts' => FaxSettingsService::accounts(),
+            'permissionGroups' => DialPermissionService::getGroups(),
+            'faxRoles' => FaxSettingsService::faxRoles(),
+            'linkableUsers' => FaxSettingsService::linkableUsers(),
+            'cover' => FaxCoverService::settings(),
+            'coverLogoFound' => FaxCoverService::logoPath() !== null,
+            'sharedCoverTemplates' => FaxCoverService::sharedTemplates(),
             'fax_from_addr' => $sys_settings['fax_email_from_address'] ?? 'fax@example.com',
             'fax_from_name' => $sys_settings['fax_email_from_name'] ?? 'AI PBX Fax System',
             'fax_rx_enabled' => $sys_settings['fax_email_rx_enabled'] ?? 'yes',

@@ -419,6 +419,45 @@ const UIHelper = {
         }
     },
 
+    refreshCheckPicker(pickerOrId) {
+        const el = typeof pickerOrId === 'string' ? document.getElementById(pickerOrId) : pickerOrId;
+        if (!el) return;
+        const boxes = el.querySelectorAll('input[type="checkbox"]');
+        let checked = 0;
+        boxes.forEach(cb => { if (cb.checked) checked++; });
+        const countEl = el.querySelector('[data-check-picker-count]');
+        if (countEl) countEl.textContent = checked + ' / ' + boxes.length;
+    },
+
+    setCheckPickerValues(pickerId, values, options = {}) {
+        const rawList = Array.isArray(values)
+            ? values
+            : String(values || '').split(',');
+        const picked = new Set(rawList.map(v => String(v).trim()).filter(Boolean));
+        const disabledSet = new Set(
+            (Array.isArray(options.disabledValues) ? options.disabledValues : [])
+                .map(v => String(v).trim())
+                .filter(Boolean)
+        );
+        const el = document.getElementById(pickerId);
+        if (!el) return;
+        if (el.tagName === 'SELECT') {
+            Array.from(el.options).forEach(o => { o.selected = picked.has(o.value); });
+            return;
+        }
+        const search = el.querySelector('[data-check-picker-search]');
+        if (search) {
+            search.value = '';
+            el.querySelectorAll('.ui-check-picker-item').forEach(item => { item.hidden = false; });
+        }
+        el.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+            const isDisabled = disabledSet.has(cb.value);
+            cb.disabled = isDisabled;
+            cb.checked = !isDisabled && picked.has(cb.value);
+        });
+        this.refreshCheckPicker(el);
+    },
+
     _startAudioPickerQueue(key, files, btn) {
         this._audioPickerBtn = btn || null;
         this._audioPickerSelectId = key;
@@ -1481,11 +1520,54 @@ document.addEventListener('invalid', function(e) {
         const form = target.closest('.content-area form');
         if (!form || form.classList.contains('no-dirty-track')) return;
         if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
-        if (target.closest('.dt-controls-bar, [data-dt-before], [data-dt-after]')) return;
+        if (target.closest('.dt-controls-bar, [data-dt-before], [data-dt-after], [data-check-picker-search]')) return;
         form.dataset.uiDirty = '1';
     }
     document.addEventListener('input', markDirtyForm, true);
     document.addEventListener('change', markDirtyForm, true);
+
+    // Delegated interactions for uiCheckPicker (filter, select all, clear, live counter)
+    document.addEventListener('input', (e) => {
+        const input = e.target && e.target.closest ? e.target.closest('[data-check-picker-search]') : null;
+        if (!input) return;
+        const picker = input.closest('[data-check-picker]');
+        if (!picker) return;
+        const q = String(input.value || '').trim().toLowerCase();
+        picker.querySelectorAll('.ui-check-picker-item').forEach(item => {
+            const hay = String(item.dataset.checkSearch || item.textContent || '').toLowerCase();
+            item.hidden = q !== '' && hay.indexOf(q) === -1;
+        });
+    }, true);
+
+    document.addEventListener('change', (e) => {
+        const cb = e.target && e.target.matches && e.target.matches('[data-check-picker] input[type="checkbox"]') ? e.target : null;
+        if (!cb) return;
+        const picker = cb.closest('[data-check-picker]');
+        if (picker && window.UIHelper) window.UIHelper.refreshCheckPicker(picker);
+    }, true);
+
+    document.addEventListener('click', (e) => {
+        const allBtn = e.target && e.target.closest ? e.target.closest('[data-check-picker-all], [data-check-picker-none]') : null;
+        if (!allBtn) return;
+        const picker = allBtn.closest('[data-check-picker]');
+        if (!picker) return;
+        const want = allBtn.hasAttribute('data-check-picker-all');
+        let changed = false;
+        picker.querySelectorAll('.ui-check-picker-item').forEach(item => {
+            if (item.hidden) return;
+            const cb = item.querySelector('input[type="checkbox"]');
+            if (!cb || cb.disabled || cb.checked === want) return;
+            cb.checked = want;
+            changed = true;
+        });
+        if (window.UIHelper) window.UIHelper.refreshCheckPicker(picker);
+        if (changed) {
+            const form = picker.closest('.content-area form');
+            if (form && !form.classList.contains('no-dirty-track')) form.dataset.uiDirty = '1';
+            const firstCb = picker.querySelector('input[type="checkbox"]');
+            if (firstCb) firstCb.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    });
 
     document.addEventListener('click', (e) => {
         if (!e.isTrusted) return;

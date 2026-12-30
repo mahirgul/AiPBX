@@ -10,7 +10,12 @@ function openEditFeatureCodeModal(item) {
     document.getElementById('modal_feature_id').value = item.id || '';
     document.getElementById('modal_title').value = item.title || '';
     document.getElementById('modal_code').value = item.code || '';
-    document.getElementById('modal_allowed_roles').value = item.allowed_roles || '';
+    if (window.UIHelper && typeof UIHelper.setCheckPickerValues === 'function') {
+        UIHelper.setCheckPickerValues('modal_allowed_roles', item.allowed_roles || '');
+    } else {
+        const el = document.getElementById('modal_allowed_roles');
+        if (el) el.value = item.allowed_roles || '';
+    }
     document.getElementById('modal_is_active').checked = String(item.is_active) === '1';
 
     const modal = document.getElementById('featureCodeModal');

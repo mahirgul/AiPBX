@@ -4,7 +4,6 @@ require_once __DIR__ . '/../auth.php';
 requireLogin();
 if (!userHasRole('admin')
     && !hasModulePermission('sounds', 'view')
-    && !hasModulePermission('announcements', 'view')
     && !hasModulePermission('ivrs', 'view')
     && !hasModulePermission('queues', 'view')) {
     http_response_code(403);

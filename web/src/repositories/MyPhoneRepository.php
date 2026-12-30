@@ -665,11 +665,54 @@ class MyPhoneRepository extends BaseRepository
     }
 
     /**
+     * Extensions that have at least one active push-reachable mobile app (iOS VoIP / Android FCM)
+     * while push notifications are globally enabled and mobile mode is permitted.
+     *
+     * @return array<string, true>
+     */
+    public static function getPushReachableExtensions(): array
+    {
+        try {
+            $pushEnabled = (string) getSystemSetting('push_enabled', '0') === '1';
+            $pushChannelOn = (string) getSystemSetting('push_provider', 'none') !== 'none'
+                || (string) getSystemSetting('push_apns_enabled', '0') === '1';
+            if (!$pushEnabled || !$pushChannelOn) {
+                return [];
+            }
+            $rows = static::db()->query(
+                "SELECT DISTINCT d.extension, u.allowed_phone_mode
+                   FROM sys_mobile_devices d
+                   INNER JOIN sys_users u ON u.extension = d.extension AND u.is_active = 1
+                  WHERE d.is_active = 1
+                    AND d.push_type <> 'none'
+                    AND d.updated_at >= (NOW() - INTERVAL 45 DAY)
+                    AND ((d.fcm_token IS NOT NULL AND d.fcm_token <> '') OR (d.voip_token IS NOT NULL AND d.voip_token <> ''))"
+            )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $out = [];
+            foreach ($rows as $r) {
+                $ext = trim((string) ($r['extension'] ?? ''));
+                if ($ext === '') {
+                    continue;
+                }
+                $modes = function_exists('parsePhoneModes')
+                    ? parsePhoneModes($r['allowed_phone_mode'] ?? null)
+                    : ['web', 'mobil', 'sip', 'video'];
+                if (in_array('mobil', $modes, true)) {
+                    $out[$ext] = true;
+                }
+            }
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * Directory contacts enriched with live PJSIP presence and summary counts.
      *
      * @return array{
      *   contacts: list<array{id: int, extension: string, name: string, presence: string, is_favorite: bool}>,
-     *   counts: array{total: int, favorites: int, available: int, busy: int, ringing: int, dnd: int, offline: int}
+     *   counts: array{total: int, favorites: int, available: int, standby: int, busy: int, ringing: int, dnd: int, offline: int}
      * }
      */
     public static function getContactsSnapshot(int $userId): array
@@ -677,18 +720,25 @@ class MyPhoneRepository extends BaseRepository
         require_once dirname(__DIR__) . '/asterisk_helper.php';
         $rows = self::getDirectoryContacts($userId);
         $statuses = $rows === [] ? [] : AsteriskHelper::getPJSIPStatuses();
+        $pushReachable = $rows === [] ? [] : self::getPushReachableExtensions();
         $contacts = [];
         $counts = [
             'total' => 0,
             'favorites' => 0,
             'available' => 0,
+            'standby' => 0,
             'busy' => 0,
             'ringing' => 0,
             'dnd' => 0,
             'offline' => 0,
         ];
         foreach ($rows as $row) {
-            $presence = AsteriskHelper::resolveUserPresence($statuses, $row['extension'], (bool) $row['dnd_enabled']);
+            $presence = AsteriskHelper::resolveUserPresence(
+                $statuses,
+                $row['extension'],
+                (bool) $row['dnd_enabled'],
+                isset($pushReachable[$row['extension']])
+            );
             $contacts[] = [
                 'id' => $row['id'],
                 'extension' => $row['extension'],

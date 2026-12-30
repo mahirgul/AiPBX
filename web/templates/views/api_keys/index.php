@@ -31,7 +31,7 @@
 <?php endif; ?>
 
 <div class="card u-mb-20">
-    <?php echo uiPageHeaderOpen('fa-key', htmlspecialchars(t('api_keys.title', 'REST API Keys (/api/v1/*)')), 'apiKeysHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-key', h(t('sidebar.item_api_hub', 'API & Connections')), 'apiKeysHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <a href="/api/v1/openapi.json" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
@@ -42,6 +42,7 @@
             </button>
         </div>
 <?php echo uiPageHeaderClose(); ?>
+<?php $apiActiveTab = 'api'; require __DIR__ . '/_api_tabs_bar.php'; ?>
 <?php echo uiHelpBoxOpen('apiKeysHelpBox', t('common.module_guide')); ?><?php echo t('api_keys.help_body'); ?><?php echo uiHelpBoxClose(); ?>
 
     <div id="createTokenBox" class="ui-surface-drawer" style="display: none;">
