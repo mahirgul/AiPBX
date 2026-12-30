@@ -88,6 +88,9 @@ final class PluginManager
         if (class_exists('AiProviderManifest', false)) {
             AiProviderManifest::resetCache();
         }
+        if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+            \PBX\Destinations\DestinationRegistry::reset();
+        }
     }
 
     /**
@@ -366,7 +369,7 @@ final class PluginManager
     }
 
     /** Valid sidebar menu groups that a plugin admin page may target. */
-    public const ADMIN_SIDEBAR_GROUPS = ['dashboard', 'call_center', 'ai', 'integrations', 'security'];
+    public const ADMIN_SIDEBAR_GROUPS = ['dashboard', 'pbx', 'call_center', 'ai', 'integrations', 'security'];
 
     private static function withPluginLock(string $slug, callable $fn, bool $removeLockOnSuccess = false): mixed
     {
@@ -1171,18 +1174,58 @@ final class PluginManager
      */
     private static function markPluginSyncDomain(array $hooks, string $slug, string $label, string $action = 'update'): void
     {
-        if (empty($hooks['sync_domain'])) {
-            return;
-        }
         try {
             require_once dirname(__DIR__) . '/pending_sync.php';
-            $dom = (string) $hooks['sync_domain'];
-            $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
-                ? $dom
-                : 'general_dialplan';
-            markPendingSync($targetDom, 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            if (!empty($hooks['sync_domain'])) {
+                $dom = (string) $hooks['sync_domain'];
+                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
+                    ? $dom
+                    : 'general_dialplan';
+                markPendingSync($targetDom, 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            }
+            if (!empty($hooks['destination'])) {
+                markPendingSync('internal_numbers', 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            }
         } catch (\Throwable $e) {
         }
+    }
+
+    /**
+     * Load destination modules from enabled plugins declaring `hooks.destination = true`
+     * and providing `destination/Destination.php`. Fault-isolated per plugin.
+     *
+     * @return list<\PBX\Destinations\PBXPluginDestinationInterface>
+     */
+    public static function loadPluginDestinations(): array
+    {
+        $manifests = self::discoverManifests();
+        $out = [];
+        foreach (self::allPlugins() as $p) {
+            if (empty($p['enabled']) || empty($p['hooks']['destination'])) {
+                continue;
+            }
+            $slug = (string) $p['slug'];
+            $m = $manifests[$slug] ?? null;
+            if (!$m || empty($m['dir'])) {
+                continue;
+            }
+            $destFile = $m['dir'] . '/destination/Destination.php';
+            if (!is_file($destFile)) {
+                continue;
+            }
+            try {
+                $mod = require $destFile;
+                if ($mod instanceof \PBX\Destinations\PBXPluginDestinationInterface) {
+                    $key = $mod->getKey();
+                    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $key) === 1) {
+                        $out[] = $mod;
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log("plugin {$slug} destination/Destination.php: " . $e->getMessage());
+            }
+        }
+        return $out;
     }
 
     public static function getSetting(string $slug, string $key, string $default = ''): string
@@ -1891,6 +1934,9 @@ final class PluginManager
         PluginAiProviderRegistry::writeRegistry($providers);
         if (class_exists('AiProviderManifest', false)) {
             AiProviderManifest::resetCache();
+        }
+        if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+            \PBX\Destinations\DestinationRegistry::reset();
         }
     }
 

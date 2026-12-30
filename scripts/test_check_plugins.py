@@ -729,6 +729,18 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_destination_hook_requires_destination_php(self):
+        slug = "dest-plugin"
+        manifest = valid_manifest(slug, hooks={"destination": True})
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("destination/Destination.php" in e for e in v.errors), v.errors)
+
+        with TempPluginTree(slug, {"plugin.json": manifest, "destination/Destination.php": "<?php return null;\n"}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

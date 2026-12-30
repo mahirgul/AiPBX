@@ -133,12 +133,20 @@ class PluginsController extends BaseController
             }
         }
 
+        $wantsJson = str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+        if (static::isPost() && !$csrfValid && $wantsJson) {
+            static::json(['success' => false, 'error' => $error ?: t('common.invalid_csrf')], 403);
+        }
+
         if (static::isPost() && $csrfValid && !empty($plugin['enabled']) && !empty($manifest['dir']) && is_file($manifest['dir'] . '/admin/action.php')) {
             try {
                 $actionFn = require $manifest['dir'] . '/admin/action.php';
                 if (is_callable($actionFn)) {
                     $actionRes = $actionFn($slug, PluginManager::getAllSettings($slug, false));
                     if (is_array($actionRes)) {
+                        if (array_key_exists('json', $actionRes)) {
+                            static::json((array) $actionRes['json']);
+                        }
                         if (!empty($actionRes['message'])) {
                             $message = (string)$actionRes['message'];
                         }
@@ -147,11 +155,21 @@ class PluginsController extends BaseController
                         }
                     }
                 }
+                if ($wantsJson) {
+                    static::json([
+                        'success' => $error === '',
+                        'message' => $message !== '' ? $message : null,
+                        'error'   => $error !== '' ? $error : null,
+                    ], $error !== '' ? 400 : 200);
+                }
                 if (PluginManager::resolveAdminSidebarGroup($plugin) !== $prevSidebarGroup) {
                     PluginManager::$menuChanged = true;
                 }
             } catch (\Throwable $e) {
                 $error = $e->getMessage();
+                if ($wantsJson) {
+                    static::json(['success' => false, 'error' => $error], 400);
+                }
             }
         }
 

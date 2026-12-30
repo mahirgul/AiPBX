@@ -395,6 +395,29 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
 
         case 'hangup':
         default:
+            if ($dest_type !== 'hangup' && $dest_type !== '') {
+                try {
+                    if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+                        $regFile = dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
+                        if (is_file($regFile)) {
+                            require_once $regFile;
+                        }
+                    }
+                    if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+                        $pluginMod = \PBX\Destinations\DestinationRegistry::getModule((string) $dest_type);
+                        if ($pluginMod instanceof \PBX\Destinations\PBXPluginDestinationInterface) {
+                            $pluginLines = trim($pluginMod->buildDialplanLines((string) $dest_id, (string) $orig_did, (int) $depth));
+                            if ($pluginLines !== '') {
+                                return $pluginLines;
+                            }
+                            $lines[] = " same => n,Hangup()";
+                            break;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    error_log('DialplanDestinationBuilder plugin dest error: ' . $e->getMessage());
+                }
+            }
             $ha_stmt = $db->prepare("SELECT ha.action_type, anc.audio_file FROM pbx_hangup_actions ha LEFT JOIN pbx_announcements anc ON ha.announcement_id = anc.id WHERE ha.action_key = ? AND ha.is_active = 1 AND (anc.id IS NULL OR anc.is_active = 1)");
             $ha_stmt->execute([$dest_id]);
             $ha_row = $ha_stmt->fetch(PDO::FETCH_ASSOC);

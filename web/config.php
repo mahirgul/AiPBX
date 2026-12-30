@@ -778,7 +778,26 @@ function dialplanText($str): string {
 function sanitizeDestType($type) {
     $valid = ['queue', 'ivr', 'ivr_data', 'time_condition', 'extension', 'fax', 'announcement', 'hangup', 'ring_group', 'conference', 'paging', 'voicemail', 'voicemail_blast', 'outbound_route', 'ai_app', 'builtin_ai_agent', 'call_modifier'];
     $type = trim((string)$type);
-    return in_array($type, $valid, true) ? $type : 'hangup';
+    if (in_array($type, $valid, true)) {
+        return $type;
+    }
+    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $type) === 1) {
+        try {
+            if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+                $regFile = __DIR__ . '/modules/destinations/DestinationRegistry.php';
+                if (is_file($regFile)) {
+                    require_once $regFile;
+                }
+            }
+            if (class_exists('\PBX\Destinations\DestinationRegistry', false)
+                && \PBX\Destinations\DestinationRegistry::getModule($type) !== null) {
+                return $type;
+            }
+        } catch (\Throwable $e) {
+            // Fail closed to hangup if registry cannot initialize.
+        }
+    }
+    return 'hangup';
 }
 
 /**

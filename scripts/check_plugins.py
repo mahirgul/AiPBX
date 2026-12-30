@@ -43,6 +43,7 @@ KNOWN_HOOKS = {
     "configures",
     "settings_validate",
     "sync_domain",
+    "destination",
     "events",
     "worker",
 }
@@ -669,6 +670,14 @@ class PluginValidator:
             elif hook_name == "sync_domain":
                 if not isinstance(hook_val, str) or not hook_val.strip():
                     self.add_error("hooks.sync_domain must be a non-empty string domain name")
+
+            elif hook_name == "destination":
+                if type(hook_val) is not bool:
+                    self.add_error("hooks.destination must be a boolean")
+                elif hook_val:
+                    dest_php = os.path.join(self.plugin_dir, "destination", "Destination.php")
+                    if not os.path.isfile(dest_php):
+                        self.add_error("hooks.destination is enabled, but destination/Destination.php was not found")
 
             elif hook_name == "oauth_resource_metadata":
                 if not isinstance(hook_val, str) or not hook_val.strip():

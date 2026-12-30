@@ -38,6 +38,15 @@ $dashboardOtherPlugins = array_values(array_filter(
     $dashboardPlugins,
     static fn(array $it): bool => (string) ($it['after'] ?? '') !== 'contacts'
 ));
+$pbxPlugins = PluginManager::dynamicSidebarItems($isAdmin, 'pbx');
+$pbxAfterIvrs = array_values(array_filter(
+    $pbxPlugins,
+    static fn(array $it): bool => (string) ($it['after'] ?? '') === 'ivrs'
+));
+$pbxOtherPlugins = array_values(array_filter(
+    $pbxPlugins,
+    static fn(array $it): bool => (string) ($it['after'] ?? '') !== 'ivrs'
+));
 
 return [
     [
@@ -93,6 +102,7 @@ return [
             ['href' => '/transports', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_transports', 'show' => $isAdmin, 'pages' => ['transports.php']],
             ['href' => '/extensions', 'icon' => 'fas fa-phone-square-alt', 'label' => 'sidebar.item_extensions', 'show' => $can('extensions'), 'pages' => ['extensions.php', 'users.php']],
             ['href' => '/ivrs', 'icon' => 'fas fa-microphone-alt', 'label' => 'sidebar.item_ivrs', 'show' => $can('ivrs'), 'pages' => ['ivrs.php']],
+            ...$pbxAfterIvrs,
             ['href' => '/dynamic-routing', 'icon' => 'fas fa-route', 'label' => 'sidebar.item_dynamic_routing', 'title' => 'dynamic_routing.title', 'show' => $isAdmin, 'pages' => ['ivr_data_steps.php']],
             ['href' => '/time-conditions', 'icon' => 'fas fa-clock', 'label' => 'sidebar.item_time_conditions', 'show' => $can('time_conditions'), 'pages' => ['time_conditions.php']],
             ['href' => '/ring-groups', 'icon' => 'fas fa-users', 'label' => 'sidebar.item_ring_groups', 'show' => $can('ring_groups'), 'pages' => ['ring_groups.php'], 'uri' => '/ring-groups'],
@@ -109,6 +119,7 @@ return [
             ['href' => '/custom-dialplan', 'icon' => 'fas fa-code', 'label' => 'sidebar.item_custom_dialplan', 'show' => $can('custom_dialplan'), 'pages' => ['custom_dialplan.php'], 'uri' => '/custom-dialplan'],
             ['href' => '/custom-configs', 'icon' => 'fas fa-file-code', 'label' => 'sidebar.item_custom_configs', 'show' => $isAdmin, 'pages' => ['custom_configs.php'], 'uri' => '/custom-configs'],
             ['href' => '/advanced-config', 'icon' => 'fas fa-sliders-h', 'label' => 'sidebar.item_advanced_config', 'show' => $can('advanced_config'), 'pages' => ['advanced_config.php'], 'uri' => '/advanced-config'],
+            ...$pbxOtherPlugins,
         ],
     ],
     [
