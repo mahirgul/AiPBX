@@ -7,7 +7,7 @@
  * invoked as user asterisk); queue login/logout is ONLY live Asterisk state
  * (queue add/remove member), so it does not touch dialplan files.
  *
- * Usage: feature_code_action.php <dnd_toggle|cf_set|cf_cancel|queue_login|queue_logout> <extension> [target|queue_id]
+ * Usage: feature_code_action.php <dnd_toggle|dnd_on|dnd_off|cf_set|cf_cancel|queue_login|queue_logout|queue_pause|queue_unpause|tc_toggle> <extension> [target|queue_id]
  */
 if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
     http_response_code(404);
@@ -18,6 +18,7 @@ require_once dirname(__DIR__) . '/src/asterisk_sync.php';
 require_once dirname(__DIR__) . '/src/queue_helper.php';
 require_once dirname(__DIR__) . '/src/services/LampService.php';
 require_once dirname(__DIR__) . '/src/internal_dispatch.php';
+require_once dirname(__DIR__) . '/src/audit_log.php';
 
 $action = $argv[1] ?? '';
 $ext = preg_replace('/[^0-9]/', '', $argv[2] ?? '');
@@ -32,11 +33,27 @@ $needs_dialplan_sync = true;
 
 switch ($action) {
     case 'dnd_toggle':
-        $stmt = $db->prepare("SELECT dnd_enabled FROM sys_users WHERE extension = ?");
-        $stmt->execute([$ext]);
-        $cur = (int)$stmt->fetchColumn();
-        $new = $cur ? 0 : 1;
+    case 'dnd_on':
+    case 'dnd_off':
+        // DND is evaluated live in the dialplan via Custom:DND<ext> (LampService),
+        // so toggling/setting DND never needs a dialplan reload or a pending change.
+        $needs_dialplan_sync = false;
+        if ($action === 'dnd_on') {
+            $new = 1;
+        } elseif ($action === 'dnd_off') {
+            $new = 0;
+        } else {
+            $stmt = $db->prepare("SELECT dnd_enabled FROM sys_users WHERE extension = ?");
+            $stmt->execute([$ext]);
+            $cur = (int) $stmt->fetchColumn();
+            $new = $cur ? 0 : 1;
+        }
         $db->prepare("UPDATE sys_users SET dnd_enabled = ? WHERE extension = ?")->execute([$new, $ext]);
+        LampService::refreshDnd($ext, (bool) $new);
+        try {
+            writeAuditLog('my_phone', 'feature_code', $ext, "DND " . ($new ? 'on' : 'off') . " ({$action}): {$ext}", 'update', null);
+        } catch (\Throwable $e) {
+        }
         break;
 
     case 'cf_set':

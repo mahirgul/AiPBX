@@ -8250,6 +8250,8 @@ return [
     'ai_cloud.realtime_audio_format' => 'Аудіоформат Realtime',
     'ai_cloud.err_realtime_audio_format' => 'Виберіть підтримуваний аудіоформат Realtime.',
     'fc.items.dnd_toggle' => 'Не турбувати (DND) увімк./вимк.',
+    'fc.items.dnd_on' => 'Не турбувати (DND) увімкнути',
+    'fc.items.dnd_off' => 'Не турбувати (DND) вимкнути',
     'fc.items.cf_set' => 'Установити переадресацію викликів',
     'fc.items.cf_cancel' => 'Скасувати переадресацію викликів',
     'fc.items.pickup_group' => 'Групове перехоплення виклику',

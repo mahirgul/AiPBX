@@ -168,6 +168,29 @@ class LampService
     }
 
     /**
+     * Reconciles every extension's Custom:DND<ext> state (only changed lamps are sent).
+     */
+    public static function refreshDnds(): int
+    {
+        $want = [];
+        try {
+            $rows = getDB()->query(
+                "SELECT extension, dnd_enabled FROM sys_users
+                 WHERE extension IS NOT NULL AND extension <> '' AND is_active = 1 AND extension_type = 'sip'"
+            )->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return 0;
+        }
+        foreach ($rows as $row) {
+            $ext = preg_replace('/[^0-9]/', '', (string) ($row['extension'] ?? ''));
+            if ($ext !== '') {
+                $want['DND' . $ext] = !empty($row['dnd_enabled']) ? 'INUSE' : 'NOT_INUSE';
+            }
+        }
+        return $want === [] ? 0 : self::pushStates($want, false, false);
+    }
+
+    /**
      * Pushes a single time condition Day/Night override lamp state immediately.
      */
     public static function refreshTimeCondition(int $id, string $state): void

@@ -53,9 +53,10 @@ class MyPhoneController extends BaseController
                     }
                 }
 
+                $dndChanged = ((int) ($currentExtDetails['dnd_enabled'] ?? 0) !== $dnd);
                 $changed = MyPhoneRepository::phoneSettingsChanged(
                     $currentExtDetails,
-                    $dnd,
+                    null,
                     $forwardAlways,
                     $mode,
                     $forwardBusy,
@@ -90,6 +91,14 @@ class MyPhoneController extends BaseController
                 $_SESSION['allowed_phone_mode'] = $mode;
                 require_once dirname(__DIR__) . '/services/ui/LayoutThemeService.php';
                 LayoutThemeService::setUserPrefFlag($userId, 'always_show_keypad', isset($_POST['always_show_keypad']));
+
+                if ($dndChanged) {
+                    $userExt = trim((string) ($currentExtDetails['extension'] ?? ($user['extension'] ?? '')));
+                    if ($userExt !== '') {
+                        require_once dirname(__DIR__) . '/services/LampService.php';
+                        LampService::refreshDnd($userExt, (bool) $dnd);
+                    }
+                }
 
                 $applied = true;
                 if ($changed) {

@@ -42,9 +42,10 @@ try {
         $appendLog('/var/log/asterisk/sync_queue_logs_error.log', date('[Y-m-d H:i:s] ') . 'auto_unpause: ' . $e->getMessage() . "\n");
     }
     try {
-        // Breaks that make the extension busy for direct calls (LampService BREAK states).
+        // Breaks and DND states read live by the extension dialplan (LampService BREAK & DND states).
         require_once dirname(__DIR__) . '/src/services/LampService.php';
         LampService::refreshBreaks();
+        LampService::refreshDnds();
         // Working time of agents whose session ran out (browser closed): ended at their last activity.
         require_once dirname(__DIR__) . '/src/services/AgentShiftService.php';
         AgentShiftService::closeIdle($db);

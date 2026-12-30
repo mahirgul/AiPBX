@@ -67,6 +67,7 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'config reload',
             'channel originate Local/100@cc-internal application System /bin/sh',
             'channel originate Local/100@other extension 100@from-internal',
+            'channel originate Local/100@cc-internal extension 100@evil-context',
             # Asterisk searches a permit anywhere in the command: an allowed phrase
             # inside a forbidden command must not open it (hence the ^...$ anchors).
             'module load x pjsip show.x',
@@ -91,9 +92,12 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'pjsip show endpoints',
             'queue show',
             'queue add member Local/100@from-internal-pbx/n to support',
+            'queue add member Local/212@from-internal-pbx/n to Registrador penalty 0 as "Agent 212" state_interface hint:212@from-internal-pbx',
             'queue remove member Local/100@from-internal-pbx/n from support',
             'queue pause member Local/100@from-internal-pbx/n queue support',
+            'queue pause member Local/999@from-internal-pbx/n queue support reason Break',
             'queue unpause member Local/100@from-internal-pbx/n queue support',
+            'queue set penalty 10 on Local/100001@from-internal-pbx/n in support',
             'database show trunkblock',
             'database get Queue/PersistentMembers support',
             'database put Queue/PersistentMembers support 100',
@@ -134,12 +138,15 @@ class PrivilegeIsolationTest(unittest.TestCase):
             'manager reload',
         ]
         for cmd in legitimate:
-            matched = False
-            for pat in permitted_commands:
-                if re.search(pat, cmd, re.IGNORECASE):
-                    matched = True
-                    break
-            self.assertTrue(matched, f"Operational command '{cmd}' should be permitted for [www-data]")
+            # Asterisk 22 ast_cli_command_full() strips quotes and truncates the reconstructed
+            # command to AST_MAX_ARGS (64) bytes before matching cli_permissions.conf.
+            ast_cmd = cmd.replace('"', '')
+            for variant in (ast_cmd, ast_cmd[:64]):
+                matched = any(re.search(pat, variant, re.IGNORECASE) for pat in permitted_commands)
+                self.assertTrue(
+                    matched,
+                    f"Operational command '{variant}' (from '{cmd}') should be permitted for [www-data]",
+                )
 
     def test_all_codebase_asterisk_commands_are_permitted_in_cli_permissions(self):
         """Dynamic audit: all Asterisk CLI commands invoked across web/ and plugins/
@@ -208,9 +215,11 @@ class PrivilegeIsolationTest(unittest.TestCase):
             # Skip non-command fragments or empty strings
             if not cmd or cmd.startswith('.'):
                 continue
-            matched = any(p.search(cmd) for p in permitted)
-            if not matched:
-                unmatched.append(f"{pf.relative_to(ROOT_DIR)}:{idx} -> '{cmd}'")
+            for variant in (cmd, cmd[:64]):
+                matched = any(p.search(variant) for p in permitted)
+                if not matched:
+                    unmatched.append(f"{pf.relative_to(ROOT_DIR)}:{idx} -> '{variant}' (full: '{cmd}')")
+                    break
 
         self.assertEqual(unmatched, [], f"The following codebase CLI commands are NOT permitted in cli_permissions.conf:\n" + "\n".join(unmatched))
 

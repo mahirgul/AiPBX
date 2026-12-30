@@ -79,11 +79,10 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
     $seq++;
     $lbl = ($labelPrefix !== '' ? $labelPrefix . '_' : '') . $ext . '_' . $seq;
 
-    $stmt = $db->prepare("SELECT record_policy, dnd_enabled, call_screening_enabled, call_forward_number, cf_busy_number, cf_noanswer_number, cf_noanswer_timeout, allowed_phone_mode, voicemail_enabled, vm_on_noanswer, vm_on_busy, vm_on_unavail, vm_always, permission_group_id, outbound_group, followme_numbers, followme_mode, followme_ring_time, followme_confirm FROM sys_users WHERE extension = ?");
+    $stmt = $db->prepare("SELECT record_policy, call_screening_enabled, call_forward_number, cf_busy_number, cf_noanswer_number, cf_noanswer_timeout, allowed_phone_mode, voicemail_enabled, vm_on_noanswer, vm_on_busy, vm_on_unavail, vm_always, permission_group_id, outbound_group, followme_numbers, followme_mode, followme_ring_time, followme_confirm FROM sys_users WHERE extension = ?");
     $stmt->execute([$ext]);
     $u = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-    $dnd = !empty($u['dnd_enabled']);
     $callScreening = !empty($u['call_screening_enabled']);
     $cfAlways = preg_replace('/[^0-9+]/', '', trim($u['call_forward_number'] ?? ''));
     $cfBusy = preg_replace('/[^0-9+]/', '', trim($u['cf_busy_number'] ?? ''));
@@ -106,32 +105,32 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         $dialTimeout = $cfTimeout;
     }
 
-    // 1. DND on: straight to Busy
-    if ($dnd) {
-        return [
-            'terminal' => true,
-            'lines' => [
-                " same => n,NoOp(DND on - {$ext})",
-                ...statusPromptLines('busy', $ext),
-                " same => n,Hangup(17)"
-            ]
-        ];
-    }
+    // 1. DND check (live Asterisk Custom:DND<ext> device state kept by LampService —
+    // toggling DND via *76/*78/*79, BLF key, or browser phone takes effect immediately
+    // with no dialplan reload and no pending configuration change).
+    $dndCheckLine = " same => n,GotoIf(\$[\"\${DEVICE_STATE(Custom:DND{$ext})}\" = \"INUSE\"]?dnd_on_{$lbl})";
+    $dndBlockLines = [
+        " same => n(dnd_on_{$lbl}),NoOp(DND on - {$ext})",
+        ...statusPromptLines('busy', $ext),
+        " same => n,Hangup(17)",
+    ];
 
     // 1.1 Unconditional voicemail forwarding on: straight to voicemail (unless SKIP_VM=1)
     if (!empty($u['voicemail_enabled']) && !empty($u['vm_always'])) {
         return [
             'terminal' => true,
             'lines' => [
+                $dndCheckLine,
                 " same => n,NoOp(Unconditional voicemail forwarding on - {$ext})",
                 " same => n,GotoIf(\$[\"\${SKIP_VM}\" = \"1\" & \"\${BLINDTRANSFER}\" = \"\"]?vm_skip_always_{$lbl})",
                 " same => n,VoiceMail({$ext}@default,u)",
-                " same => n(vm_skip_always_{$lbl}),Hangup(17)"
+                " same => n(vm_skip_always_{$lbl}),Hangup(17)",
+                ...$dndBlockLines,
             ]
         ];
     }
 
-    $lines = [];
+    $lines = [$dndCheckLine];
 
     // 2. Forwarding loop counter (hop counter)
     if ($hasAnyCf) {
@@ -148,6 +147,7 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         $lines[] = " same => n,Goto({$cfContext},{$cfAlways},1)";
         $lines[] = " same => n(cf_loop_{$lbl}),NoOp(Call forwarding loop blocked - {$ext})";
         $lines[] = " same => n,Hangup(17)";
+        array_push($lines, ...$dndBlockLines);
         return [
             'terminal' => true,
             'lines' => $lines
@@ -380,6 +380,8 @@ function buildExtensionDialLines(string $ext, PDO $db, string $labelPrefix = '')
         $lines[] = " same => n(fm_ret_{$lbl}),Return()";
         $lines[] = " same => n(fm_end_{$lbl}),Hangup()";
     }
+
+    array_push($lines, ...$dndBlockLines);
 
     return [
         'terminal' => false,

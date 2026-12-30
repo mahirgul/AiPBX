@@ -204,6 +204,7 @@ function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $
         $stmt = $db->query("SELECT setting_value FROM sys_settings WHERE setting_key = 'cc_auto_queue_login'");
         $auto = $stmt->fetchColumn() ?: '1';
 
+        $cliFailures = 0;
         if ($auto === '1' && $user_ext !== '') {
             $decoded = json_decode((string) ($_POST['last_queues'] ?? '[]'), true);
             $last_queues = is_array($decoded) ? array_map('strval', $decoded) : [];
@@ -221,17 +222,29 @@ function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $
                 if ($is_assigned && ($is_static || $last_queues === [] || in_array($q_name, $last_queues, true))) {
                     if (!$is_static) {
                         $penalty = QueueHelper::memberLevel($user_ext, $q_name);
-                        AsteriskHelper::execCLI("queue add member Local/{$user_ext}@from-internal-pbx/n to {$q_name} penalty {$penalty} as \"Agent {$user_ext}\" state_interface hint:{$user_ext}@from-internal-pbx");
+                        $addRes = AsteriskHelper::execCLI("queue add member Local/{$user_ext}@from-internal-pbx/n to {$q_name} penalty {$penalty} as \"Agent {$user_ext}\" state_interface hint:{$user_ext}@from-internal-pbx");
+                        if (empty($addRes['success']) && stripos((string) ($addRes['output'] ?? ''), 'Already there') === false) {
+                            error_log("auto_login queue add failed ({$user_ext} -> {$q_name}): " . trim((string) ($addRes['output'] ?? '')));
+                            $cliFailures++;
+                            continue;
+                        }
                     }
 
                     $stmt_chk = $db->prepare("SELECT pause_reason FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' ORDER BY id DESC LIMIT 1");
                     $stmt_chk->execute([$user_ext]);
                     $active_reason = $stmt_chk->fetchColumn();
                     if ($active_reason === false) {
-                        AsteriskHelper::execCLI("queue unpause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name}");
+                        $uRes = AsteriskHelper::execCLI("queue unpause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name}");
+                        if (empty($uRes['success']) && stripos((string) ($uRes['output'] ?? ''), 'not paused') === false) {
+                            error_log("auto_login queue unpause failed ({$user_ext} -> {$q_name}): " . trim((string) ($uRes['output'] ?? '')));
+                        }
                     } else {
                         $active_reason_cli = QueueHelper::sanitizePauseReason((string) $active_reason, 'Break');
-                        AsteriskHelper::execCLI("queue pause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name} reason \"{$active_reason_cli}\"");
+                        $pRes = AsteriskHelper::execCLI("queue pause member Local/{$user_ext}@from-internal-pbx/n queue {$q_name} reason \"{$active_reason_cli}\"");
+                        if (empty($pRes['success'])) {
+                            error_log("auto_login queue pause failed ({$user_ext} -> {$q_name}): " . trim((string) ($pRes['output'] ?? '')));
+                            $cliFailures++;
+                        }
                     }
                 } elseif (!$is_static) {
                     AsteriskHelper::execCLI("queue remove member Local/{$user_ext}@from-internal-pbx/n from {$q_name}");
@@ -240,6 +253,11 @@ function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $
             }
             require_once __DIR__ . '/../../src/services/LampService.php';
             LampService::refresh();
+        }
+        if ($cliFailures > 0) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+            exit;
         }
         echo json_encode(['success' => true, 'message' => t('api_cc.auto_check_done')]);
         exit;

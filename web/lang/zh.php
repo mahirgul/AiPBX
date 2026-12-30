@@ -8250,6 +8250,8 @@ return [
     'ai_cloud.realtime_audio_format' => 'Realtime 音频格式',
     'ai_cloud.err_realtime_audio_format' => '请选择受支持的 Realtime 音频格式。',
     'fc.items.dnd_toggle' => '免打扰 (DND) 开/关',
+    'fc.items.dnd_on' => '免打扰 (DND) 开启',
+    'fc.items.dnd_off' => '免打扰 (DND) 关闭',
     'fc.items.cf_set' => '设置呼叫转移',
     'fc.items.cf_cancel' => '取消呼叫转移',
     'fc.items.pickup_group' => '组内代答',

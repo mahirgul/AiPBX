@@ -101,10 +101,9 @@ if ($method === 'POST' && $action === 'dnd') {
         $reply(['success' => false], 400);
         return;
     }
-    require_once __DIR__ . '/../src/asterisk_sync.php';
-    require_once __DIR__ . '/../src/sync/SyncGeneralDialplan.php';
-    $pendingBefore = $_SESSION['pending_sync_marked'] ?? null;
-    $row = null;
+    require_once __DIR__ . '/../src/services/LampService.php';
+    require_once __DIR__ . '/../src/audit_log.php';
+    $changed = false;
     try {
         $db->beginTransaction();
         $profile = $db->prepare("SELECT dnd_enabled FROM sys_users WHERE id = ? AND extension = ? AND is_active = 1 AND COALESCE(extension_type, 'sip') = 'sip' FOR UPDATE");
@@ -118,14 +117,7 @@ if ($method === 'POST' && $action === 'dnd') {
         $result = MyPhoneRepository::setDnd($userId, $enabled === '1', (bool) $dnd);
         $changed = $result['changed'];
         if ($changed) {
-            $queueWasEmpty = !$db->query('SELECT 1 FROM sys_pending_sync LIMIT 1')->fetchColumn();
-            markPendingSync('general_dialplan', 'browser_phone_dnd', $extension, 'Browser phone DND', 'update', $userId);
             writeAuditLog('my_phone', 'user_settings', 'phone', 'Browser phone DND: ' . $enabled, 'update', $userId);
-            if ($queueWasEmpty) {
-                $pending = $db->prepare("SELECT id, revision FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_type = 'browser_phone_dnd' AND entity_id = ?");
-                $pending->execute([$extension]);
-                $row = $pending->fetch(PDO::FETCH_ASSOC);
-            }
         }
         $db->commit();
     } catch (Throwable $error) {
@@ -136,23 +128,12 @@ if ($method === 'POST' && $action === 'dnd') {
         $reply(['success' => false], 500);
         return;
     } finally {
-        if ($pendingBefore === null) {
-            unset($_SESSION['pending_sync_marked']);
-        } else {
-            $_SESSION['pending_sync_marked'] = $pendingBefore;
-        }
         session_write_close();
     }
-    if ($row) {
-        try {
-            applyIsolatedGeneralDialplanChange((int) $row['id'], (int) $row['revision'], $userId, 'Browser phone');
-        } catch (RuntimeException $error) {
-            error_log('Browser phone DND: ' . $error->getMessage());
-        }
+    if ($changed) {
+        LampService::refreshDnd($extension, $enabled === '1');
     }
-    $pending = $db->prepare("SELECT 1 FROM sys_pending_sync WHERE domain = 'general_dialplan' AND entity_id = ? LIMIT 1");
-    $pending->execute([$extension]);
-    $reply(['success' => true, 'dnd' => $enabled === '1', 'dndPending' => (bool) $pending->fetchColumn()]);
+    $reply(['success' => true, 'dnd' => $enabled === '1', 'dndPending' => false]);
     return;
 }
 

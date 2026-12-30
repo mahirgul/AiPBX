@@ -8250,6 +8250,8 @@ return [
     'ai_cloud.realtime_audio_format' => 'Μορφή ήχου Realtime',
     'ai_cloud.err_realtime_audio_format' => 'Επιλέξτε υποστηριζόμενη μορφή ήχου Realtime.',
     'fc.items.dnd_toggle' => 'Μην ενοχλείτε (DND) ενεργοπ./απενεργοπ.',
+    'fc.items.dnd_on' => 'Μην ενοχλείτε (DND) ενεργοποίηση',
+    'fc.items.dnd_off' => 'Μην ενοχλείτε (DND) απενεργοποίηση',
     'fc.items.cf_set' => 'Ορισμός προώθησης κλήσεων',
     'fc.items.cf_cancel' => 'Ακύρωση προώθησης κλήσεων',
     'fc.items.pickup_group' => 'Ομαδική ανάληψη κλήσης',

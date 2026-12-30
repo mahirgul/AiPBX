@@ -7,7 +7,9 @@
 /*!40103 SET TIME_ZONE='+00:00' */;
 
 INSERT IGNORE INTO `pbx_feature_codes` (`feature_key`, `title`, `code`, `allowed_roles`, `is_active`, `created_at`) VALUES
-('dnd_toggle','Do Not Disturb (DND) on/off','*78',NULL,1,'2026-08-19 20:56:03'),
+('dnd_toggle','Do Not Disturb (DND) on/off','*76',NULL,1,'2026-08-19 20:56:03'),
+('dnd_on','Do Not Disturb (DND) activate','*78',NULL,1,'2026-12-30 20:00:00'),
+('dnd_off','Do Not Disturb (DND) deactivate','*79',NULL,1,'2026-12-30 20:00:00'),
 ('cf_set','Set call forwarding','*72',NULL,1,'2026-08-19 20:56:03'),
 ('cf_cancel','Cancel call forwarding','*73',NULL,1,'2026-08-19 20:56:03'),
 ('pickup_group','Group call pickup','*20',NULL,1,'2026-08-19 20:56:03'),

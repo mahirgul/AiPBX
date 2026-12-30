@@ -8250,6 +8250,8 @@ return [
     'ai_cloud.realtime_audio_format' => 'Аудио формат за Realtime',
     'ai_cloud.err_realtime_audio_format' => 'Изберете поддържан Realtime аудио формат.',
     'fc.items.dnd_toggle' => 'Не безпокойте (DND) вкл./изкл.',
+    'fc.items.dnd_on' => 'Не безпокойте (DND) включване',
+    'fc.items.dnd_off' => 'Не безпокойте (DND) изключване',
     'fc.items.cf_set' => 'Настройване на пренасочване на повиквания',
     'fc.items.cf_cancel' => 'Отмяна на пренасочване на повиквания',
     'fc.items.pickup_group' => 'Групово поемане на повикване',
