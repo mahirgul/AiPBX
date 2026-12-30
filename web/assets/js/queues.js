@@ -183,8 +183,17 @@ function openEditQueueModal(item) {
 
 function queueSetFallbackAnnouncements(list) {
     const picked = Array.isArray(list) ? list.map(String) : [];
-    const sel = document.getElementById('modal_fallback_announcements');
-    if (sel) Array.from(sel.options).forEach(o => { o.selected = picked.includes(o.value); });
+    if (window.UIHelper && typeof UIHelper.setAudioPickerValues === 'function') {
+        UIHelper.setAudioPickerValues('modal_fallback_announcements', picked);
+        return;
+    }
+    const el = document.getElementById('modal_fallback_announcements');
+    if (!el) return;
+    if (el.tagName === 'SELECT') {
+        Array.from(el.options).forEach(o => { o.selected = picked.includes(o.value); });
+    } else {
+        el.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = picked.includes(cb.value); });
+    }
 }
 
 function toggleQueueFallbackTarget() {
@@ -204,8 +213,18 @@ function closeQueueModal() {
 /** Queue modal: periodic announcements (several), random order, survey and member levels. */
 function queueSetImprovements(item) {
     const picked = String(item.periodic_announce || '').split(',').filter(Boolean);
-    const per = document.getElementById('modal_periodic_announce');
-    if (per) Array.from(per.options).forEach(o => { o.selected = picked.includes(o.value); });
+    if (window.UIHelper && typeof UIHelper.setAudioPickerValues === 'function') {
+        UIHelper.setAudioPickerValues('modal_periodic_announce', picked);
+    } else {
+        const per = document.getElementById('modal_periodic_announce');
+        if (per) {
+            if (per.tagName === 'SELECT') {
+                Array.from(per.options).forEach(o => { o.selected = picked.includes(o.value); });
+            } else {
+                per.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = picked.includes(cb.value); });
+            }
+        }
+    }
     const rnd = document.getElementById('modal_periodic_random');
     if (rnd) rnd.checked = parseInt(item.periodic_random || 0) === 1;
     const sv = document.getElementById('modal_survey_enabled');

@@ -243,12 +243,16 @@ final class QueueTimeoutAndAudioPickerTest extends TestCase
             'id' => 'test_fb_ann',
             'announcements' => $anns,
             'mode' => 'multiple',
+            'selected' => ['custom/closed'],
             'random_name' => 'fallback_random',
             'random_id' => 'test_fb_rand',
             'random_label' => 'Random order',
             'show_manage_link' => false,
         ]);
-        $this->assertStringContainsString('multiple size="4"', $multiHtml);
+        $this->assertStringContainsString('data-audio-picker-list', $multiHtml);
+        $this->assertStringContainsString('type="checkbox" name="fallback_announcements[]" value="custom/welcome"', $multiHtml);
+        $this->assertStringContainsString('value="custom/closed" data-audio-file="closed" class="u-accent" checked', $multiHtml);
+        $this->assertStringContainsString('UIHelper.toggleAudioFilePreview(', $multiHtml);
         $this->assertStringContainsString('name="fallback_random"', $multiHtml);
         $this->assertStringNotContainsString(' title="', $multiHtml);
     }

@@ -6,18 +6,26 @@ require_once __DIR__ . '/../pending_sync.php';
 require_once __DIR__ . '/WebhookService.php';
 
 /**
- * Holiday calendars (Time Conditions -> Holidays). A calendar is a list of closed days: typed in
- * ("2026-01-01 New Year", one a line), imported from an .ics file, or read from an .ics address
- * and refreshed once a day (task_dispatcher.php). Time groups pick calendars; SyncTimeConditions
- * closes on their dates as on the group's own.
+ * Holiday calendars (Time Conditions -> Holidays). A calendar holds date overrides:
+ * closed days (`dates_json`) and optional open make-up workdays (`work_days_json`),
+ * typed in ("2026-01-01 New Year", one a line), imported from an .ics file, or read
+ * from an .ics address and refreshed once a day (task_dispatcher.php).
+ * Time groups pick calendars; SyncTimeConditions evaluates open > closed > weekday mask.
  */
 final class HolidayCalendarService
 {
     public const MAX_DATES = 1000;
+    public const PARSE_MODE_AUTO = 'auto';
+    public const PARSE_MODE_ALL_CLOSED = 'all_closed';
     private const MAX_ICS_BYTES = 2 * 1024 * 1024;
     private const REFRESH_SECONDS = 86400;
     /** A yearly event (RRULE:FREQ=YEARLY) is written out for this year and the next ones. */
     private const YEARS_AHEAD = 2;
+
+    public static function normalizeParseMode(?string $mode): string
+    {
+        return $mode === self::PARSE_MODE_ALL_CLOSED ? self::PARSE_MODE_ALL_CLOSED : self::PARSE_MODE_AUTO;
+    }
 
     /** @return list<array<string, mixed>> */
     public static function all(): array
@@ -30,12 +38,23 @@ final class HolidayCalendarService
         $today = date('Y-m-d');
         foreach ($rows as &$r) {
             $dates = self::decode($r['dates_json'] ?? null);
+            $workDays = self::decode($r['work_days_json'] ?? null);
             $r['dates'] = $dates;
             $r['dates_text'] = self::formatText($dates);
+            $r['work_days'] = $workDays;
+            $r['work_days_text'] = self::formatText($workDays);
+            $r['ics_parse_mode'] = self::normalizeParseMode((string) ($r['ics_parse_mode'] ?? self::PARSE_MODE_AUTO));
             $r['next'] = '';
             foreach ($dates as $d => $name) {
-                if ($d >= $today) {
+                if ($d >= $today && !isset($workDays[$d])) {
                     $r['next'] = trim($d . ' ' . $name);
+                    break;
+                }
+            }
+            $r['next_open'] = '';
+            foreach ($workDays as $d => $name) {
+                if ($d >= $today) {
+                    $r['next_open'] = trim($d . ' ' . $name);
                     break;
                 }
             }
@@ -98,23 +117,41 @@ final class HolidayCalendarService
     }
 
     /**
-     * All-day events of an iCalendar file (a public holiday feed): DTSTART/DTEND dates (DTEND is
-     * the day after), and yearly repeats written out up to YEARS_AHEAD.
+     * Legacy helper returning all VEVENT dates merged as closed days (backward compatible).
      *
      * @return array<string, string>
      */
     public static function parseIcs(string $ics, ?int $thisYear = null): array
     {
+        return self::parseIcsSplit($ics, self::PARSE_MODE_ALL_CLOSED, $thisYear)['closed'];
+    }
+
+    /**
+     * Parses an iCalendar (.ics) file into closed holidays and open make-up workdays.
+     *
+     * In PARSE_MODE_AUTO (default):
+     *  - All-day events (DTSTART;VALUE=DATE:... or bare YYYYMMDD) -> closed dates
+     *  - Timed events (DTSTART with 'T' time component, e.g. 20260103T090000) -> open dates
+     * In PARSE_MODE_ALL_CLOSED:
+     *  - Every VEVENT -> closed dates.
+     *
+     * @return array{closed: array<string, string>, open: array<string, string>}
+     */
+    public static function parseIcsSplit(string $ics, string $mode = self::PARSE_MODE_AUTO, ?int $thisYear = null): array
+    {
+        $mode = self::normalizeParseMode($mode);
         $thisYear ??= (int) date('Y');
         // Unfold continuation lines (RFC 5545 3.1).
         $ics = preg_replace("/\r?\n[ \t]/", '', str_replace("\r\n", "\n", $ics)) ?? '';
         if (!str_contains($ics, 'BEGIN:VCALENDAR')) {
             throw new \InvalidArgumentException(t('holidays.err_not_ics'));
         }
-        $out = [];
+        $closed = [];
+        $open = [];
         preg_match_all('/BEGIN:VEVENT\n(.*?)END:VEVENT/s', $ics, $events);
         foreach ($events[1] as $ev) {
             $prop = [];
+            $params = [];
             $excluded = [];
             foreach (explode("\n", $ev) as $line) {
                 if (!preg_match('/^([A-Z-]+)(;[^:]*)?:(.*)$/i', trim($line), $m)) {
@@ -128,30 +165,55 @@ final class HolidayCalendarService
                             $excluded[$date] = true;
                         }
                     }
-                } else {
-                    $prop[$key] ??= $m[3];
+                } elseif (!array_key_exists($key, $prop)) {
+                    $prop[$key] = $m[3];
+                    $params[$key] = strtoupper((string) $m[2]);
                 }
             }
-            $start = self::icsDate($prop['DTSTART'] ?? '');
+            $dtStartRaw = $prop['DTSTART'] ?? '';
+            $start = self::icsDate($dtStartRaw);
             if ($start === null) {
                 continue;
             }
-            $end = self::icsDate($prop['DTEND'] ?? '');
-            $last = $end !== null && $end > $start ? date('Y-m-d', strtotime($end . ' -1 day')) : $start;
+            $isTimed = self::isIcsTimed($dtStartRaw, $params['DTSTART'] ?? '');
+            $dtEndRaw = $prop['DTEND'] ?? '';
+            $end = self::icsDate($dtEndRaw);
+            if ($end !== null && $end > $start) {
+                // RFC 5545: all-day DTEND (or timed DTEND at exact 00:00:00) is exclusive;
+                // a timed event ending at a non-zero wall-clock time covers its end date too.
+                $endAtMidnight = !$isTimed || preg_match('/^\d{8}(?:T000000Z?)?$/i', trim($dtEndRaw)) === 1;
+                $last = $endAtMidnight ? date('Y-m-d', strtotime($end . ' -1 day')) : $end;
+            } else {
+                $last = $start;
+            }
             $name = mb_substr(str_replace(['\\,', '\\;', '\\n', '\\N', '\\\\'], [',', ';', ' ', ' ', '\\'], trim($prop['SUMMARY'] ?? '')), 0, 80);
             $length = (int) (new \DateTimeImmutable($start))->diff(new \DateTimeImmutable($last))->days;
+            $isOpen = ($mode === self::PARSE_MODE_AUTO && $isTimed);
             foreach (self::icsOccurrences($start, $prop['RRULE'] ?? '', $thisYear) as $s) {
                 if (isset($excluded[$s])) {
                     continue;
                 }
                 $e = (new \DateTimeImmutable($s))->modify("+{$length} days")->format('Y-m-d');
                 foreach (self::days($s, $e) as $d) {
-                    $out[$d] = $name;
+                    if ($isOpen) {
+                        $open[$d] = $name;
+                    } else {
+                        $closed[$d] = $name;
+                    }
                 }
             }
         }
-        ksort($out);
-        return $out;
+        ksort($closed);
+        ksort($open);
+        return ['closed' => $closed, 'open' => $open];
+    }
+
+    private static function isIcsTimed(string $value, string $params): bool
+    {
+        if (preg_match('/;VALUE=DATE(?![-A-Z])/i', $params) === 1) {
+            return false;
+        }
+        return preg_match('/^\d{8}T\d{4}/i', trim($value)) === 1;
     }
 
     private static function icsDate(string $v): ?string
@@ -315,38 +377,50 @@ final class HolidayCalendarService
                 throw new \InvalidArgumentException(t('holidays.err_name'));
             }
             $url = trim((string) ($post['ics_url'] ?? ''));
+            $parseMode = self::normalizeParseMode((string) ($post['ics_parse_mode'] ?? self::PARSE_MODE_AUTO));
             $fetchedAt = null;
+            $workDays = [];
             if ($url !== '') {
                 // The address decides the dates; they are read again every day.
-                $dates = self::parseIcs(self::fetchIcs($url));
+                $parsed = self::parseIcsSplit(self::fetchIcs($url), $parseMode);
+                $dates = $parsed['closed'];
+                $workDays = $parsed['open'];
                 $fetchedAt = date('Y-m-d H:i:s');
             } else {
                 $dates = self::parseText((string) ($post['dates'] ?? ''));
+                $workDays = self::parseText((string) ($post['work_days'] ?? ''));
                 if ($upload && ($upload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file((string) $upload['tmp_name'])) {
                     if ((int) $upload['size'] > self::MAX_ICS_BYTES) {
                         throw new \RuntimeException(t('holidays.err_too_big'));
                     }
-                    $dates = self::parseIcs((string) file_get_contents((string) $upload['tmp_name'])) + $dates;
+                    $parsed = self::parseIcsSplit((string) file_get_contents((string) $upload['tmp_name']), $parseMode);
+                    $dates = $parsed['closed'] + $dates;
+                    $workDays = $parsed['open'] + $workDays;
                     ksort($dates);
+                    ksort($workDays);
                 }
             }
-            if (count($dates) > self::MAX_DATES) {
+            if (count($dates) + count($workDays) > self::MAX_DATES) {
                 throw new \InvalidArgumentException(sprintf(t('holidays.err_too_many'), self::MAX_DATES));
             }
             $json = json_encode($dates, JSON_UNESCAPED_UNICODE);
+            $workJson = $workDays !== [] ? json_encode($workDays, JSON_UNESCAPED_UNICODE) : null;
             $db = getDB();
             if ($id > 0) {
-                $db->prepare('UPDATE pbx_holiday_calendars SET name = ?, dates_json = ?, ics_url = ?, fetched_at = ?, fetch_error = NULL WHERE id = ?')
-                    ->execute([$name, $json, $url !== '' ? $url : null, $fetchedAt, $id]);
+                $db->prepare('UPDATE pbx_holiday_calendars SET name = ?, dates_json = ?, work_days_json = ?, ics_url = ?, ics_parse_mode = ?, fetched_at = ?, fetch_error = NULL WHERE id = ?')
+                    ->execute([$name, $json, $workJson, $url !== '' ? $url : null, $parseMode, $fetchedAt, $id]);
                 $action = 'update';
             } else {
-                $db->prepare('INSERT INTO pbx_holiday_calendars (name, dates_json, ics_url, fetched_at) VALUES (?, ?, ?, ?)')
-                    ->execute([$name, $json, $url !== '' ? $url : null, $fetchedAt]);
+                $db->prepare('INSERT INTO pbx_holiday_calendars (name, dates_json, work_days_json, ics_url, ics_parse_mode, fetched_at) VALUES (?, ?, ?, ?, ?, ?)')
+                    ->execute([$name, $json, $workJson, $url !== '' ? $url : null, $parseMode, $fetchedAt]);
                 $id = (int) $db->lastInsertId();
                 $action = 'create';
             }
             markPendingSync('time_conditions', 'holiday_calendar', $id, "Holidays: {$name}", $action, $_SESSION['user_id'] ?? null);
-            return sprintf(t('holidays.msg_saved'), $name, count($dates)) . ' ' . t('common.apply_hint');
+            $summary = $workDays !== []
+                ? sprintf(t('holidays.msg_saved_with_open'), $name, count($dates), count($workDays))
+                : sprintf(t('holidays.msg_saved'), $name, count($dates));
+            return $summary . ' ' . t('common.apply_hint');
         });
     }
 
@@ -387,31 +461,60 @@ final class HolidayCalendarService
     }
 
     /**
-     * The dates of the calendars a time group picked, from $from on (older ones cannot match).
+     * Closed and open (make-up workday) dates of the calendars a time group picked, from $from on.
+     *
+     * @return array{closed: list<string>, open: list<string>}
+     */
+    public static function overridesFor(string $idsCsv, string $from): array
+    {
+        $ids = self::idList($idsCsv);
+        if (!$ids) {
+            return ['closed' => [], 'open' => []];
+        }
+        try {
+            $st = getDB()->prepare('SELECT dates_json, work_days_json FROM pbx_holiday_calendars WHERE id IN (' . implode(',', $ids) . ')');
+            $st->execute();
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return ['closed' => [], 'open' => []];
+        }
+        $closed = [];
+        $open = [];
+        foreach ($rows as $row) {
+            foreach (array_keys(self::decode((string) ($row['dates_json'] ?? ''))) as $d) {
+                if ($d >= $from) {
+                    $closed[$d] = true;
+                }
+            }
+            foreach (array_keys(self::decode((string) ($row['work_days_json'] ?? ''))) as $d) {
+                if ($d >= $from) {
+                    $open[$d] = true;
+                }
+            }
+        }
+        ksort($closed);
+        ksort($open);
+        return ['closed' => array_keys($closed), 'open' => array_keys($open)];
+    }
+
+    /**
+     * The closed dates of the calendars a time group picked, from $from on (older ones cannot match).
      *
      * @return list<string>
      */
     public static function datesFor(string $idsCsv, string $from): array
     {
-        $ids = self::idList($idsCsv);
-        if (!$ids) {
-            return [];
-        }
-        try {
-            $st = getDB()->prepare('SELECT dates_json FROM pbx_holiday_calendars WHERE id IN (' . implode(',', $ids) . ')');
-            $st->execute();
-        } catch (\Throwable $e) {
-            return [];
-        }
-        $out = [];
-        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $json) {
-            foreach (array_keys(self::decode((string) $json)) as $d) {
-                if ($d >= $from) {
-                    $out[] = $d;
-                }
-            }
-        }
-        return $out;
+        return self::overridesFor($idsCsv, $from)['closed'];
+    }
+
+    /**
+     * The open make-up workdays of the calendars a time group picked, from $from on.
+     *
+     * @return list<string>
+     */
+    public static function workDaysFor(string $idsCsv, string $from): array
+    {
+        return self::overridesFor($idsCsv, $from)['open'];
     }
 
     /**
@@ -422,7 +525,7 @@ final class HolidayCalendarService
     public static function refreshDue(): bool
     {
         try {
-            $due = getDB()->query("SELECT id, name, ics_url, dates_json FROM pbx_holiday_calendars
+            $due = getDB()->query("SELECT id, name, ics_url, ics_parse_mode, dates_json, work_days_json FROM pbx_holiday_calendars
                 WHERE ics_url IS NOT NULL AND ics_url <> ''
                   AND (fetched_at IS NULL OR fetched_at < NOW() - INTERVAL " . self::REFRESH_SECONDS . " SECOND)")->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
@@ -431,13 +534,20 @@ final class HolidayCalendarService
         $changed = false;
         foreach ($due as $c) {
             try {
-                $dates = self::parseIcs(self::fetchIcs((string) $c['ics_url']));
-                if ($dates === [] || count($dates) > self::MAX_DATES) {
+                $parseMode = self::normalizeParseMode((string) ($c['ics_parse_mode'] ?? self::PARSE_MODE_AUTO));
+                $parsed = self::parseIcsSplit(self::fetchIcs((string) $c['ics_url']), $parseMode);
+                $closed = $parsed['closed'];
+                $open = $parsed['open'];
+                if (($closed === [] && $open === []) || (count($closed) + count($open)) > self::MAX_DATES) {
                     throw new \RuntimeException(t('holidays.err_empty_feed'));
                 }
-                $json = json_encode($dates, JSON_UNESCAPED_UNICODE);
-                getDB()->prepare('UPDATE pbx_holiday_calendars SET dates_json = ?, fetched_at = NOW(), fetch_error = NULL WHERE id = ?')->execute([$json, $c['id']]);
-                $changed = $changed || $json !== (string) $c['dates_json'];
+                $json = json_encode($closed, JSON_UNESCAPED_UNICODE);
+                $workJson = $open !== [] ? json_encode($open, JSON_UNESCAPED_UNICODE) : null;
+                getDB()->prepare('UPDATE pbx_holiday_calendars SET dates_json = ?, work_days_json = ?, fetched_at = NOW(), fetch_error = NULL WHERE id = ?')
+                    ->execute([$json, $workJson, $c['id']]);
+                $changed = $changed
+                    || $json !== (string) ($c['dates_json'] ?? '')
+                    || (string) ($workJson ?? '') !== (string) ($c['work_days_json'] ?? '');
             } catch (\Throwable $e) {
                 // Keep the dates it had; try again tomorrow.
                 getDB()->prepare('UPDATE pbx_holiday_calendars SET fetched_at = NOW(), fetch_error = ? WHERE id = ?')

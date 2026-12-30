@@ -548,11 +548,49 @@ function uiAudioPicker(array $config): string {
             . '</label>';
     }
 
+    if ($mode === 'multiple') {
+        $labelledByAttr = !empty($config['labelled_by'])
+            ? ' aria-labelledby="' . h((string) $config['labelled_by']) . '"'
+            : '';
+        $itemsHtml = '';
+        foreach ($announcements as $anc) {
+            $audioFile = (string) ($anc['audio_file'] ?? '');
+            $cleanAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $audioFile));
+            $optVal = match ($valueField) {
+                'id' => (string) ($anc['id'] ?? ''),
+                'basename' => $cleanAudio,
+                default => $audioFile,
+            };
+            $optLabel = (string) ($anc['title'] ?? $audioFile);
+            if ($showPath && $audioFile !== '') {
+                $optLabel .= ' (' . $audioFile . ')';
+            }
+            $isChecked = in_array($optVal, $selectedList, true) ? ' checked' : '';
+            $itemsHtml .= '<div class="ui-audio-picker-item">'
+                . '<label class="ui-audio-picker-check">'
+                . '<input type="checkbox" name="' . h($name) . '" value="' . h($optVal) . '" data-audio-file="' . h($cleanAudio) . '" class="u-accent"' . $isChecked . '>'
+                . '<span class="ui-audio-picker-label">' . h($optLabel) . '</span>'
+                . '</label>'
+                . '<button type="button" class="btn btn-icon btn-secondary btn-sm ui-audio-picker-item-play" onclick="UIHelper.toggleAudioFilePreview(' . jsArg($cleanAudio) . ', this)" data-tip="' . $previewTip . '" aria-label="' . $previewTip . '">'
+                . '<i class="fas fa-play" aria-hidden="true"></i>'
+                . '</button>'
+                . '</div>';
+        }
+        if ($itemsHtml === '') {
+            $itemsHtml = '<div class="ui-audio-picker-empty">' . h(t('common.no_records')) . '</div>';
+        }
+        $controlHtml = '<div id="' . h($id) . '" class="ui-audio-picker-list" role="group"' . $labelledByAttr . ' data-audio-picker-list>'
+            . $itemsHtml
+            . '</div>';
+    } else {
+        $controlHtml = '<select name="' . h($name) . '" id="' . h($id) . '" class="' . h($selectClass) . '"' . $multipleAttr . $requiredAttr . $onchangeAttr . '>'
+            . $optionsHtml
+            . '</select>';
+    }
+
     return '<div class="ui-audio-picker" data-audio-picker>'
         . '<div class="ui-audio-picker-row">'
-        . '<select name="' . h($name) . '" id="' . h($id) . '" class="' . h($selectClass) . '"' . $multipleAttr . $requiredAttr . $onchangeAttr . '>'
-        . $optionsHtml
-        . '</select>'
+        . $controlHtml
         . $actionsHtml
         . '</div>'
         . $randomHtml

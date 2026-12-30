@@ -269,10 +269,11 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label" for="modal_periodic_announce"><?php echo t('queues.field_periodic_announce'); ?> <?php echo uiHint(t('queues.periodic_announce_multi_help')); ?></label>
+                        <span class="form-label" id="label_modal_periodic_announce"><?php echo t('queues.field_periodic_announce'); ?> <?php echo uiHint(t('queues.periodic_announce_multi_help')); ?></span>
                         <?php echo uiAudioPicker([
                             'name' => 'periodic_announce[]',
                             'id' => 'modal_periodic_announce',
+                            'labelled_by' => 'label_modal_periodic_announce',
                             'announcements' => $announcements ?? [],
                             'mode' => 'multiple',
                             'size' => 4,
@@ -337,10 +338,11 @@
                     </div>
 
                     <div class="form-group" id="modal_fallback_announcements_group" style="display:none;">
-                        <label class="form-label" for="modal_fallback_announcements"><?php echo t('queues.field_fallback_announcements'); ?> <?php echo uiHint(t('queues.fallback_announcements_help')); ?></label>
+                        <span class="form-label" id="label_modal_fallback_announcements"><?php echo t('queues.field_fallback_announcements'); ?> <?php echo uiHint(t('queues.fallback_announcements_help')); ?></span>
                         <?php echo uiAudioPicker([
                             'name' => 'fallback_announcements[]',
                             'id' => 'modal_fallback_announcements',
+                            'labelled_by' => 'label_modal_fallback_announcements',
                             'announcements' => $announcements ?? [],
                             'mode' => 'multiple',
                             'size' => 4,

@@ -379,9 +379,12 @@ const UIHelper = {
             return;
         }
         this.stopAudioPickerPreview();
-        const sel = document.getElementById(selectId);
-        if (!sel) return;
-        const files = Array.from(sel.selectedOptions || [])
+        const el = document.getElementById(selectId);
+        if (!el) return;
+        const files = (el.tagName === 'SELECT'
+            ? Array.from(el.selectedOptions || [])
+            : Array.from(el.querySelectorAll('input[type="checkbox"]:checked'))
+        )
             .map(o => String(o.getAttribute('data-audio-file') || '').trim())
             .filter(Boolean);
         if (!files.length) {
@@ -390,8 +393,35 @@ const UIHelper = {
             }
             return;
         }
+        this._startAudioPickerQueue(selectId, files, btn);
+    },
+
+    toggleAudioFilePreview(audioFile, btn) {
+        const clean = String(audioFile || '').trim();
+        if (!clean) return;
+        const key = 'file:' + clean;
+        if (this._audioPickerAudio && this._audioPickerSelectId === key && this._audioPickerBtn === btn) {
+            this.stopAudioPickerPreview();
+            return;
+        }
+        this.stopAudioPickerPreview();
+        this._startAudioPickerQueue(key, [clean], btn);
+    },
+
+    setAudioPickerValues(pickerId, values) {
+        const picked = new Set((Array.isArray(values) ? values : []).map(String).filter(Boolean));
+        const el = document.getElementById(pickerId);
+        if (!el) return;
+        if (el.tagName === 'SELECT') {
+            Array.from(el.options).forEach(o => { o.selected = picked.has(o.value); });
+        } else {
+            el.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = picked.has(cb.value); });
+        }
+    },
+
+    _startAudioPickerQueue(key, files, btn) {
         this._audioPickerBtn = btn || null;
-        this._audioPickerSelectId = selectId;
+        this._audioPickerSelectId = key;
         this._audioPickerQueue = files.slice();
         if (this._audioPickerBtn) {
             const icon = this._audioPickerBtn.querySelector('i');
@@ -400,7 +430,7 @@ const UIHelper = {
             this._audioPickerBtn.classList.add('btn-primary');
         }
         const playNext = () => {
-            if (!this._audioPickerQueue.length || this._audioPickerSelectId !== selectId) {
+            if (!this._audioPickerQueue.length || this._audioPickerSelectId !== key) {
                 this.stopAudioPickerPreview();
                 return;
             }

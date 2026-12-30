@@ -113,4 +113,94 @@ final class HolidayCalendarServiceTest extends TestCase
             @unlink(ASTERISK_PBX_DIR . '/extensions_timecondition_7931.conf');
         }
     }
+
+    public function testIcsSplitSeparatesClosedHolidaysAndOpenMakeUpWorkdays(): void
+    {
+        $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+            . "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20260101\r\nDTEND;VALUE=DATE:20260102\r\nSUMMARY:New Year Holiday\r\nSTATUS:CONFIRMED\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\n"
+            . "BEGIN:VEVENT\r\nDTSTART:20260103T090000\r\nDTEND:20260103T180000\r\nSUMMARY:Make-up workday\r\nSTATUS:TENTATIVE\r\nTRANSP:OPAQUE\r\nEND:VEVENT\r\n"
+            . "BEGIN:VEVENT\r\nDTSTART;TZID=Asia/Shanghai:20260214T090000\r\nDTEND;TZID=Asia/Shanghai:20260214T180000\r\nSUMMARY:Spring Festival Make-up\r\nEND:VEVENT\r\n"
+            . "END:VCALENDAR\r\n";
+
+        $auto = HolidayCalendarService::parseIcsSplit($ics, HolidayCalendarService::PARSE_MODE_AUTO, 2026);
+        $this->assertSame(['2026-01-01' => 'New Year Holiday'], $auto['closed']);
+        $this->assertSame([
+            '2026-01-03' => 'Make-up workday',
+            '2026-02-14' => 'Spring Festival Make-up',
+        ], $auto['open']);
+
+        $allClosed = HolidayCalendarService::parseIcsSplit($ics, HolidayCalendarService::PARSE_MODE_ALL_CLOSED, 2026);
+        $this->assertSame([], $allClosed['open']);
+        $this->assertSame([
+            '2026-01-01' => 'New Year Holiday',
+            '2026-01-03' => 'Make-up workday',
+            '2026-02-14' => 'Spring Festival Make-up',
+        ], $allClosed['closed']);
+    }
+
+    public function testMakeUpWorkdaysOverrideWeekendsAndClosedHolidaysInDialplan(): void
+    {
+        $db = getDB();
+        $closedDay = date('Y-m-d', strtotime('+10 days'));
+        $openDay = date('Y-m-d', strtotime('+12 days'));
+        $overlapDay = date('Y-m-d', strtotime('+14 days'));
+        $pastOpen = date('Y-m-d', strtotime('-10 days'));
+
+        $db->prepare('INSERT INTO pbx_holiday_calendars (name, dates_json, work_days_json, ics_parse_mode) VALUES (?, ?, ?, ?)')
+            ->execute([
+                'zz_hc_workday_test',
+                json_encode([$closedDay => 'Holiday', $overlapDay => 'Superseded Holiday']),
+                json_encode([$pastOpen => 'Past Open', $openDay => 'Make-up Saturday', $overlapDay => 'Make-up Override']),
+                'auto',
+            ]);
+        $calId = (int) $db->lastInsertId();
+
+        // Two rules (morning + afternoon) sharing the same calendar, plus overlapDay also in manual holidays_json.
+        $db->prepare("INSERT INTO pbx_time_groups (id, title, time_start, time_end, days_of_week, holidays_json, holiday_calendar_ids, is_active)
+            VALUES (7932, 'zz_hc_morning', '08:00:00', '12:00:00', '1,2,3,4,5', ?, ?, 1)")
+            ->execute([json_encode([$overlapDay]), (string) $calId]);
+        $db->prepare("INSERT INTO pbx_time_groups (id, title, time_start, time_end, days_of_week, holiday_calendar_ids, is_active)
+            VALUES (7933, 'zz_hc_afternoon', '13:00:00', '17:00:00', '1,2,3,4,5', ?, 1)")
+            ->execute([(string) $calId]);
+
+        $rulesJson = json_encode([
+            ['time_group_id' => 7932, 'match_dest_type' => 'hangup', 'match_dest_id' => ''],
+            ['time_group_id' => 7933, 'match_dest_type' => 'hangup', 'match_dest_id' => ''],
+        ]);
+        $db->prepare("INSERT INTO pbx_time_conditions (id, title, time_group_id, match_dest_type, match_dest_id, nomatch_dest_type, nomatch_dest_id, rules_json, timezone, is_active)
+            VALUES (7932, 'zz_hc_tc_workday', 7932, 'hangup', '', 'hangup', '', ?, 'Asia/Shanghai', 1)")
+            ->execute([$rulesJson]);
+
+        try {
+            $overrides = HolidayCalendarService::overridesFor((string) $calId, date('Y-m-d'));
+            $this->assertSame([$closedDay, $overlapDay], $overrides['closed']);
+            $this->assertSame([$openDay, $overlapDay], $overrides['open']);
+            $this->assertSame([$openDay, $overlapDay], HolidayCalendarService::workDaysFor((string) $calId, date('Y-m-d')));
+
+            $this->assertTrue(syncTimeCondition(7932));
+            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_timecondition_7932.conf');
+
+            // Open overrides come before closed holidays and share one tc_open_0 branch.
+            $openPos = strpos($conf, "\"\${BUGUN}\" = \"{$openDay}\"]?tc_open_0");
+            $overlapPos = strpos($conf, "\"\${BUGUN}\" = \"{$overlapDay}\"]?tc_open_0");
+            $closedPos = strpos($conf, "\"\${BUGUN}\" = \"{$closedDay}\"]?tc_nomatch");
+            $this->assertNotFalse($openPos);
+            $this->assertNotFalse($overlapPos);
+            $this->assertNotFalse($closedPos);
+            $this->assertLessThan($closedPos, $openPos, 'Open date checks must precede closed holiday checks');
+            $this->assertLessThan($closedPos, $overlapPos, 'Open override must take precedence over closed holiday');
+            $this->assertStringNotContainsString("\"\${BUGUN}\" = \"{$overlapDay}\"]?tc_nomatch", $conf, 'Open > closed priority removes overlap from closed jump');
+            $this->assertStringNotContainsString($pastOpen, $conf, 'Past open workdays are not emitted');
+
+            // The open branch evaluates both rules by time-of-day only (*,*,*) with the condition timezone.
+            $this->assertStringContainsString('same => n(tc_open_0),NoOp(Time Condition 7932 Open Workday Override)', $conf);
+            $this->assertStringContainsString('GotoIfTime(08:00-12:00,*,*,*,Asia/Shanghai?tc_rule_0)', $conf);
+            $this->assertStringContainsString('GotoIfTime(13:00-17:00,*,*,*,Asia/Shanghai?tc_rule_1)', $conf);
+        } finally {
+            $db->exec('DELETE FROM pbx_time_conditions WHERE id = 7932');
+            $db->exec('DELETE FROM pbx_time_groups WHERE id IN (7932, 7933)');
+            $db->prepare('DELETE FROM pbx_holiday_calendars WHERE id = ?')->execute([$calId]);
+            @unlink(ASTERISK_PBX_DIR . '/extensions_timecondition_7932.conf');
+        }
+    }
 }
