@@ -88,8 +88,8 @@ final class PluginManager
         if (class_exists('AiProviderManifest', false)) {
             AiProviderManifest::resetCache();
         }
-        if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
-            \PBX\Destinations\DestinationRegistry::reset();
+        if (class_exists('PortalHooks', false)) {
+            PortalHooks::emit('plugins.cache_reset');
         }
     }
 
@@ -1935,8 +1935,8 @@ final class PluginManager
         if (class_exists('AiProviderManifest', false)) {
             AiProviderManifest::resetCache();
         }
-        if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
-            \PBX\Destinations\DestinationRegistry::reset();
+        if (class_exists('PortalHooks', false)) {
+            PortalHooks::emit('plugins.cache_reset');
         }
     }
 

@@ -109,15 +109,31 @@ class PluginsController extends BaseController
 
         $csrfValid = true;
         $prevSidebarGroup = PluginManager::resolveAdminSidebarGroup($plugin);
+        $isJsonBody = str_contains(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json');
         if (static::isPost()) {
-            if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            $submittedCsrf = static::csrfToken();
+            if ($isJsonBody && $submittedCsrf === '') {
+                $headerCsrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+                if (is_string($headerCsrf) && $headerCsrf !== '') {
+                    $submittedCsrf = $headerCsrf;
+                } else {
+                    $rawJson = file_get_contents('php://input', false, null, 0, 2 * 1024 * 1024 + 1);
+                    if (is_string($rawJson) && strlen($rawJson) <= 2 * 1024 * 1024) {
+                        $decodedJson = json_decode($rawJson, true);
+                        if (is_array($decodedJson) && is_string($decodedJson['csrf_token'] ?? null)) {
+                            $submittedCsrf = $decodedJson['csrf_token'];
+                        }
+                    }
+                }
+            }
+            if (!$isJsonBody && $_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
                 $csrfValid = false;
                 $error = t('plugins.err_zip_too_large', 'Plugin archive exceeds the server upload limit.');
-            } elseif (!static::verifyCsrf()) {
+            } elseif (!verifyCSRFToken($submittedCsrf)) {
                 $csrfValid = false;
                 $error = t('common.invalid_csrf');
             } else {
-                $csrf = static::csrfToken();
+                $csrf = $submittedCsrf;
                 if (isset($_POST['save_plugin_settings'])) {
                     $res = PluginManager::savePluginSettings($slug, $_POST, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
@@ -133,7 +149,7 @@ class PluginsController extends BaseController
             }
         }
 
-        $wantsJson = str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+        $wantsJson = $isJsonBody || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
         if (static::isPost() && !$csrfValid && $wantsJson) {
             static::json(['success' => false, 'error' => $error ?: t('common.invalid_csrf')], 403);
         }

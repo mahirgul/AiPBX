@@ -886,12 +886,16 @@ document.addEventListener('invalid', function(e) {
     let activeTarget = null;
     let pinnedTarget = null;
 
-    function ensureTooltip() {
-        if (tooltipEl && tooltipEl.isConnected) return tooltipEl;
-        tooltipEl = document.createElement('div');
-        tooltipEl.id = 'aipbx-tooltip';
-        tooltipEl.setAttribute('role', 'tooltip');
-        document.body.appendChild(tooltipEl);
+    function ensureTooltip(target) {
+        const host = (target && typeof target.closest === 'function' ? target.closest('dialog[open]') : null) || document.body;
+        if (!tooltipEl) {
+            tooltipEl = document.createElement('div');
+            tooltipEl.id = 'aipbx-tooltip';
+            tooltipEl.setAttribute('role', 'tooltip');
+        }
+        if (tooltipEl.parentNode !== host) {
+            host.appendChild(tooltipEl);
+        }
         return tooltipEl;
     }
 
@@ -917,7 +921,7 @@ document.addEventListener('invalid', function(e) {
         if (!target) return;
         const text = (target.getAttribute('data-tip') || '').trim();
         if (!text) return;
-        const el = ensureTooltip();
+        const el = ensureTooltip(target);
         el.textContent = text;
         el.classList.remove('is-visible');
         el.style.top = '-9999px';

@@ -57,6 +57,11 @@ class DestinationRegistry {
                     }
                 }
             }
+            if (class_exists('PortalHooks', false)) {
+                \PortalHooks::on('plugins.cache_reset', 'destination_registry', static function (): void {
+                    self::reset();
+                });
+            }
         } catch (\Throwable $e) {
             error_log('DestinationRegistry plugin load: ' . $e->getMessage());
         }
@@ -260,7 +265,7 @@ class DestinationRegistry {
             $mod = self::getModule($destType);
             if ($mod instanceof PBXPluginDestinationInterface) {
                 $cls = trim($mod->getBadgeClass());
-                if ($cls !== '') {
+                if (preg_match('/^badge-[a-z0-9-]{2,24}$/D', $cls) === 1) {
                     return $cls;
                 }
             }

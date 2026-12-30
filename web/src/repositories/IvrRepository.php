@@ -43,7 +43,7 @@ class IvrRepository extends BaseRepository
         $mod = DestinationRegistry::getModule($destType);
         $modName = $mod ? $mod->getName() : $destType;
         $label = DestinationRegistry::resolveLabel($destType, $destId, $cache);
-        $cls = DestinationRegistry::badgeClassFor($destType);
+        $cls = htmlspecialchars(DestinationRegistry::badgeClassFor($destType), ENT_QUOTES, 'UTF-8');
         if ($label !== null) {
             return '<span class="badge ' . $cls . '" style="font-size: 10px;">' . htmlspecialchars($modName) . ': ' . htmlspecialchars($label) . '</span>';
         }

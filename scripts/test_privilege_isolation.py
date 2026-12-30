@@ -141,7 +141,7 @@ class PrivilegeIsolationTest(unittest.TestCase):
             # Asterisk 22 ast_cli_command_full() strips quotes and truncates the reconstructed
             # command to AST_MAX_ARGS (64) bytes before matching cli_permissions.conf.
             ast_cmd = cmd.replace('"', '')
-            for variant in (ast_cmd, ast_cmd[:64]):
+            for variant in (ast_cmd, ast_cmd[:63], ast_cmd[:64]):
                 matched = any(re.search(pat, variant, re.IGNORECASE) for pat in permitted_commands)
                 self.assertTrue(
                     matched,
@@ -215,7 +215,7 @@ class PrivilegeIsolationTest(unittest.TestCase):
             # Skip non-command fragments or empty strings
             if not cmd or cmd.startswith('.'):
                 continue
-            for variant in (cmd, cmd[:64]):
+            for variant in (cmd, cmd[:63], cmd[:64]):
                 matched = any(p.search(variant) for p in permitted)
                 if not matched:
                     unmatched.append(f"{pf.relative_to(ROOT_DIR)}:{idx} -> '{variant}' (full: '{cmd}')")

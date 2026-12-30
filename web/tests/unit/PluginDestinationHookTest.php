@@ -104,4 +104,22 @@ final class PluginDestinationHookTest extends TestCase
         $lines = buildDestinationLines('test_visual_ivr', '7');
         $this->assertStringContainsString('Hangup()', $lines);
     }
+
+    public function testInvalidPluginBadgeClassFallsBackToBadgeInfo(): void
+    {
+        DestinationRegistry::init();
+        DestinationRegistry::register(new class implements PBXPluginDestinationInterface {
+            public function getKey(): string { return 'test_bad_badge'; }
+            public function getName(): string { return 'Bad Badge'; }
+            public function getBadgeClass(): string { return 'badge-info" onclick="alert(1)'; }
+            public function getOptions(): array { return []; }
+            public function resolve($agi, string $destId): array { return []; }
+            public function buildDialplanLines(string $destId, string $origDid = '', int $depth = 0): string { return ''; }
+            public function getInternalNumberSourceKey(): string { return 'test_bad_badge'; }
+            public function getInternalNumberUiLabel(): string { return 'Bad Badge'; }
+            public function getInternalNumbers(): array { return []; }
+            public function getAllInternalNumbers(): array { return []; }
+        });
+        $this->assertSame('badge-info', DestinationRegistry::badgeClassFor('test_bad_badge'));
+    }
 }

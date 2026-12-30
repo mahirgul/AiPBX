@@ -81,7 +81,7 @@ final class PluginData
     /**
      * Active saved queries from Integrations -> Database Connections -> Saved Queries.
      *
-     * @return list<array{query_key: string, description: string, connection_name: string, external_db_id: int, access_mode: string, allow_write: bool}>
+     * @return list<array{id: int, query_key: string, description: string, connection_name: string, external_db_id: int, access_mode: string, allow_write: bool}>
      */
     public static function savedQueries(string $slug, string $mode = 'read'): array
     {
@@ -95,10 +95,14 @@ final class PluginData
             if ($mode === 'write' && (!$isWrite || empty($q['allow_write']))) {
                 continue;
             }
-            if ($mode !== 'write' && $isWrite) {
+            if ($mode === 'public' && ($isWrite || !empty($q['allow_write']) || ($q['access_mode'] ?? '') !== 'public')) {
+                continue;
+            }
+            if ($mode === 'read' && $isWrite) {
                 continue;
             }
             $out[] = [
+                'id' => (int) ($q['id'] ?? 0),
                 'query_key' => (string) $q['query_key'],
                 'description' => (string) ($q['description'] ?? ''),
                 'connection_name' => (string) ($q['connection_name'] ?? ''),
@@ -111,7 +115,7 @@ final class PluginData
     }
 
     /** @return array<string, mixed>|null */
-    public static function savedQuery(string $slug, string $key, string $mode = 'read'): ?array
+    public static function savedQuery(string $slug, int|string $key, string $mode = 'read'): ?array
     {
         self::requireScope($slug, $mode === 'write' ? self::SCOPE_WRITE : self::SCOPE_READ);
         $q = ExternalDbQueryService::find($key);
@@ -122,7 +126,10 @@ final class PluginData
         if ($mode === 'write' && (!$isWrite || empty($q['allow_write']))) {
             return null;
         }
-        if ($mode !== 'write' && $isWrite) {
+        if ($mode === 'public' && ($isWrite || !empty($q['allow_write']) || ($q['access_mode'] ?? '') !== 'public')) {
+            return null;
+        }
+        if ($mode === 'read' && $isWrite) {
             return null;
         }
         return $q;
@@ -132,9 +139,9 @@ final class PluginData
      * @param array<string, string> $values
      * @return list<array<string, mixed>>
      */
-    public static function runSavedQuery(string $slug, string $key, array $values = []): array
+    public static function runSavedQuery(string $slug, int|string $key, array $values = [], string $mode = 'read'): array
     {
-        $q = self::savedQuery($slug, $key, 'read');
+        $q = self::savedQuery($slug, $key, $mode === 'public' ? 'public' : 'read');
         if ($q === null) {
             throw new RuntimeException("Saved read query '{$key}' is missing or inactive.");
         }
