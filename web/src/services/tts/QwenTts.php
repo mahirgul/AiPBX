@@ -71,6 +71,9 @@ final class QwenTts extends TtsProvider
         if ($base === null) {
             throw new TtsException(t('ai_cloud.err_base_url'));
         }
+        if (preg_match('/[\r\n\x00-\x1F]/', $voice) === 1) {
+            throw new TtsException('Qwen TTS: invalid voice');
+        }
         $voice = trim($voice);
         if ($voice === '' || preg_match(self::VOICE_RE, $voice) !== 1) {
             throw new TtsException('Qwen TTS: invalid voice');
