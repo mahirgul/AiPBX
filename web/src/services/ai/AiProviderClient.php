@@ -616,7 +616,9 @@ final class AiProviderClient
                     'Authorization' => 'Bearer ' . $key], (string) $payload, 20, $resolve);
                 if ($r['status'] < 400) {
                     $d = json_decode($r['body'], true);
-                    foreach ((array) ($d['output']['voice_list'] ?? []) as $v) {
+                    $out = is_array($d) && is_array($d['output'] ?? null) ? $d['output'] : [];
+                    $list = is_array($out['voice_list'] ?? null) ? $out['voice_list'] : [];
+                    foreach ($list as $v) {
                         $vid = is_array($v) ? (string) ($v['voice_id'] ?? '') : '';
                         if ($vid !== '' && preg_match('/^[A-Za-z0-9_.:\/ -]{1,80}$/D', $vid) === 1 && !in_array($vid, $voices, true)) {
                             $voices[] = $vid;
@@ -748,9 +750,11 @@ final class AiProviderClient
                 $len = ord($h[1]) & 0x7F;
                 try {
                     if ($len === 126) {
-                        $len = (int) (unpack('n', $read(2))[1] ?? 0);
+                        $u = unpack('n', $read(2));
+                        $len = is_array($u) ? (int) ($u[1] ?? 0) : 0;
                     } elseif ($len === 127) {
-                        $len = (int) (unpack('J', $read(8))[1] ?? 0);
+                        $u = unpack('J', $read(8));
+                        $len = is_array($u) ? (int) ($u[1] ?? 0) : 0;
                     }
                     $body = $len > 0 ? $read($len) : '';
                 } catch (RuntimeException) {
@@ -766,7 +770,10 @@ final class AiProviderClient
                 if (!is_array($event)) {
                     continue;
                 }
-                $message = (string) ($event['error']['message'] ?? $event['message'] ?? '');
+                $err = $event['error'] ?? null;
+                $message = is_array($err) && is_string($err['message'] ?? null)
+                    ? $err['message']
+                    : (is_string($event['message'] ?? null) ? $event['message'] : '');
                 if ($message !== '') {
                     $providerMessage = mb_substr($message, 0, 300);
                 }

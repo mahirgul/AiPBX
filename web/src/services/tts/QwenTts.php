@@ -99,9 +99,10 @@ final class QwenTts extends TtsProvider
             'input' => ['text' => $text, 'voice' => $voice],
             'parameters' => ['response_format' => 'mp3'],
         ], JSON_UNESCAPED_UNICODE);
-        $r = TtsHttp::request('POST', $url, $headers, $body, 60, $resolve);
+        $r = TtsHttp::request('POST', $url, $headers, (string) $body, 60, $resolve);
         $d = TtsHttp::json($r, 'Qwen TTS');
-        $audio = $d['output']['audio'] ?? null;
+        $out = is_array($d['output'] ?? null) ? $d['output'] : [];
+        $audio = is_array($out['audio'] ?? null) ? $out['audio'] : null;
         if (!is_array($audio)) {
             throw new TtsException('Qwen TTS: empty audio response');
         }
