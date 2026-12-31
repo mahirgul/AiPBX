@@ -198,6 +198,16 @@ class ApnsPushProvider implements PushProviderInterface
 
         $aps['alert'] = ['title' => $title, 'body' => $body];
 
+        if (isset($payload['badge']) && is_scalar($payload['badge'])) {
+            $badgeRaw = trim((string)$payload['badge']);
+            if ($badgeRaw !== '' && ctype_digit($badgeRaw)) {
+                $badge = (int)$badgeRaw;
+                if ($badge >= 0 && $badge <= 99999) {
+                    $aps['badge'] = $badge;
+                }
+            }
+        }
+
         $extChannel = trim((string)($payload['external_channel'] ?? ($action === 'external_message' ? ($payload['channel'] ?? '') : '')));
         $extThreadId = trim((string)($payload['external_thread_id'] ?? ($action === 'external_message' ? ($payload['thread_id'] ?? '') : '')));
         $systemEvent = trim((string)($payload['system_event'] ?? ''));

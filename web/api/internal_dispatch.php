@@ -69,7 +69,7 @@ try {
                 exit;
             }
             $allowedKeys = [
-                'action', 'caller_id', 'caller_name', 'timestamp', 'title', 'body',
+                'action', 'caller_id', 'caller_name', 'timestamp', 'title', 'body', 'badge',
                 'caller', 'duration', 'new_count', 'text',
                 'conversation_id', 'sender_ext', 'sender_name', 'msg_id', 'msg_type',
                 'conversation_type', 'group_title', 'system_event', 'call_id', 'call_video',
@@ -91,6 +91,15 @@ try {
             if (!$provider->isConfigured()) {
                 echo json_encode(['ok' => true, 'disabled' => true], JSON_UNESCAPED_UNICODE);
                 exit;
+            }
+            if (!isset($cleanData['badge']) && \App\Services\Push\PushService::resolvedApnsMode() !== 'none') {
+                require_once __DIR__ . '/../src/services/push/PushBadgeService.php';
+                if (\App\Services\Push\PushBadgeService::hasActiveApnsDevice($ext)) {
+                    $badge = \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, $pushAction, $cleanData);
+                    if ($badge !== null) {
+                        $cleanData['badge'] = (string) $badge;
+                    }
+                }
             }
             $result = $provider->sendToExtension($ext, $cleanData);
             if ((int) ($result['failed'] ?? 0) > 0) {

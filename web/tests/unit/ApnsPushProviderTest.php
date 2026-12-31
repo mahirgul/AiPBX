@@ -7,6 +7,7 @@ use App\Services\Push\PushProviderInterface;
 
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/../../src/services/push/PushService.php';
+require_once __DIR__ . '/../../src/services/push/PushBadgeService.php';
 require_once __DIR__ . '/../../src/services/PushSettingsService.php';
 
 /**
@@ -238,5 +239,96 @@ final class ApnsPushProviderTest extends TestCase
 
         $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'push\\_apns\\_%' OR setting_key = 'push_enabled'");
         $db->exec("DELETE FROM sys_pending_sync WHERE entity_id = 'push_settings'");
+    }
+
+    public function testAlertPushIncludesValidIntegerBadgeAndOmitsInvalidOrVoipBadges(): void
+    {
+        [, $body] = $this->provider()->buildRequest([
+            'action' => 'external_message',
+            'title' => 'WhatsApp',
+            'body' => 'Hello',
+            'external_channel' => 'whatsapp',
+            'external_thread_id' => '99',
+            'badge' => '7',
+        ], false);
+        $this->assertSame(7, $body['aps']['badge']);
+
+        [, $zeroBody] = $this->provider()->buildRequest([
+            'action' => 'new_message',
+            'title' => 'Ali',
+            'body' => 'Hi',
+            'badge' => '0',
+        ], false);
+        $this->assertSame(0, $zeroBody['aps']['badge']);
+
+        foreach (['-1', 'abc', '1.5', '100000', ''] as $bad) {
+            [, $badBody] = $this->provider()->buildRequest([
+                'action' => 'new_message',
+                'title' => 'Ali',
+                'body' => 'Hi',
+                'badge' => $bad,
+            ], false);
+            $this->assertArrayNotHasKey('badge', $badBody['aps'], "bad badge {$bad} must be omitted");
+        }
+
+        [, $voipBody] = $this->provider()->buildRequest([
+            'action' => 'incoming_call',
+            'caller_id' => '1001',
+            'badge' => '5',
+        ], true);
+        $this->assertSame('{}', json_encode($voipBody['aps']));
+    }
+
+    public function testPushBadgeServiceCountsUnreadChatVoicemailAndActiveApnsDevice(): void
+    {
+        $db = getDB();
+        $ext = '98765';
+        $peer = '98766';
+        $convId = 0;
+
+        try {
+            $db->prepare("DELETE FROM sys_mobile_devices WHERE extension = ?")->execute([$ext]);
+            $this->assertFalse(\App\Services\Push\PushBadgeService::hasActiveApnsDevice($ext, $db));
+
+            $db->prepare(
+                "INSERT INTO sys_mobile_devices (user_id, extension, fcm_token, push_type, is_active, created_at, updated_at)
+                 VALUES (1, ?, ?, 'apns', 1, NOW(), NOW())"
+            )->execute([$ext, str_repeat('a', 64)]);
+            $this->assertTrue(\App\Services\Push\PushBadgeService::hasActiveApnsDevice($ext, $db));
+
+            $this->assertNull(\App\Services\Push\PushBadgeService::badgeForAlertAction($ext, 'incoming_call', [], $db));
+
+            $db->prepare(
+                "INSERT INTO chat_conversations (type, direct_key, title, avatar_url, description, created_by, created_at, updated_at, is_deleted)
+                 VALUES ('direct', ?, '', '', '', ?, NOW(), NOW(), 0)"
+            )->execute(['test_badge_' . $ext . '_' . $peer, $peer]);
+            $convId = (int) $db->lastInsertId();
+
+            $db->prepare(
+                "INSERT INTO chat_participants (conversation_id, extension, role, last_read_message_id, joined_at)
+                 VALUES (?, ?, 'member', 0, NOW())"
+            )->execute([$convId, $ext]);
+
+            // Two unread messages from peer, one own message (ignored), one deleted (ignored)
+            $ins = $db->prepare(
+                "INSERT INTO chat_messages (conversation_id, sender_ext, msg_type, message, is_deleted, created_at)
+                 VALUES (?, ?, 'text', ?, ?, NOW())"
+            );
+            $ins->execute([$convId, $peer, 'msg 1', 0]);
+            $ins->execute([$convId, $peer, 'msg 2', 0]);
+            $ins->execute([$convId, $ext, 'my own', 0]);
+            $ins->execute([$convId, $peer, 'deleted', 1]);
+
+            $this->assertSame(2, \App\Services\Push\PushBadgeService::internalChatUnread($ext, $db));
+            $this->assertSame(2, \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, 'new_message', [], $db));
+            $this->assertSame(5, \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, 'voicemail', ['new_count' => '3'], $db));
+        } finally {
+            if ($convId > 0) {
+                $db->prepare("DELETE FROM chat_messages WHERE conversation_id = ?")->execute([$convId]);
+                $db->prepare("DELETE FROM chat_participants WHERE conversation_id = ?")->execute([$convId]);
+                $db->prepare("DELETE FROM chat_conversations WHERE id = ?")->execute([$convId]);
+            }
+            $db->prepare("DELETE FROM sys_mobile_devices WHERE extension = ?")->execute([$ext]);
+        }
     }
 }
