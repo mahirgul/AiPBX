@@ -94,12 +94,18 @@ class ApnsPushProvider implements PushProviderInterface
             return ['success' => false, 'delivered' => 0, 'failed' => 0, 'errors' => ['Invalid extension number.']];
         }
 
-        $stmt = getDB()->prepare("SELECT id, fcm_token, voip_token
-                                  FROM sys_mobile_devices
-                                  WHERE extension = ? AND is_active = 1 AND push_type = 'apns'
-                                  ORDER BY updated_at DESC");
+        $db = getDB();
+        $stmt = $db->prepare("SELECT id, fcm_token, voip_token
+                              FROM sys_mobile_devices
+                              WHERE extension = ? AND is_active = 1 AND push_type = 'apns'
+                              ORDER BY updated_at DESC");
         $stmt->execute([$cleanExt]);
         $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($devices !== [] && !isset($payload['badge'])) {
+            require_once __DIR__ . '/PushBadgeService.php';
+            $payload = PushBadgeService::enrichApnsPayload($cleanExt, $payload, $db);
+        }
 
         $delivered = 0;
         $failed = 0;

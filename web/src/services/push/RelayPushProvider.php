@@ -89,6 +89,11 @@ class RelayPushProvider implements PushProviderInterface
             $stmt->execute([$cleanExt]);
             $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+            if ($devices !== [] && !isset($payload['badge'])) {
+                require_once __DIR__ . '/PushBadgeService.php';
+                $payload = PushBadgeService::enrichApnsPayload($cleanExt, $payload, $db);
+            }
+
             $delivered = 0;
             $failed = 0;
             $errors = [];

@@ -143,6 +143,24 @@ final class PushBadgeService
             $stmt->execute([$cleanExt]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             if (is_array($user)) {
+                $roles = [];
+                $primaryRole = trim((string) ($user['role'] ?? ''));
+                if ($primaryRole !== '') {
+                    $roles[] = $primaryRole;
+                }
+                try {
+                    $rStmt = $pdo->prepare('SELECT role_key FROM sys_user_roles WHERE user_id = ? ORDER BY role_key');
+                    $rStmt->execute([(int) $user['id']]);
+                    foreach ($rStmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $sr) {
+                        $srStr = trim((string) $sr);
+                        if ($srStr !== '' && !in_array($srStr, $roles, true)) {
+                            $roles[] = $srStr;
+                        }
+                    }
+                } catch (\Throwable) {
+                    // Minimal schema fallback when sys_user_roles is absent.
+                }
+                $user['roles'] = $roles;
                 $total += self::externalInboxUnread($user);
             }
         } catch (\Throwable) {
@@ -157,7 +175,7 @@ final class PushBadgeService
      * Computes the `aps.badge` count to attach to an outbound push notification,
      * or null when the action does not carry an app badge (e.g. `incoming_call`).
      *
-     * @param array<string, string> $data
+     * @param array<string, mixed> $data
      */
     public static function badgeForAlertAction(string $extension, string $pushAction, array $data = [], ?PDO $db = null): ?int
     {
@@ -165,10 +183,30 @@ final class PushBadgeService
             return null;
         }
         $vmHint = null;
-        if ($pushAction === 'voicemail' && isset($data['new_count']) && ctype_digit(trim((string) $data['new_count']))) {
+        if ($pushAction === 'voicemail' && isset($data['new_count']) && is_scalar($data['new_count']) && ctype_digit(trim((string) $data['new_count']))) {
             $vmHint = (int) $data['new_count'];
         }
         $total = self::unreadTotalForExtension($extension, $db, $vmHint);
         return min(self::MAX_BADGE, max(1, $total));
+    }
+
+    /**
+     * Enriches an APNs push payload with a computed `badge` field when the caller did not
+     * already provide one and the action carries an app icon badge.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public static function enrichApnsPayload(string $extension, array $payload, ?PDO $db = null): array
+    {
+        if (isset($payload['badge'])) {
+            return $payload;
+        }
+        $action = trim((string) ($payload['action'] ?? ''));
+        $badge = self::badgeForAlertAction($extension, $action, $payload, $db);
+        if ($badge !== null) {
+            $payload['badge'] = (string) $badge;
+        }
+        return $payload;
     }
 }

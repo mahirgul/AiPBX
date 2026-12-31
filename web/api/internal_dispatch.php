@@ -92,15 +92,6 @@ try {
                 echo json_encode(['ok' => true, 'disabled' => true], JSON_UNESCAPED_UNICODE);
                 exit;
             }
-            if (!isset($cleanData['badge']) && \App\Services\Push\PushService::resolvedApnsMode() !== 'none') {
-                require_once __DIR__ . '/../src/services/push/PushBadgeService.php';
-                if (\App\Services\Push\PushBadgeService::hasActiveApnsDevice($ext)) {
-                    $badge = \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, $pushAction, $cleanData);
-                    if ($badge !== null) {
-                        $cleanData['badge'] = (string) $badge;
-                    }
-                }
-            }
             $result = $provider->sendToExtension($ext, $cleanData);
             if ((int) ($result['failed'] ?? 0) > 0) {
                 $errSummary = implode('; ', array_slice(array_map('strval', (array) ($result['errors'] ?? [])), 0, 3));

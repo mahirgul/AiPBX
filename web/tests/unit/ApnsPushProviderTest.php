@@ -322,6 +322,13 @@ final class ApnsPushProviderTest extends TestCase
             $this->assertSame(2, \App\Services\Push\PushBadgeService::internalChatUnread($ext, $db));
             $this->assertSame(2, \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, 'new_message', [], $db));
             $this->assertSame(5, \App\Services\Push\PushBadgeService::badgeForAlertAction($ext, 'voicemail', ['new_count' => '3'], $db));
+
+            $enriched = \App\Services\Push\PushBadgeService::enrichApnsPayload($ext, ['action' => 'new_message', 'title' => 'Peer'], $db);
+            $this->assertSame('2', $enriched['badge']);
+            $preserved = \App\Services\Push\PushBadgeService::enrichApnsPayload($ext, ['action' => 'new_message', 'badge' => '9'], $db);
+            $this->assertSame('9', $preserved['badge']);
+            $voip = \App\Services\Push\PushBadgeService::enrichApnsPayload($ext, ['action' => 'incoming_call', 'caller_id' => '1000'], $db);
+            $this->assertArrayNotHasKey('badge', $voip);
         } finally {
             if ($convId > 0) {
                 $db->prepare("DELETE FROM chat_messages WHERE conversation_id = ?")->execute([$convId]);
