@@ -46,10 +46,14 @@ final class AiProviderCatalog
                          'fields' => [$key[0], $model(AiProviderManifest::llmModel('claude'))],
                          'url' => 'https://console.anthropic.com/settings/keys', 'free' => false],
             // OpenAI-compatible chat APIs (cloud_llm.py in the AI service talks to them).
-            'qwen' => ['title' => 'Qwen (Alibaba Cloud Model Studio)', 'caps' => ['llm', 'stt'],
+            'qwen' => ['title' => 'Qwen (Alibaba Cloud Model Studio)', 'caps' => ['llm', 'stt', 'tts'],
                        'fields' => [$key[0], $model(AiProviderManifest::llmModel('qwen')),
                                     ['key' => 'base_url', 'label' => 'Endpoint', 'secret' => false, 'optional' => true,
-                                     'default' => AiProviderManifest::llmBase('qwen')]],
+                                     'default' => AiProviderManifest::llmBase('qwen')],
+                                    ['key' => 'tts_model', 'label' => 'TTS Model', 'secret' => false, 'optional' => true,
+                                     'default' => AiProviderManifest::ttsModel('qwen')],
+                                    ['key' => 'tts_voice', 'label' => 'TTS Voice', 'secret' => false, 'optional' => true,
+                                     'default' => 'Cherry', 'remote_voices' => 'tts']],
                        'url' => 'https://modelstudio.console.alibabacloud.com/', 'free' => true],
             'ollama'        => ['title' => 'Ollama (Local or Cloud API)', 'caps' => ['llm', 'embed'],
                                 'fields' => [['key' => 'base_url', 'label' => 'Base URL (…/v1)', 'secret' => false, 'default' => AiProviderManifest::llmBase('ollama')],
@@ -111,7 +115,11 @@ final class AiProviderCatalog
             // The Realtime session of this account: a different voice or detection is a second account ("Copy").
             $rt = static fn (string $key, string $label, string $placeholder, array $extra = []): array =>
                 ['key' => $key, 'label' => t($label), 'secret' => false, 'optional' => true, 'advanced' => true, 'placeholder' => $placeholder] + $extra;
-            $providers[$type]['fields'][] = $rt('realtime_voice', 'ai_cloud.realtime_voice', $type === 'google_ai' ? 'Kore' : 'alloy');
+            $voiceField = $rt('realtime_voice', 'ai_cloud.realtime_voice', $type === 'google_ai' ? 'Kore' : ($type === 'qwen' ? 'longanqian' : 'alloy'));
+            if ($type === 'qwen') {
+                $voiceField['remote_voices'] = 'realtime';      // the account dialog offers a refresh button for the provider's own list
+            }
+            $providers[$type]['fields'][] = $voiceField;
             $providers[$type]['fields'][] = $rt('realtime_vad_threshold', 'builtin_ai_agent.rt_vad_threshold', '0.5');
             $providers[$type]['fields'][] = $rt('realtime_silence_ms', 'builtin_ai_agent.rt_vad_silence_ms', '500');
             $providers[$type]['fields'][] = $rt('realtime_temperature', 'builtin_ai_agent.rt_temperature', '');

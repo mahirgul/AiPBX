@@ -168,6 +168,35 @@ class CloudTtsTest(unittest.TestCase):
             self.assertEqual(compat_body["response_format"], "wav")
             self.assertEqual(compat_body["model"], "nefes-0.5")
 
+    def test_qwen_native_tts_request_and_voice_validation(self):
+        wav = _wav_8k(800)
+        seen = {}
+
+        def fake(url, headers, body):
+            seen["url"], seen["headers"] = url, headers
+            seen["body"] = json.loads(body.decode())
+            return json.dumps({"output": {"audio": {"data": base64.b64encode(wav).decode(), "url": ""}}}).encode()
+
+        cfg = {
+            "provider": "qwen", "api_key": "sk-qwen",
+            "base_url": "https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/",
+            "model": "qwen3-tts-flash", "voice": "Eldric Sage",
+        }
+        v = cloud_tts.validate(cfg)
+        self.assertEqual(v["base_url"], "https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1")
+        self.assertEqual(v["voice"], "Eldric Sage")
+        pcm = cloud_tts.synthesize(cfg, "你好", lang="zh", request=fake)
+        self.assertEqual(len(pcm), 1600)
+        self.assertEqual(seen["url"], "https://ws-test.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation")
+        self.assertEqual(seen["headers"]["Authorization"], "Bearer sk-qwen")
+        self.assertEqual(seen["body"], {"model": "qwen3-tts-flash", "input": {"text": "你好", "voice": "Eldric Sage"}})
+        for bad in (
+            {"provider": "qwen", "api_key": "sk-qwen"},
+            {"provider": "qwen", "api_key": "sk-qwen", "base_url": "http://ws-test.cn-beijing.maas.aliyuncs.com/v1"},
+        ):
+            with self.assertRaises(ValueError):
+                cloud_tts.validate(bad)
+
     def test_appstore_prompt_uses_cloud_tts_and_falls_back_to_local(self):
         backends = {}
 

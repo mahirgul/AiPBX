@@ -650,6 +650,18 @@ final class BuiltinAiAgentService
         return $out;
     }
 
+    /** The voice an account uses when it names none: Qwen's models each have their own voice set. */
+    private static function defaultRealtimeVoice(string $type, string $model): string
+    {
+        if ($type === 'google_ai') {
+            return 'Kore';
+        }
+        if ($type === 'qwen') {
+            return str_contains(strtolower($model), 'qwen-audio') ? 'longanqian' : 'Chelsie';
+        }
+        return 'alloy';
+    }
+
     /** The Realtime connection of an account: provider, key, model, the agent's voice and the speech-detection settings. */
     private static function realtimePayload(string $account, array $c, string $lang, bool $includeCleared = false): ?array
     {
@@ -676,7 +688,7 @@ final class BuiltinAiAgentService
         $payload = [
             'provider' => $type, 'api_key' => (string) ($pc['api_key'] ?? ''), 'model' => $model,
             // the voice and the speech detection are the account's (two settings = two accounts, "Copy")
-            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: ($type === 'google_ai' ? 'Kore' : 'alloy'), 'lang' => $lang,
+            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: self::defaultRealtimeVoice($type, $model), 'lang' => $lang,
             'vad' => ['threshold' => max(0.1, min(0.99, (float) ($pc['realtime_vad_threshold'] ?? '') ?: 0.5)),
                       'silence_ms' => max(200, min(3000, (int) ($pc['realtime_silence_ms'] ?? '') ?: 500))],
             'noise_reduction' => in_array($pc['realtime_noise_reduction'] ?? '', self::NOISE_REDUCTION, true) ? (string) $pc['realtime_noise_reduction'] : 'off',

@@ -73,6 +73,15 @@ function aiCloudRenderFields() {
                 + escapeHtml(f.placeholder || f.default || '') + '" onchange="aiCloudPickModel(this)"></select>'
                 + '<input type="text" name="' + name + '" class="form-control u-mt-6" value="' + escapeHtml(f.value || '')
                 + '" placeholder="' + escapeHtml(__('js.ai_cloud.model_other_hint')) + '" hidden>';
+        } else if (f.remote_voices) {
+            const cur = String(f.value || '');
+            const def = f.placeholder || f.default || '';
+            let opts = '<option value="">' + escapeHtml(def ? __('js.ai_cloud.model_default').replace('%s', def) : __('js.ai_cloud.model_default_plain')) + '</option>';
+            if (cur) opts += '<option value="' + escapeHtml(cur) + '" selected>' + escapeHtml(cur) + '</option>';
+            input = '<div class="u-d-flex u-gap-8 u-ai-center">'
+                + '<select name="' + name + '" class="form-control" data-remote-voices="' + name + '" data-voice-kind="' + escapeHtml(String(f.remote_voices || 'realtime')) + '" data-default="' + escapeHtml(def) + '">' + opts + '</select>'
+                + '<button type="button" class="btn btn-secondary btn-sm" onclick="aiCloudRefreshVoices(this)" title="' + escapeHtml(__('js.ai_cloud.models_refresh')) + '"><i class="fas fa-rotate"></i></button>'
+                + '</div><div class="u-fs-11 u-mt-4" data-voice-status></div>';
         } else {
             input = '<input type="text" name="' + name + '" class="form-control" value="' + escapeHtml(f.value || '') + '" placeholder="' + escapeHtml(f.placeholder || f.default || '') + '">';
         }
@@ -192,6 +201,52 @@ function aiCloudLoadModels(refresh) {
         .catch(err => {
             status.className = 'u-fs-12 u-mt-6 u-danger';
             status.textContent = __('js.common.connection_error_colon') + err.message;
+        });
+}
+
+/** Loads the provider's own list for a voice field and lets the administrator choose from it. */
+function aiCloudRefreshVoices(btn) {
+    const form = document.getElementById('aiCloudAccountForm');
+    const group = btn.closest('.form-group');
+    const sel = group ? group.querySelector('select[data-remote-voices]') : null;
+    const status = group ? group.querySelector('[data-voice-status]') : null;
+    const def = aiCloudType(document.getElementById('aiCloudAccountType').value);
+    if (!form || !sel || !def) return;
+    const id = document.getElementById('aiCloudAccountId').value;
+    const data = new FormData(form);
+    data.set('action', 'voices');
+    data.set('provider', id || def.type);
+    data.set('is_new', id ? '0' : '1');
+    data.set('voice_kind', sel.dataset.voiceKind || 'realtime');
+    data.delete('service_account_file');
+    const current = sel.value;
+    const note = (text, cls) => {
+        if (!status) return;
+        status.className = 'u-fs-11 u-mt-4 ' + (cls || 'u-muted');
+        status.textContent = text;
+    };
+    btn.disabled = true;
+    note(__('js.common.loading'));
+    fetch('/api/ai_cloud.php', { method: 'POST', body: data, headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' } })
+        .then(r => r.json())
+        .then(d => {
+            btn.disabled = false;
+            if (!d.success) {
+                note(__('js.common.error_colon') + (d.error || ''), 'u-danger');
+                return;
+            }
+            const remote = Array.isArray(d.voices) ? d.voices.slice() : [];
+            const list = remote.slice();
+            if (current && !list.includes(current)) list.unshift(current);
+            const defLabel = sel.dataset.default || '';
+            const defOption = '<option value="">' + escapeHtml(defLabel ? __('js.ai_cloud.model_default').replace('%s', defLabel) : __('js.ai_cloud.model_default_plain')) + '</option>';
+            sel.innerHTML = defOption + list.map(v => '<option value="' + escapeHtml(v) + '"' + (v === current ? ' selected' : '') + '>' + escapeHtml(v) + '</option>').join('');
+            sel.value = current;
+            note(__('js.common.success') + ' (' + remote.length + ')');
+        })
+        .catch(err => {
+            btn.disabled = false;
+            note(__('js.common.error_colon') + err.message, 'u-danger');
         });
 }
 

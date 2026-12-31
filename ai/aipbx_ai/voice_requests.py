@@ -443,7 +443,7 @@ def choose_greeting(config, lang, caller_name="", rng=random):
     return rng.choice([t for o, t in pool if o == lowest])
 
 
-_QWEN_REALTIME_HOSTS = frozenset(("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"))
+_QWEN_HOST_RE = re.compile(r"^(?:dashscope(?:-intl)?|[a-z0-9-]+\.[a-z0-9-]+\.maas)\.aliyuncs\.com$")
 TTS_CACHE_MAX_FILES = 512
 TTS_CACHE_MAX_BYTES = 64 * 1024 * 1024
 TTS_CACHE_MAX_AGE = 24 * 3600
@@ -506,7 +506,7 @@ def _realtime(rc, config):
             )
         except ValueError as e:
             raise ConfigError(f"realtime_cloud.base_url is invalid: {e}") from None
-        if provider == "qwen" and (parts.hostname or "").lower() not in _QWEN_REALTIME_HOSTS:
+        if provider == "qwen" and not _QWEN_HOST_RE.match((parts.hostname or "").lower()):
             raise ConfigError("realtime_cloud.base_url must be an official Qwen DashScope host")
         out["base_url"] = base_val
     if out["provider"] == "openai_compat" and rc.get("protocol"):

@@ -115,6 +115,19 @@ final class AiProviderManifest
         return (string) (((array) (self::provider($type)['stt'] ?? []))['model'] ?? '');
     }
 
+    /** The text-to-speech model used when an account names none ('' when there is none). */
+    public static function ttsModel(string $type): string
+    {
+        return (string) (((array) (self::provider($type)['tts'] ?? []))['model'] ?? '');
+    }
+
+    /** Known system voices of the provider's TTS model. @return list<string> */
+    public static function ttsVoices(string $type): array
+    {
+        $voices = ((array) (self::provider($type)['tts'] ?? []))['voices'] ?? [];
+        return array_values(array_map('strval', is_array($voices) ? $voices : []));
+    }
+
     /** @return array<string, string> provider type => default model, for the providers with a Realtime API */
     public static function realtimeModels(): array
     {
