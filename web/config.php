@@ -781,21 +781,10 @@ function sanitizeDestType($type) {
     if (in_array($type, $valid, true)) {
         return $type;
     }
-    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $type) === 1) {
-        try {
-            if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
-                $regFile = __DIR__ . '/modules/destinations/DestinationRegistry.php';
-                if (is_file($regFile)) {
-                    require_once $regFile;
-                }
-            }
-            if (class_exists('\PBX\Destinations\DestinationRegistry', false)
-                && \PBX\Destinations\DestinationRegistry::getModule($type) !== null) {
-                return $type;
-            }
-        } catch (\Throwable $e) {
-            // Fail closed to hangup if registry cannot initialize.
-        }
+    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $type) === 1
+        && class_exists('PortalHooks', false)
+        && PortalHooks::query('destinations.is_registered', $type) === true) {
+        return $type;
     }
     return 'hangup';
 }
@@ -819,8 +808,9 @@ function isMobileUserAgent(): bool {
     return (bool) preg_match('/(android|iphone|ipad|ipod|mobile|phone|silk|blackberry|opera mini|windows phone)/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
 }
 
-// The Android app on Google Play (login page, My Phone, mobile sign-in links).
+// The Android app on Google Play and iOS app on the Apple App Store (login page, My Phone, mobile sign-in links).
 const ANDROID_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX';
+const IOS_APP_STORE_URL = 'https://apps.apple.com/app/aipbx/id6852439546';
 // Language of a visitor with no preference yet (login page, new users).
 const DEFAULT_UI_LANGUAGE = 'en';
 

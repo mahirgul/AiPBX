@@ -15,9 +15,14 @@ final class AddOriginToSysPlugins extends AbstractMigration
 {
     public function up(): void
     {
-        $this->table('sys_plugins')
-            ->addColumn('origin', 'string', ['limit' => 16, 'null' => false, 'default' => '', 'after' => 'source'])
-            ->update();
+        if (!$this->hasTable('sys_plugins')) {
+            return;
+        }
+        $table = $this->table('sys_plugins');
+        if (!$table->hasColumn('origin')) {
+            $table->addColumn('origin', 'string', ['limit' => 16, 'null' => false, 'default' => '', 'after' => 'source'])
+                ->update();
+        }
         if (!$this->hasTable('sys_audit_log')) {
             return;
         }
@@ -30,11 +35,17 @@ final class AddOriginToSysPlugins extends AbstractMigration
                 WHEN l.entity_label LIKE 'Custom plugin installed from the catalog:%' THEN 'catalog'
                 WHEN l.entity_label LIKE 'Custom plugin uploaded:%' THEN 'upload'
                 ELSE '' END
-            WHERE p.source = 'custom'");
+            WHERE p.source = 'custom' AND p.origin = ''");
     }
 
     public function down(): void
     {
-        $this->table('sys_plugins')->removeColumn('origin')->update();
+        if (!$this->hasTable('sys_plugins')) {
+            return;
+        }
+        $table = $this->table('sys_plugins');
+        if ($table->hasColumn('origin')) {
+            $table->removeColumn('origin')->update();
+        }
     }
 }

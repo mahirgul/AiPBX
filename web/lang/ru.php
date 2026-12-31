@@ -4739,6 +4739,7 @@ return [
     'force_reset.set_intro' => 'Ваш администратор просит Вас задать новый пароль, прежде чем продолжить.',
     'force_reset.or_email' => 'Или получите ссылку для сброса по электронной почте:',
     'common.get_on_google_play' => 'Доступно в Google Play',
+    'common.get_on_app_store' => 'Загрузить в App Store',
     'sidebar.language_tooltip' => 'Язык интерфейса',
     'mailtpl.invite_new.subject' => '[{brand}] Ваша учётная запись создана - задайте пароль',
     'mailtpl.invite_new.body' => '<p>Здравствуйте, {name}!</p>{mobile_section}<p>Ваша учётная запись на АТС <strong>{brand}</strong> готова. Чтобы войти, задайте пароль с помощью кнопки ниже.</p>{account_details}{reset_button}<p>Если кнопка не работает, откройте эту ссылку: {reset_link}</p><p><em>Ссылка для пароля действует 48 часов и срабатывает один раз. Если вы не ожидали этого письма, обратитесь к системному администратору.</em></p>',

@@ -308,7 +308,7 @@ function renderAgentsStatus(agents, queueFilter) {
         );
     }
 
-    if (countBadge) countBadge.innerText = filtered.length + ' Temsilci';
+    if (countBadge) countBadge.innerText = String(filtered.length);
     const pageRows = paginateBoardRows('agents', filtered);
 
     if (!pageRows.length) {

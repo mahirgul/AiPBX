@@ -15,13 +15,24 @@ final class AddTokenUsedAtToPbxPhones extends AbstractMigration
 {
     public function up(): void
     {
-        $this->table('pbx_phones')
-            ->addColumn('token_used_at', 'datetime', ['null' => true, 'default' => null, 'after' => 'token'])
-            ->update();
+        if (!$this->hasTable('pbx_phones')) {
+            return;
+        }
+        $table = $this->table('pbx_phones');
+        if (!$table->hasColumn('token_used_at')) {
+            $table->addColumn('token_used_at', 'datetime', ['null' => true, 'default' => null, 'after' => 'token'])
+                ->update();
+        }
     }
 
     public function down(): void
     {
-        $this->table('pbx_phones')->removeColumn('token_used_at')->update();
+        if (!$this->hasTable('pbx_phones')) {
+            return;
+        }
+        $table = $this->table('pbx_phones');
+        if ($table->hasColumn('token_used_at')) {
+            $table->removeColumn('token_used_at')->update();
+        }
     }
 }

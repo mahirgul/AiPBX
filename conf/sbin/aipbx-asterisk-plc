@@ -54,10 +54,43 @@ restore_voicemail_permissions() {
     # Debian/Ubuntu asterisk.postinst runs `chmod 750` on every directory under
     # /var/spool/asterisk without a dpkg-statoverride, stripping g+w from
     # dynamic voicemail mailboxes so www-data (group asterisk) cannot move or
-    # delete messages. Never follow symlinks (-P default, no -L).
+    # delete messages. Walk via O_NOFOLLOW + dir_fd to prevent symlink TOCTOU.
     if [[ -d /var/spool/asterisk/voicemail && ! -L /var/spool/asterisk/voicemail ]]; then
-        find /var/spool/asterisk/voicemail -maxdepth 6 -type d \
-            -exec chgrp asterisk {} + -exec chmod g+rwx {} + 2>/dev/null || true
+        python3 - <<'PY' 2>/dev/null || true
+import grp, os, stat
+root = "/var/spool/asterisk/voicemail"
+gid = grp.getgrnam("asterisk").gr_gid
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+def walk(fd, depth):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        return
+    if st.st_gid != gid:
+        os.fchown(fd, -1, gid)
+    want = stat.S_IMODE(st.st_mode) | 0o070
+    if stat.S_IMODE(st.st_mode) != want:
+        os.fchmod(fd, want)
+    if depth >= 6:
+        return
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        return
+    for name in names:
+        try:
+            cfd = os.open(name, flags, dir_fd=fd)
+        except OSError:
+            continue
+        try:
+            walk(cfd, depth + 1)
+        finally:
+            os.close(cfd)
+rfd = os.open(root, flags)
+try:
+    walk(rfd, 0)
+finally:
+    os.close(rfd)
+PY
     fi
 }
 

@@ -51,8 +51,11 @@ class DestinationRegistry {
             }
             if (class_exists('PluginManager', false)) {
                 foreach (\PluginManager::loadPluginDestinations() as $pluginMod) {
+                    if (!$pluginMod instanceof PBXPluginDestinationInterface) {
+                        continue;
+                    }
                     $key = $pluginMod->getKey();
-                    if ($key !== '' && !isset(self::$coreKeys[$key])) {
+                    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $key) === 1 && !isset(self::$coreKeys[$key])) {
                         self::register($pluginMod);
                     }
                 }
@@ -60,6 +63,9 @@ class DestinationRegistry {
             if (class_exists('PortalHooks', false)) {
                 \PortalHooks::on('plugins.cache_reset', 'destination_registry', static function (): void {
                     self::reset();
+                });
+                \PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+                    return self::getModule($type) !== null;
                 });
             }
         } catch (\Throwable $e) {
@@ -272,4 +278,10 @@ class DestinationRegistry {
         }
         return 'badge-info';
     }
+}
+
+if (class_exists('PortalHooks', false)) {
+    \PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+        return DestinationRegistry::getModule($type) !== null;
+    });
 }

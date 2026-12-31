@@ -1,10 +1,31 @@
 /* Page script of templates/views/phones/index.php */
 
+let currentPhoneInactiveUsers = {};
+
+function clearPreservedPhoneOptions(select) {
+    if (!select) return;
+    Array.from(select.querySelectorAll('option[data-inactive-preserved="1"]')).forEach(opt => opt.remove());
+}
+
+function ensurePhoneSelectOption(select, userId) {
+    const uid = String(userId || '0');
+    if (!select || uid === '0') return;
+    if (Array.from(select.options).some(o => o.value === uid)) return;
+    const opt = document.createElement('option');
+    opt.value = uid;
+    opt.dataset.inactivePreserved = '1';
+    opt.textContent = (currentPhoneInactiveUsers && currentPhoneInactiveUsers[uid]) || ('#' + uid);
+    select.appendChild(opt);
+}
+
 function openCreatePhoneModal() {
+    currentPhoneInactiveUsers = {};
+    const primarySel = document.getElementById('phone_user');
+    clearPreservedPhoneOptions(primarySel);
     document.getElementById('phoneModalTitle').innerHTML = '<i class="fas fa-plus-circle u-primary"></i> ' + escapeHtml(__('js.phones.add'));
     document.getElementById('phone_id').value = '0';
     document.getElementById('phone_mac').value = '';
-    document.getElementById('phone_user').value = '0';
+    primarySel.value = '0';
     document.getElementById('phone_notes').value = '';
     document.getElementById('phone_extra').value = '';
     const region = document.getElementById('phone_region');
@@ -14,11 +35,16 @@ function openCreatePhoneModal() {
 }
 
 function openEditPhoneModal(p) {
+    currentPhoneInactiveUsers = (p && p.inactive_users && typeof p.inactive_users === 'object') ? p.inactive_users : {};
+    const primarySel = document.getElementById('phone_user');
+    clearPreservedPhoneOptions(primarySel);
     document.getElementById('phoneModalTitle').innerHTML = '<i class="fas fa-edit u-primary"></i> ' + escapeHtml(__('js.phones.edit') + ' ' + (p.mac || ''));
     document.getElementById('phone_id').value = p.id || '0';
     document.getElementById('phone_mac').value = p.mac || '';
     document.getElementById('phone_model').value = p.model || '';
-    document.getElementById('phone_user').value = String(p.user_id || 0);
+    const primaryUid = String(p.user_id || 0);
+    ensurePhoneSelectOption(primarySel, primaryUid);
+    primarySel.value = primaryUid;
     document.getElementById('phone_notes').value = p.notes || '';
     document.getElementById('phone_extra').value = p.extra_settings || '';
     const region = document.getElementById('phone_region');
@@ -92,6 +118,7 @@ function addPhoneAccountRow(selectedUserId, skipSync) {
     select.name = 'extra_user_ids[]';
     select.className = 'form-control form-control-sm';
     select.innerHTML = tpl.innerHTML;
+    ensurePhoneSelectOption(select, initialValue);
     select.value = initialValue;
 
     const removeLabel = __('js.phones.remove_account');

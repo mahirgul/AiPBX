@@ -13,7 +13,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, no-store');
 
-requireLogin();
+requireApiLogin();
 if (!userHasRole('admin') && !hasModulePermission('sounds', 'view')) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => t('api.err_no_permission')]);

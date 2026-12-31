@@ -17,10 +17,10 @@ class IvrDataStepsController extends BaseController
     public static function index(): void
     {
         static::requireRole('admin');
-        static::requireModule('ivrs', 'view');
+        static::requireModule('dynamic_routing', 'view');
 
         if (static::isPost() && isset($_POST['test_step'])) {
-            static::requireModule('ivrs', 'edit');
+            static::requireModule('dynamic_routing', 'edit');
             if (($_POST['data_source'] ?? '') === 'database') {
                 static::requireModule('external_dbs', 'view');
             }
@@ -34,7 +34,7 @@ class IvrDataStepsController extends BaseController
         $csrf = fn (): bool => static::verifyCsrf();
         $notices = static::handlePost([
             'save_step' => function () use ($userId, $csrf) {
-                static::requireModule('ivrs', 'edit');
+                static::requireModule('dynamic_routing', 'edit');
                 if (!$csrf()) {
                     return ['error' => t('common.invalid_csrf')];
                 }
@@ -45,7 +45,7 @@ class IvrDataStepsController extends BaseController
                 return $res['ok'] ? ['success' => true, 'message' => t('ivr_data.saved_successfully')] : ['error' => implode(' ', $res['errors'])];
             },
             'delete_step' => function () use ($csrf) {
-                static::requireModule('ivrs', 'delete');
+                static::requireModule('dynamic_routing', 'delete');
                 if (!$csrf()) {
                     return ['error' => t('common.invalid_csrf')];
                 }
@@ -56,7 +56,7 @@ class IvrDataStepsController extends BaseController
                 return IvrDataStepService::deleteStep($id) ? ['success' => true, 'message' => t('ivr_data.deleted_successfully')] : [];
             },
             'toggle_status' => function () use ($csrf) {
-                static::requireModule('ivrs', 'edit');
+                static::requireModule('dynamic_routing', 'edit');
                 if (!$csrf()) {
                     return ['error' => t('common.invalid_csrf')];
                 }

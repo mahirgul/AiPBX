@@ -38,6 +38,15 @@ final class AiProviderManifest
         return self::$builtInProviders;
     }
 
+    private static function bindCacheResetHook(): void
+    {
+        if (class_exists('PortalHooks', false)) {
+            PortalHooks::on('plugins.cache_reset', 'ai_provider_manifest', static function (): void {
+                self::resetCache();
+            });
+        }
+    }
+
     /**
      * Enabled declarative plugin AI providers from the shared plugin registry.
      * Built-in provider IDs can never be shadowed by a plugin.
@@ -46,12 +55,14 @@ final class AiProviderManifest
      */
     public static function pluginProviders(): array
     {
+        self::bindCacheResetHook();
         return PluginAiProviderRegistry::readRegistry(array_keys(self::builtIn()));
     }
 
     /** @return array<string, array<string, mixed>> provider type => its entry (built-ins + enabled plugins) */
     public static function all(): array
     {
+        self::bindCacheResetHook();
         $builtIn = self::builtIn();
         $plugins = PluginAiProviderRegistry::readRegistry(array_keys($builtIn));
         return $builtIn + $plugins;

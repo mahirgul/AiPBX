@@ -5,7 +5,8 @@
  * @var string $csrf
  * @var list<array<string, mixed>> $reasons
  */
-$canEditReasons = hasModulePermission('pause_reports', 'edit');
+$canEditReasons = isset($can_edit_reasons) ? (bool) $can_edit_reasons : (hasNonReadOnlyModulePermission('pause_reports', 'edit') || hasNonReadOnlyModulePermission('pause_reasons', 'edit'));
+$canDeleteReasons = isset($can_delete_reasons) ? (bool) $can_delete_reasons : (hasNonReadOnlyModulePermission('pause_reports', 'delete') || hasNonReadOnlyModulePermission('pause_reasons', 'delete'));
 ?>
 <div class="card">
     <div class="card-header">
@@ -47,21 +48,13 @@ $canEditReasons = hasModulePermission('pause_reports', 'edit');
                         <?php endif; ?>
                     </td>
                     <td class="text-right">
-                        <?php echo uiRowActions(
-                            $r,
-                            'openPauseReasonModal',
-                            'reason_id',
-                            'delete_reason',
-                            t('common.confirm_delete', 'Delete?'),
-                            t('common.delete'),
-                            'fa-trash-alt',
-                            null,
-                            'fa-edit',
-                            ['_tab' => 'reasons'],
-                            true,
-                            'btn-secondary',
-                            uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id')
-                        ); ?>
+                        <div class="table-actions-cell">
+                            <?php echo uiStatusToggleForm((int) $r['id'], (int) $r['is_active'], 'reason_id', 'toggle_status', '1', $canEditReasons); ?>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick='openPauseReasonModal(<?php echo jsArg($r); ?>)' data-tip="<?php echo h($canEditReasons ? t('common.edit') : t('common.view')); ?>" aria-label="<?php echo h($canEditReasons ? t('common.edit') : t('common.view')); ?>"><i class="fas <?php echo $canEditReasons ? 'fa-edit' : 'fa-eye'; ?>" aria-hidden="true"></i></button>
+                            <?php if ($canDeleteReasons): ?>
+                                <?php echo uiDeleteForm((int) $r['id'], 'reason_id', 'delete_reason', t('common.confirm_delete', 'Delete?'), t('common.delete'), 'fa-trash-alt', ['_tab' => 'reasons'], '', true); ?>
+                            <?php endif; ?>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -124,7 +117,7 @@ $canEditReasons = hasModulePermission('pause_reports', 'edit');
                     </label>
                 </div>
             </div>
-            <?php echo uiModalFooter("UIHelper.closeOverlayModal('pauseReasonModal')"); ?>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('pauseReasonModal')", null, '', 'fa-save', null, $canEditReasons); ?>
         </form>
     </div>
 </div>

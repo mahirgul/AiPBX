@@ -327,9 +327,13 @@ body:has(> .app-container) {
     gap: 6px;
 }
 .sidebar-slot.slot-left-mid,
-.sidebar-slot.slot-right-mid {
+.sidebar-slot.slot-right-mid,
+.sidebar-slot:has(> .nav-menu) {
     flex: 1 1 auto;
     min-height: 0;
+}
+.sidebar-slot:has(> .nav-menu) {
+    overflow-y: auto;
 }
 .sidebar-slot.slot-left-bottom,
 .sidebar-slot.slot-right-bottom {

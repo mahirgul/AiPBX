@@ -19,6 +19,9 @@ function toggleNavGroup(groupId) {
         target.classList.remove('open');
     } else {
         target.classList.add('open');
+        if (typeof target.scrollIntoView === 'function') {
+            target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
     }
 }
 

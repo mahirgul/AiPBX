@@ -316,7 +316,7 @@ class PhoneProvisionService
     {
         $db = getDB();
         $phones = $db->query(
-            "SELECT p.*, u.full_name, u.extension
+            "SELECT p.*, u.full_name, u.extension, u.is_active AS primary_is_active
              FROM pbx_phones p LEFT JOIN sys_users u ON u.id = p.user_id
              ORDER BY u.extension IS NULL, u.extension, p.mac"
         )->fetchAll(PDO::FETCH_ASSOC);
@@ -325,6 +325,8 @@ class PhoneProvisionService
         }
         $extraByPhone = [];
         $idsByPhone = [];
+        $inactiveByPhone = [];
+        $inactiveTag = function_exists('t') ? (string) t('common.inactive') : 'Inactive';
         $rows = $db->query(
             "SELECT pa.phone_id, pa.slot, pa.user_id, u.extension, u.full_name, u.is_active
              FROM pbx_phone_accounts pa
@@ -334,20 +336,28 @@ class PhoneProvisionService
         )->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as $r) {
             $pid = (int) $r['phone_id'];
-            $idsByPhone[$pid][] = (int) $r['user_id'];
+            $uid = (int) $r['user_id'];
+            $idsByPhone[$pid][] = $uid;
             if ((int) $r['is_active'] === 1) {
                 $extraByPhone[$pid][] = [
                     'slot' => (int) $r['slot'],
-                    'user_id' => (int) $r['user_id'],
+                    'user_id' => $uid,
                     'extension' => (string) $r['extension'],
                     'full_name' => (string) $r['full_name'],
                 ];
+            } else {
+                $inactiveByPhone[$pid][(string) $uid] = (string) $r['extension'] . ' — ' . (string) $r['full_name'] . ' (' . $inactiveTag . ')';
             }
         }
         foreach ($phones as &$p) {
             $pid = (int) $p['id'];
             $p['extra_user_ids'] = $idsByPhone[$pid] ?? [];
             $p['extra_accounts'] = $extraByPhone[$pid] ?? [];
+            $inactive = $inactiveByPhone[$pid] ?? [];
+            if (!empty($p['user_id']) && isset($p['primary_is_active']) && (int) $p['primary_is_active'] !== 1 && $p['extension'] !== null) {
+                $inactive[(string) (int) $p['user_id']] = (string) $p['extension'] . ' — ' . (string) $p['full_name'] . ' (' . $inactiveTag . ')';
+            }
+            $p['inactive_users'] = $inactive;
         }
         unset($p);
         return $phones;

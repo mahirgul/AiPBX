@@ -165,6 +165,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     </form>
 </div>
 
+<?php if ($canReports && is_array($k)): ?>
 <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-170-1fr u-gap-16 u-mb-20">
     <?php
     echo $tile(t('queue_reports.kpi_offered'), (string) $k['offered'], t('queue_reports.kpi_offered_sub'));
@@ -175,19 +176,18 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     echo $tile(t('queue_reports.kpi_aht'), $dur($k['aht']), sprintf(t('queue_reports.kpi_talk_total'), $dur($k['talk_total'])), 'var(--text-main)', t('queue_reports.aht_hint'));
     if (isset($unresolved)) {
         $unresolvedTile = $tile(t('queue_reports.kpi_unresolved'), (string) $unresolved, t('queue_reports.kpi_unresolved_sub'), $unresolved ? 'var(--warning)' : 'var(--success)');
-        echo $canReports
-            ? '<a href="' . h($url(['tab' => 'lost', 'unresolved' => '1', 'event' => null, 'agent' => null, 'search' => null, 'view_mode' => null, 'page' => null])) . '" class="u-text-decoration-none">' . $unresolvedTile . '</a>'
-            : $unresolvedTile;
+        echo '<a href="' . h($url(['tab' => 'lost', 'unresolved' => '1', 'event' => null, 'agent' => null, 'search' => null, 'view_mode' => null, 'page' => null])) . '" class="u-text-decoration-none">' . $unresolvedTile . '</a>';
     }
     ?>
 </div>
+<?php endif; ?>
 
 <div class="card">
     <div class="u-mb-16">
         <?php echo uiTabs($uiTabItems, $tab); ?>
     </div>
 
-    <?php if ($k['offered'] === 0 && !in_array($tab, ['agents', 'notes', 'logs'], true)): ?>
+    <?php if ($canReports && is_array($k) && $k['offered'] === 0 && !in_array($tab, ['agents', 'notes', 'logs'], true)): ?>
         <div class="u-muted u-text-center u-p-24"><?php echo t('queue_reports.empty'); ?></div>
 
     <?php elseif ($tab === 'overview'):
@@ -250,8 +250,8 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
             t('queue_reports.answered'),
             t('queue_reports.lost'),
             sprintf(t('queue_reports.col_sl'), $sl),
-            '">ASA',
-            '">AHT',
+            'ASA',
+            'AHT',
             t('queue_reports.col_max_wait'),
             t('queue_reports.col_lost_wait'),
         ]); ?>
@@ -276,12 +276,12 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
             t('queue_reports.col_agent'),
             t('queue_reports.answered'),
             t('queue_reports.col_talk_total'),
-            '">AHT',
+            'AHT',
             t('queue_reports.col_talk_max'),
-            '">' . t('queue_reports.col_avg_ring'),
-            '">' . t('queue_reports.col_missed'),
-            '">' . t('queue_reports.col_pickup'),
-            '">' . t('queue_reports.col_agent_hangup'),
+            t('queue_reports.col_avg_ring'),
+            t('queue_reports.col_missed'),
+            t('queue_reports.col_pickup'),
+            t('queue_reports.col_agent_hangup'),
             t('queue_reports.col_pause'),
             t('queue_reports.col_notes'),
         ]); ?>

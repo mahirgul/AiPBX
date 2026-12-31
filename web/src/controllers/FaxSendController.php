@@ -42,19 +42,9 @@ class FaxSendController extends BaseController
                 $notices = ['message' => '', 'error' => $preview['error'] !== '' ? $preview['error'] : t('fax_cover.err_read')];
             }
         } elseif (static::isPost()) {
-            if (!empty($_POST['save_cover_template'])) {
-                $notices = $canEdit
-                    ? static::notices(FaxCoverService::saveTemplate($_POST, $user_id))
-                    : ['message' => '', 'error' => t('api.err_no_permission')];
-            } elseif (!empty($_POST['delete_cover_template'])) {
-                $notices = ($canEdit || $canDelete)
-                    ? static::notices(FaxCoverService::deleteTemplate($_POST, $user_id))
-                    : ['message' => '', 'error' => t('api.err_no_permission')];
-            } else {
-                $notices = $canEdit
-                    ? static::notices(FaxSendService::sendFax($_POST, $_FILES, $user_id, $user_ext))
-                    : ['message' => '', 'error' => t('api.err_no_permission')];
-            }
+            $notices = $canEdit
+                ? static::notices(FaxSendService::sendFax($_POST, $_FILES, $user_id, $user_ext))
+                : ['message' => '', 'error' => t('api.err_no_permission')];
         }
         $notices ??= ['message' => '', 'error' => ''];
 

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../helpers.php';
+require_once __DIR__ . '/../repositories/CcBoardRepository.php';
 require_once __DIR__ . '/../repositories/PauseReasonRepository.php';
 require_once __DIR__ . '/../services/ReportExport.php';
 
@@ -13,7 +14,14 @@ class PauseReportController extends BaseController
 {
     public static function index(): void
     {
-        static::requireRole(['admin', 'cc_manager', 'cc_agent']);
+        static::requireLogin();
+        $user = getCurrentUser();
+        $canSupervise = !empty($user['can_view_queue_monitor'])
+            || hasModulePermission('queue_monitor', 'view')
+            || CcBoardRepository::supervisesAnyQueue((string) ($user['extension'] ?? ''));
+        if (!$canSupervise && !hasModulePermission('pause_reports', 'access')) {
+            static::requireRole(['admin', 'cc_manager', 'cc_agent']);
+        }
         static::renderUnified('reports');
     }
 
@@ -27,9 +35,14 @@ class PauseReportController extends BaseController
         $role = userEffectiveRole();
         $user_ext = $user['extension'] ?? '';
         $can_view_all = ($role === 'admin' || !empty($user['can_view_all_cdrs']));
-        $can_manage_reasons = userHasRole('admin')
-            || userHasRole('cc_manager')
-            || hasNonReadOnlyModulePermission('pause_reports', 'edit');
+        $can_edit_reasons = hasNonReadOnlyModulePermission('pause_reports', 'edit')
+            || hasNonReadOnlyModulePermission('pause_reasons', 'edit');
+        $can_delete_reasons = hasNonReadOnlyModulePermission('pause_reports', 'delete')
+            || hasNonReadOnlyModulePermission('pause_reasons', 'delete');
+        $can_view_reasons = $can_edit_reasons
+            || $can_delete_reasons
+            || userHasRole('read_only_admin')
+            || hasModulePermission('pause_reasons', 'access');
 
         $isReasonPost = static::isPost() && (
             isset($_POST['save_reason']) || isset($_POST['toggle_status']) || isset($_POST['delete_reason'])
@@ -38,7 +51,10 @@ class PauseReportController extends BaseController
         $notices = ['message' => '', 'error' => ''];
         if ($isReasonPost) {
             $actorId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
-            if (!$can_manage_reasons) {
+            $needsDelete = isset($_POST['delete_reason']);
+            $allowedMutation = $needsDelete ? $can_delete_reasons : $can_edit_reasons;
+            if (!$allowedMutation) {
+                http_response_code(403);
                 $notices = ['message' => '', 'error' => t('auth.no_edit_module')];
             } else {
                 $token = (string) ($_POST['csrf_token'] ?? '');
@@ -85,7 +101,7 @@ class PauseReportController extends BaseController
         $requestedTab = $isReasonPost
             ? 'reasons'
             : trim((string) ($_POST['_tab'] ?? $_GET['tab'] ?? $defaultTab));
-        $active_tab = ($can_manage_reasons && $requestedTab === 'reasons') ? 'reasons' : 'reports';
+        $active_tab = ($can_view_reasons && $requestedTab === 'reasons') ? 'reasons' : 'reports';
 
         // Today, yesterday, the last 7/30/90 days or custom dates (old links with only dates: custom).
         $rangeIn = trim((string) ($_GET['date_range'] ?? (isset($_GET['start_date']) ? 'custom' : 'today')));
@@ -126,12 +142,15 @@ class PauseReportController extends BaseController
 
         $agents = $can_view_all ? PauseReportRepository::distinctAgents() : [];
         $reasons_list = PauseReportRepository::distinctReasons();
-        $reasons = $can_manage_reasons ? PauseReasonRepository::allOrdered() : [];
+        $reasons = $can_view_reasons ? PauseReasonRepository::allOrdered() : [];
 
         $page_title = t('pause_reports.title');
         static::renderPage('pause_reports/index', [
             'active_tab' => $active_tab,
-            'can_manage_reasons' => $can_manage_reasons,
+            'can_view_reasons' => $can_view_reasons,
+            'can_edit_reasons' => $can_edit_reasons,
+            'can_delete_reasons' => $can_delete_reasons,
+            'can_manage_reasons' => $can_edit_reasons,
             'csrf' => getCSRFToken(),
             'reasons' => $reasons,
             'start_date' => $start_date,

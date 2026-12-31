@@ -4739,6 +4739,7 @@ return [
     'force_reset.set_intro' => 'Адміністратор попросив Вас вибрати новий пароль, перш ніж продовжити.',
     'force_reset.or_email' => 'Або отримайте посилання для скидання електронною поштою:',
     'common.get_on_google_play' => 'Завантажити з Google Play',
+    'common.get_on_app_store' => 'Завантажити в App Store',
     'sidebar.language_tooltip' => 'Мова інтерфейсу',
     'mailtpl.invite_new.subject' => '[{brand}] Ваш обліковий запис створено - задайте пароль',
     'mailtpl.invite_new.body' => '<p>Вітаємо, {name}!</p>{mobile_section}<p>Ваш обліковий запис на АТС <strong>{brand}</strong> готовий. Щоб увійти, задайте пароль за допомогою кнопки нижче.</p>{account_details}{reset_button}<p>Якщо кнопка не працює, відкрийте це посилання: {reset_link}</p><p><em>Посилання для пароля дійсне 48 годин і спрацьовує один раз. Якщо ви не очікували цього листа, зверніться до системного адміністратора.</em></p>',

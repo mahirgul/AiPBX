@@ -16,41 +16,69 @@ class FaxMailSettingsController extends BaseController
 
     public static function index(): void
     {
-        requireLogin();
-        // Roles granted only 'fax_settings' (Fax Units) may still open the unified page on its Units tab.
-        if (!hasModulePermission('fax_mail_settings', 'access') && hasModulePermission('fax_settings', 'access')) {
-            $_SERVER['PHP_SELF'] = '/fax_settings.php';
-        }
-        static::requireRole('admin');
         static::renderUnified('units');
     }
 
     protected static function renderUnified(string $defaultTab = 'units'): void
     {
-        $canFullFaxSettings = hasModulePermission('fax_mail_settings', 'access');
-        $canUnitsOnly = !$canFullFaxSettings && hasModulePermission('fax_settings', 'access');
-        $allowedTabs = $canUnitsOnly ? ['units'] : self::TABS;
-
-        $postHandlers = [
-            'save_did' => fn() => FaxSettingsService::saveAccount($_POST),
-            'toggle_status' => fn() => FaxSettingsService::toggleAccount($_POST),
-            'delete_did' => fn() => FaxSettingsService::deleteAccount($_POST),
-        ];
-        if (!$canUnitsOnly) {
-            $postHandlers += [
-                'save_fax_cover' => fn() => FaxCoverService::saveSettings($_POST),
-                'save_shared_cover_template' => fn() => FaxCoverService::saveSharedTemplate($_POST),
-                'delete_shared_cover_template' => fn() => FaxCoverService::deleteSharedTemplate($_POST),
-                'save_fax_email_settings' => fn() => FaxMailSettingsService::saveSettings($_POST),
-            ];
+        requireLogin();
+        $canViewFull = hasModulePermission('fax_mail_settings', 'access');
+        $canViewUnits = hasModulePermission('fax_settings', 'access') || $canViewFull;
+        if (!$canViewUnits) {
+            static::requireRole('admin');
         }
-        $notices = static::handlePost($postHandlers);
+
+        $canEditUnits = hasNonReadOnlyModulePermission('fax_settings', 'edit') || hasNonReadOnlyModulePermission('fax_mail_settings', 'edit');
+        $canDeleteUnits = hasNonReadOnlyModulePermission('fax_settings', 'delete') || hasNonReadOnlyModulePermission('fax_mail_settings', 'delete');
+        $canEditFull = hasNonReadOnlyModulePermission('fax_mail_settings', 'edit');
+        $canDeleteFull = hasNonReadOnlyModulePermission('fax_mail_settings', 'delete');
+        $allowedTabs = $canViewFull ? self::TABS : ['units'];
+
+        // Cover-only preview from the Fax Cover Page tab (works even without fax_send access).
+        if (static::isPost() && !empty($_POST['cover_preview'])) {
+            if (!$canViewFull) {
+                http_response_code(403);
+                $notices = ['message' => '', 'error' => t('auth.no_edit_module')];
+            } elseif (!static::verifyCsrf()) {
+                $notices = ['message' => '', 'error' => t('common.invalid_csrf')];
+            } else {
+                $userId = (int) ($_SESSION['user_id'] ?? 0);
+                $curUser = getCurrentUser();
+                $userExt = (string) ($curUser['extension'] ?? ($_SESSION['extension'] ?? ''));
+                $preview = FaxSendService::buildPreview($_POST, $_FILES, $userId, $userExt, (string) userEffectiveRole(), true);
+                if (!empty($preview['success'])) {
+                    header('Content-Type: ' . $preview['content_type']);
+                    header('Content-Disposition: inline; filename="' . $preview['filename'] . '"');
+                    header('X-Content-Type-Options: nosniff');
+                    header('Cache-Control: private, no-store');
+                    header('Content-Length: ' . strlen($preview['bytes']));
+                    echo $preview['bytes'];
+                    exit;
+                }
+                http_response_code(422);
+                $notices = ['message' => '', 'error' => $preview['error'] !== '' ? $preview['error'] : t('fax_cover.err_read')];
+            }
+        } else {
+            $deny = static function (): array {
+                http_response_code(403);
+                return ['error' => t('auth.no_edit_module')];
+            };
+            $notices = static::handlePost([
+                'save_did' => static fn () => $canEditUnits ? FaxSettingsService::saveAccount($_POST) : $deny(),
+                'toggle_status' => static fn () => $canEditUnits ? FaxSettingsService::toggleAccount($_POST) : $deny(),
+                'delete_did' => static fn () => $canDeleteUnits ? FaxSettingsService::deleteAccount($_POST) : $deny(),
+                'save_fax_cover' => static fn () => $canEditFull ? FaxCoverService::saveSettings($_POST) : $deny(),
+                'save_shared_cover_template' => static fn () => $canEditFull ? FaxCoverService::saveSharedTemplate($_POST) : $deny(),
+                'delete_shared_cover_template' => static fn () => $canDeleteFull ? FaxCoverService::deleteSharedTemplate($_POST) : $deny(),
+                'save_fax_email_settings' => static fn () => $canEditFull ? FaxMailSettingsService::saveSettings($_POST) : $deny(),
+            ]);
+        }
 
         $postTab = trim((string) ($_POST['_tab'] ?? ''));
         if ($postTab === '' && static::isPost()) {
             if (isset($_POST['save_did']) || isset($_POST['toggle_status']) || isset($_POST['delete_did'])) {
                 $postTab = 'units';
-            } elseif (isset($_POST['save_fax_cover']) || isset($_POST['save_shared_cover_template']) || isset($_POST['delete_shared_cover_template'])) {
+            } elseif (isset($_POST['save_fax_cover']) || isset($_POST['save_shared_cover_template']) || isset($_POST['delete_shared_cover_template']) || isset($_POST['cover_preview'])) {
                 $postTab = 'cover';
             } elseif (isset($_POST['save_fax_email_settings'])) {
                 $sec = trim((string) ($_POST['_section'] ?? ''));
@@ -65,7 +93,11 @@ class FaxMailSettingsController extends BaseController
         $page_title = t('fax_mail_settings.title');
         static::renderPage('fax_mail_settings/index', [
             'active_tab' => $active_tab,
-            'can_full_fax_settings' => !$canUnitsOnly,
+            'can_full_fax_settings' => $canViewFull,
+            'can_edit_units' => $canEditUnits,
+            'can_delete_units' => $canDeleteUnits,
+            'can_edit_full' => $canEditFull,
+            'can_delete_full' => $canDeleteFull,
             'accounts' => FaxSettingsService::accounts(),
             'permissionGroups' => DialPermissionService::getGroups(),
             'faxRoles' => FaxSettingsService::faxRoles(),

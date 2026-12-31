@@ -79,7 +79,18 @@ final class AddFaxUnitCoverPageSelection extends AbstractMigration
         }
 
         if ($this->hasTable('pbx_fax_cover_templates') && $this->table('pbx_fax_cover_templates')->hasColumn('user_id')) {
-            $this->execute('DELETE FROM `pbx_fax_cover_templates` WHERE `user_id` IS NULL');
+            // Preserve shared templates on rollback by reassigning them to an existing admin/user
+            // instead of deleting them (only delete if sys_users has no rows to satisfy the FK).
+            $owner = $this->hasTable('sys_users')
+                ? ($this->fetchRow("SELECT id FROM sys_users WHERE role = 'admin' ORDER BY is_active DESC, id ASC LIMIT 1")
+                    ?: $this->fetchRow('SELECT id FROM sys_users ORDER BY id ASC LIMIT 1'))
+                : false;
+            if (!empty($owner['id'])) {
+                $ownerId = (int) $owner['id'];
+                $this->execute("UPDATE `pbx_fax_cover_templates` SET `user_id` = {$ownerId} WHERE `user_id` IS NULL");
+            } else {
+                $this->execute('DELETE FROM `pbx_fax_cover_templates` WHERE `user_id` IS NULL');
+            }
             if ($this->hasConstraint('pbx_fax_cover_templates', 'fk_fax_cover_user')) {
                 $this->execute('ALTER TABLE `pbx_fax_cover_templates` DROP FOREIGN KEY `fk_fax_cover_user`');
             }

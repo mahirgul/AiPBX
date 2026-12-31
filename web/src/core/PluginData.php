@@ -78,6 +78,9 @@ final class PluginData
         return DataSourceService::writeProblem($sql, $allowed);
     }
 
+    /** Allowed saved-query access modes (fail closed on anything else). */
+    private const ALLOWED_MODES = ['read', 'public', 'write'];
+
     /**
      * Active saved queries from Integrations -> Database Connections -> Saved Queries.
      *
@@ -85,6 +88,9 @@ final class PluginData
      */
     public static function savedQueries(string $slug, string $mode = 'read'): array
     {
+        if (!in_array($mode, self::ALLOWED_MODES, true)) {
+            throw new InvalidArgumentException("Invalid saved query mode '{$mode}'.");
+        }
         self::requireScope($slug, $mode === 'write' ? self::SCOPE_WRITE : self::SCOPE_READ);
         $out = [];
         foreach (ExternalDbQueryService::all() as $q) {
@@ -117,6 +123,9 @@ final class PluginData
     /** @return array<string, mixed>|null */
     public static function savedQuery(string $slug, int|string $key, string $mode = 'read'): ?array
     {
+        if (!in_array($mode, self::ALLOWED_MODES, true)) {
+            throw new InvalidArgumentException("Invalid saved query mode '{$mode}'.");
+        }
         self::requireScope($slug, $mode === 'write' ? self::SCOPE_WRITE : self::SCOPE_READ);
         $q = ExternalDbQueryService::find($key);
         if (!$q || empty($q['is_active']) || empty($q['connection_active'])) {

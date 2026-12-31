@@ -202,6 +202,10 @@ class FaxSendService {
             return ['success' => false, 'error' => $e->getMessage()];
         }
 
+        if (function_exists('writeAuditLog')) {
+            writeAuditLog('fax', 'fax_sent', $fax_id, $sender_did . ' -> ' . $dest_number, 'create', $_SESSION['user_id'] ?? $effective_user_id);
+        }
+
         return ['success' => true, 'message' => sprintf(t('srv_fax.queued'), $fax_id, $page_count)];
     }
 
@@ -211,7 +215,7 @@ class FaxSendService {
      *
      * @return array{success: true, content_type: string, filename: string, bytes: string}|array{success: false, error: string}
      */
-    public static function buildPreview(array $post, array $files, int $userId, string $userExt, string $userRole): array
+    public static function buildPreview(array $post, array $files, int $userId, string $userExt, string $userRole, bool $allowDraftCoverOverride = false): array
     {
         $reqSender = (string) preg_replace('/[^0-9]/', '', trim((string) ($post['sender_did'] ?? '')));
         if ($userRole === 'admin' && $reqSender !== '' && self::faxOwner($reqSender) !== []) {
@@ -226,7 +230,7 @@ class FaxSendService {
         $isComposeForm = array_key_exists('compose_mode', $post);
 
         // The settings page previews what is in its form before saving.
-        if (isset($post['fax_cover_company']) && $userRole === 'admin') {
+        if (isset($post['fax_cover_company']) && ($userRole === 'admin' || $allowDraftCoverOverride)) {
             $settings['company'] = mb_substr(trim((string) $post['fax_cover_company']), 0, 120);
             $settings['notice'] = mb_substr(trim((string) ($post['fax_cover_notice'] ?? '')), 0, 1000);
             $settings['logo'] = !empty($post['fax_cover_logo']);

@@ -47,7 +47,7 @@ class QueueReportController extends BaseController
             ? QueueStats::clampSlaThreshold((int) $_GET['sl'])
             : QueueStats::slaThreshold();
 
-        $calls = QueueReportRepository::calls($from, $to, $queue !== '' ? [$queue] : []);
+        $calls = $canReports ? QueueReportRepository::calls($from, $to, $queue !== '' ? [$queue] : []) : [];
         $agentNames = QueueReportRepository::agentNames();
 
         $data = [
@@ -55,13 +55,16 @@ class QueueReportController extends BaseController
             'from' => $from, 'to' => $to, 'queue' => $queue, 'queues' => $queues, 'sl' => $sl,
             'can_reports' => $canReports, 'can_logs' => $canLogs,
             'agent_names' => $agentNames,
-            'kpis' => QueueStats::kpis($calls, $sl),
+            'kpis' => $canReports ? QueueStats::kpis($calls, $sl) : null,
         ];
 
-        // Every tab shows the "not called back" tile, so it is always computed.
-        $lostCallers = array_column(array_filter($calls, fn($c) => !$c['answered'] && $c['lost'] !== ''), 'caller');
-        $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from, $to));
-        $data['unresolved'] = count(array_filter($lost, fn($l) => $l['resolved_at'] === null));
+        $lost = [];
+        if ($canReports) {
+            // Every report tab shows the "not called back" tile; skip for queue_logs-only roles.
+            $lostCallers = array_column(array_filter($calls, fn($c) => !$c['answered'] && $c['lost'] !== ''), 'caller');
+            $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from, $to));
+            $data['unresolved'] = count(array_filter($lost, fn($l) => $l['resolved_at'] === null));
+        }
 
         $format = ReportExport::requestedFormat($_GET['export'] ?? null);
 

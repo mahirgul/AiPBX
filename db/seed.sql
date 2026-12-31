@@ -91,7 +91,7 @@ INSERT IGNORE INTO `sys_settings` (`setting_key`, `setting_value`) VALUES
 ('push_fcm_sender_id',''),
 ('push_fcm_service_account',''),
 ('push_provider','relay'),
-('push_wait_seconds','8'),
+('push_wait_seconds','15'),
 ('rtp_end','12999'),
 ('rtp_start','10000'),
 ('rtp_strict','yes'),

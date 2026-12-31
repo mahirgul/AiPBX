@@ -4739,6 +4739,7 @@ return [
     'force_reset.set_intro' => '管理员要求您在继续之前设置新密码。',
     'force_reset.or_email' => '或通过电子邮件接收重置链接：',
     'common.get_on_google_play' => '在 Google Play 获取',
+    'common.get_on_app_store' => '在 App Store 下载',
     'sidebar.language_tooltip' => '界面语言',
     'mailtpl.invite_new.subject' => '[{brand}] 您的账号已创建 - 请设置密码',
     'mailtpl.invite_new.body' => '<p>您好，{name}：</p>{mobile_section}<p>您在 <strong>{brand}</strong> PBX 上的账号已就绪。请点击下方按钮设置密码以登录。</p>{account_details}{reset_button}<p>如果按钮无法点击，请打开此链接：{reset_link}</p><p><em>密码设置链接 48 小时内有效且仅可使用一次。如非预期邮件，请联系系统管理员。</em></p>',

@@ -4739,6 +4739,7 @@ return [
     'force_reset.set_intro' => 'Администраторът Ви поиска да изберете нова парола, преди да продължите.',
     'force_reset.or_email' => 'Или получете връзка за нулиране по имейл:',
     'common.get_on_google_play' => 'Изтеглете от Google Play',
+    'common.get_on_app_store' => 'Изтеглете от App Store',
     'sidebar.language_tooltip' => 'Език на интерфейса',
     'mailtpl.invite_new.subject' => '[{brand}] Акаунтът ви е създаден - задайте парола',
     'mailtpl.invite_new.body' => '<p>Здравейте, {name},</p>{mobile_section}<p>Акаунтът ви в централата <strong>{brand}</strong> е готов. За да влезете, задайте паролата си с бутона по-долу.</p>{account_details}{reset_button}<p>Ако бутонът не работи, отворете тази връзка: {reset_link}</p><p><em>Връзката за парола е валидна 48 часа и работи веднъж. Ако не сте очаквали този имейл, свържете се със системния администратор.</em></p>',

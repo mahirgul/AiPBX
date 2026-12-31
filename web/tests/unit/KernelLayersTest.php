@@ -115,6 +115,7 @@ final class KernelLayersTest extends TestCase
             'services/',
             'controllers/',
             'repositories/',
+            'modules/',
             'helpers.php',
             'auth.php',
             'asterisk_sync.php',
@@ -129,6 +130,7 @@ final class KernelLayersTest extends TestCase
             'BuiltinAiAgentService',
             'PluginManager',
             'BaseController',
+            'DestinationRegistry',
         ];
 
         foreach (self::L0_FILES as $file) {
@@ -139,6 +141,24 @@ final class KernelLayersTest extends TestCase
                         $frag,
                         $req,
                         "L0 file {$file} must not require higher-layer file '{$req}'"
+                    );
+                }
+            }
+            // Catch variable-indirected requires (e.g. $f = __DIR__ . '/modules/...'; require_once $f)
+            // and string-encoded class_exists() lookups against higher layers.
+            foreach ($info['strings'] as $str) {
+                foreach ($forbiddenPathFragments as $frag) {
+                    $this->assertStringNotContainsString(
+                        $frag,
+                        $str,
+                        "L0 file {$file} must not reference higher-layer path '{$str}'"
+                    );
+                }
+                foreach ($forbiddenClasses as $cls) {
+                    $this->assertStringNotContainsString(
+                        $cls,
+                        $str,
+                        "L0 file {$file} must not reference higher-layer class string '{$str}'"
                     );
                 }
             }

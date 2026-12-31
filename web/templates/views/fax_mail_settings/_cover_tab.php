@@ -8,6 +8,8 @@
  * @var bool $coverLogoFound
  * @var list<array<string, mixed>> $sharedCoverTemplates
  */
+$canEditCover = $canEditFull ?? hasNonReadOnlyModulePermission('fax_mail_settings', 'edit');
+$canDeleteCover = $canDeleteFull ?? hasNonReadOnlyModulePermission('fax_mail_settings', 'delete');
 ?>
 <div class="card" id="fax-cover">
     <div class="card-header keep-header">
@@ -43,8 +45,10 @@
             </label>
         </div>
         <div class="form-actions">
-            <button type="submit" class="btn btn-secondary keep-label" name="cover_preview" value="1" formaction="/fax-send" formtarget="_blank" formnovalidate data-no-spa="true"><i class="fas fa-eye" aria-hidden="true"></i> <?php echo h(t('fax_cover.preview')); ?></button>
-            <button type="submit" class="btn btn-primary"><i class="fas fa-save" aria-hidden="true"></i> <?php echo h(t('common.save')); ?></button>
+            <button type="submit" class="btn btn-secondary keep-label" name="cover_preview" value="1" formaction="/fax-mail-settings" formtarget="_blank" formnovalidate data-no-spa="true"><i class="fas fa-eye" aria-hidden="true"></i> <?php echo h(t('fax_cover.preview')); ?></button>
+            <?php if ($canEditCover): ?>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-save" aria-hidden="true"></i> <?php echo h(t('common.save')); ?></button>
+            <?php endif; ?>
         </div>
     </form>
 </div>
@@ -53,9 +57,11 @@
     <div class="card-header keep-header">
         <div class="card-title"><i class="fas fa-clone u-primary"></i> <?php echo h(t('fax_cover.shared_templates')); ?> <?php echo uiHint(t('fax_cover.shared_templates_help')); ?></div>
         <div class="page-actions">
-            <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="openSharedCoverTemplateModal(null)" data-tip="<?php echo h(t('fax_cover.template_add')); ?>" aria-label="<?php echo h(t('fax_cover.template_add')); ?>">
-                <i class="fas fa-plus" aria-hidden="true"></i>
-            </button>
+            <?php if ($canEditCover): ?>
+                <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="openSharedCoverTemplateModal(null)" data-tip="<?php echo h(t('fax_cover.template_add')); ?>" aria-label="<?php echo h(t('fax_cover.template_add')); ?>">
+                    <i class="fas fa-plus" aria-hidden="true"></i>
+                </button>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -81,14 +87,18 @@
                     </td>
                     <td class="text-right">
                         <div class="table-actions-cell">
-                            <form method="POST" action="/fax-send" target="_blank" data-no-spa="true" class="u-inline">
+                            <form method="POST" action="/fax-mail-settings" target="_blank" data-no-spa="true" class="u-inline">
                                 <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                                 <input type="hidden" name="cover_preview" value="1">
                                 <input type="hidden" name="cover_template" value="<?php echo (int) $tpl['id']; ?>">
                                 <button type="submit" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo h(t('fax_cover.preview')); ?>" aria-label="<?php echo h(t('fax_cover.preview')); ?>"><i class="fas fa-eye" aria-hidden="true"></i></button>
                             </form>
-                            <?php echo uiEditButton($tpl, 'openSharedCoverTemplateModal'); ?>
-                            <?php echo uiDeleteForm((int) $tpl['id'], 'template_id', 'delete_shared_cover_template', t('fax_cover.template_delete_confirm'), t('common.delete'), 'fa-trash-alt', ['_tab' => 'cover']); ?>
+                            <?php if ($canEditCover): ?>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick='openSharedCoverTemplateModal(<?php echo jsArg($tpl); ?>)' data-tip="<?php echo h(t('common.edit')); ?>" aria-label="<?php echo h(t('common.edit')); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                            <?php endif; ?>
+                            <?php if ($canDeleteCover): ?>
+                                <?php echo uiDeleteForm((int) $tpl['id'], 'template_id', 'delete_shared_cover_template', t('fax_cover.template_delete_confirm'), t('common.delete'), 'fa-trash-alt', ['_tab' => 'cover'], '', true); ?>
+                            <?php endif; ?>
                         </div>
                     </td>
                 </tr>
@@ -128,7 +138,7 @@
                     </label>
                 </div>
             </div>
-            <?php echo uiModalFooter("UIHelper.closeOverlayModal('sharedCoverTemplateModal')"); ?>
+            <?php echo uiModalFooter("UIHelper.closeOverlayModal('sharedCoverTemplateModal')", null, '', 'fa-save', null, $canEditCover); ?>
         </form>
     </div>
 </div>

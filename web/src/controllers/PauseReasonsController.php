@@ -9,7 +9,12 @@ class PauseReasonsController extends PauseReportController
 {
     public static function index(): void
     {
-        static::requireRole(['admin', 'cc_manager']);
+        static::requireLogin();
+        if (!userHasRole('read_only_admin')
+            && !hasModulePermission('pause_reasons', 'access')
+            && !hasModulePermission('pause_reports', 'edit')) {
+            static::requireRole(['admin', 'cc_manager']);
+        }
         static::renderUnified('reasons');
     }
 }

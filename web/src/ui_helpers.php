@@ -257,10 +257,10 @@ function uiTabs(array $items, string $active): string {
     return $html . '</div>';
 }
 
-function uiSaveButton($title = null, $extra_attr = '', $icon = 'fa-save') {
+function uiSaveButton($title = null, $extra_attr = '', $icon = 'fa-save', ?bool $canEdit = null) {
     $title = $title ?? t('common.save');
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'edit')) {
+    $allowed = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
+    if (!$allowed) {
         return '';
     }
     $safe = htmlspecialchars($title, ENT_QUOTES);
@@ -274,9 +274,8 @@ function uiCancelButton($onclick = '', $title = null) {
     return '<button type="button" class="btn btn-secondary" ' . $click_attr . ' data-tip="' . $safe . '" aria-label="' . $safe . '"><i class="fas fa-times" aria-hidden="true"></i><span class="btn-label">' . $safe . '</span></button>';
 }
 
-function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null) {
-    $module = getModuleKeyForPage();
-    $can_edit = hasModulePermission($module, 'edit');
+function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null, ?bool $canEdit = null) {
+    $can_edit = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
     if ($customActionsHtml !== null) {
         $close_btn = ($close_fn !== false && $close_fn !== '') ? uiCancelButton($close_fn, t('common.cancel')) : '';
         return '<div class="modal-footer">' . $close_btn . $customActionsHtml . '</div>';
@@ -286,7 +285,7 @@ function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $sav
     $close_label = (!$has_save || !$can_edit) ? t('common.close') : t('common.cancel');
     return '<div class="modal-footer">' .
                uiCancelButton($close_fn, $close_label) .
-               ($has_save && $can_edit ? uiSaveButton($save_title, $save_attr, $save_icon) : '') .
+               ($has_save && $can_edit ? uiSaveButton($save_title, $save_attr, $save_icon, $can_edit) : '') .
            '</div>';
 }
 
@@ -295,14 +294,14 @@ function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $sav
  * Posts to each page's existing 'toggle_status' handler (PBXHelper::toggleStatus()) — $idFieldName
  * is passed in rather than assumed, so no page's POST handler needs to change to adopt this.
  */
-function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status', $toggleValue = '1') {
+function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status', $toggleValue = '1', ?bool $canEdit = null) {
     $active = ((int)$isActive === 1);
     $icon = $active ? 'fa-check-circle' : 'fa-times-circle';
     $label = $active ? t('common.active') : t('common.passive');
     $safeLabel = htmlspecialchars($label, ENT_QUOTES);
     $stateClass = $active ? 'is-active' : 'is-inactive';
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'edit')) {
+    $allowed = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
+    if (!$allowed) {
         return '<span class="ui-status-icon ' . $stateClass . '" data-tip="' . $safeLabel . '" data-tip-tap="1" aria-label="' . $safeLabel . '">'
             . '<i class="fas ' . $icon . '" aria-hidden="true"></i>'
             . '</span>';
@@ -322,11 +321,11 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
  * $extraHidden lets pages with a compound delete key (e.g. roles.php's role_key) add extra hidden
  * fields after the id field, in insertion order, without needing their own copy of this form.
  */
-function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = '') {
+function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = '', ?bool $canDelete = null) {
     $confirmMessage = $confirmMessage ?? t('common.confirm_delete');
     $title = $title ?? t('common.delete');
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'delete')) {
+    $allowed = $canDelete ?? hasModulePermission(getModuleKeyForPage(), 'delete');
+    if (!$allowed) {
         return '';
     }
     $extraHtml = '';

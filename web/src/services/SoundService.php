@@ -689,6 +689,13 @@ class SoundService {
             'status_prompt_unavail'  => (($post['status_prompt_unavail'] ?? '0') === '1') ? '1' : '0',
         ];
 
+        $ringChanged = false;
+        foreach (['webrtc_ring_incoming', 'webrtc_ring_outgoing'] as $k) {
+            if (getSystemSetting($k, '') !== $new[$k]) {
+                $ringChanged = true;
+                break;
+            }
+        }
         $promptChanged = false;
         foreach (['status_prompt_busy', 'status_prompt_noanswer', 'status_prompt_unavail'] as $k) {
             if (getSystemSetting($k, '0') !== $new[$k]) {
@@ -709,6 +716,8 @@ class SoundService {
             // pending-sync domain: markPendingSync() threw after the settings were stored, the page
             // showed an error and Apply had nothing to apply.
             markPendingSync('general_dialplan', 'settings', 'status_prompts', 'Call status prompts updated', 'update', $_SESSION['user_id'] ?? null);
+        } elseif ($ringChanged && function_exists('writeAuditLog')) {
+            writeAuditLog('sounds', 'ring_settings', 'webrtc_ring', 'WebRTC ring tones updated', 'update', $_SESSION['user_id'] ?? null);
         }
 
         return ['success' => true, 'message' => t('srv_asterisk.saved')];

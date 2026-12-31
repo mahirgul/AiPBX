@@ -85,9 +85,6 @@ final class PluginManager
         if (class_exists('PluginState', false)) {
             PluginState::resetCache();
         }
-        if (class_exists('AiProviderManifest', false)) {
-            AiProviderManifest::resetCache();
-        }
         if (class_exists('PortalHooks', false)) {
             PortalHooks::emit('plugins.cache_reset');
         }
@@ -1191,10 +1188,12 @@ final class PluginManager
     }
 
     /**
-     * Load destination modules from enabled plugins declaring `hooks.destination = true`
-     * and providing `destination/Destination.php`. Fault-isolated per plugin.
+     * Load destination module objects from enabled plugins declaring
+     * `hooks.destination = true` and providing `destination/Destination.php`.
+     * Interface and key validation stays in L3 DestinationRegistry so PluginManager
+     * remains decoupled from the destination module layer.
      *
-     * @return list<\PBX\Destinations\PBXPluginDestinationInterface>
+     * @return list<object>
      */
     public static function loadPluginDestinations(): array
     {
@@ -1215,11 +1214,8 @@ final class PluginManager
             }
             try {
                 $mod = require $destFile;
-                if ($mod instanceof \PBX\Destinations\PBXPluginDestinationInterface) {
-                    $key = $mod->getKey();
-                    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $key) === 1) {
-                        $out[] = $mod;
-                    }
+                if (is_object($mod)) {
+                    $out[] = $mod;
                 }
             } catch (\Throwable $e) {
                 error_log("plugin {$slug} destination/Destination.php: " . $e->getMessage());

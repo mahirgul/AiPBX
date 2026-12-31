@@ -128,3 +128,14 @@ PortalHooks::setProvider('auth.user_app_accessible', static function (string $sl
     }
     return PluginManager::userPageDir($slug, $user) !== null;
 });
+
+PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+    if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+        $regFile = dirname(__DIR__) . '/modules/destinations/DestinationRegistry.php';
+        if (is_file($regFile)) {
+            require_once $regFile;
+        }
+    }
+    return class_exists('\PBX\Destinations\DestinationRegistry', false)
+        && \PBX\Destinations\DestinationRegistry::getModule($type) !== null;
+});

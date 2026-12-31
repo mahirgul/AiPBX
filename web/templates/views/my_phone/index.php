@@ -668,7 +668,10 @@ $alwaysShowKeypad = LayoutThemeService::userPrefFlag('always_show_keypad');
                     <span class="u-flex-center">
                         <i class="fas fa-mobile-alt u-primary"></i> <?php echo t('my_phone.mobile_app_info'); ?>
                     </span>
-                    <div class="u-flex-center">
+                    <div class="u-flex-center u-gap-8 u-wrap">
+                        <a href="<?php echo htmlspecialchars(IOS_APP_STORE_URL); ?>" target="_blank" rel="noopener" class="btn btn-xs btn-secondary">
+                            <i class="fab fa-apple"></i> <?php echo t('common.get_on_app_store'); ?>
+                        </a>
                         <a href="<?php echo htmlspecialchars(ANDROID_PLAY_URL); ?>" target="_blank" rel="noopener" class="btn btn-xs btn-primary">
                             <i class="fab fa-google-play"></i> <?php echo t('common.get_on_google_play'); ?>
                         </a>

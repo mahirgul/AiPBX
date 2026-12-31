@@ -12,7 +12,8 @@ $sharedTplById = [];
 foreach ($sharedCoverTemplates as $st) {
     $sharedTplById[(int) $st['id']] = (string) $st['name'];
 }
-$canEditUnits = hasModulePermission('fax_settings', 'edit') || hasModulePermission('fax_mail_settings', 'edit');
+$canEditUnits = $canEditUnits ?? (hasNonReadOnlyModulePermission('fax_settings', 'edit') || hasNonReadOnlyModulePermission('fax_mail_settings', 'edit'));
+$canDeleteUnits = $canDeleteUnits ?? (hasNonReadOnlyModulePermission('fax_settings', 'delete') || hasNonReadOnlyModulePermission('fax_mail_settings', 'delete'));
 ?>
 <div class="card">
     <div class="card-header">
@@ -60,21 +61,13 @@ $canEditUnits = hasModulePermission('fax_settings', 'edit') || hasModulePermissi
                     <td class="col-hide-mobile"><?php if ($m['linked'] !== []): ?><span class="text-muted u-fs-11" data-tip="<?php echo h(t('fax_settings.field_linked')); ?>"><i class="fas fa-users"></i> <?php echo count($m['linked']); ?></span> <?php endif; ?><?php echo $m['username'] !== '' ? h($m['username']) . ($m['has_password'] ? '' : ' <span class="text-muted u-fs-11">' . t('fax_settings.no_password') . '</span>') : '-'; ?></td>
                     <td><?php echo h($m['notification_email'] ?: '-'); ?></td>
                     <td class="text-right">
-                        <?php echo uiRowActions(
-                            $m,
-                            'openEditFaxDidModal',
-                            'did_id',
-                            'delete_did',
-                            sprintf(t('fax_settings.delete_confirm_account'), $m['department_name']),
-                            null,
-                            'fa-trash-alt',
-                            null,
-                            'fa-edit',
-                            ['_tab' => 'units'],
-                            true,
-                            'btn-secondary',
-                            uiStatusToggleForm($m['id'], $m['is_active'] ?? 1, 'did_id')
-                        ); ?>
+                        <div class="table-actions-cell">
+                            <?php echo uiStatusToggleForm($m['id'], $m['is_active'] ?? 1, 'did_id', 'toggle_status', '1', $canEditUnits); ?>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick='openEditFaxDidModal(<?php echo jsArg($m); ?>)' data-tip="<?php echo h($canEditUnits ? t('common.edit') : t('common.view')); ?>" aria-label="<?php echo h($canEditUnits ? t('common.edit') : t('common.view')); ?>"><i class="fas <?php echo $canEditUnits ? 'fa-edit' : 'fa-eye'; ?>" aria-hidden="true"></i></button>
+                            <?php if ($canDeleteUnits): ?>
+                                <?php echo uiDeleteForm($m['id'], 'did_id', 'delete_did', sprintf(t('fax_settings.delete_confirm_account'), $m['department_name']), null, 'fa-trash-alt', ['_tab' => 'units'], '', true); ?>
+                            <?php endif; ?>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -184,7 +177,7 @@ $canEditUnits = hasModulePermission('fax_settings', 'edit') || hasModulePermissi
                 <div class="form-group">
                     <label class="form-label u-check-label"><input type="checkbox" name="is_active" id="modal_is_active" value="1" checked class="u-accent"> <?php echo t('fax_settings.field_active'); ?></label>
                 </div>
-                <?php echo uiModalFooter('closeFaxDidModal()'); ?>
+                <?php echo uiModalFooter('closeFaxDidModal()', null, '', 'fa-save', null, $canEditUnits); ?>
             </form>
         </div>
     </div>

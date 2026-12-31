@@ -245,8 +245,9 @@ class PluginsController extends BaseController
         $settings = PluginManager::getAllSettings($slug, false);
         $message = $error = '';
         if (static::isPost() && is_file($dir . '/user/action.php')) {
+            $csrfOk = static::verifyCsrf();
             $res = ['error' => t('common.invalid_csrf')];
-            if (static::verifyCsrf()) {
+            if ($csrfOk) {
                 try {
                     $fn = require $dir . '/user/action.php';
                     $res = is_callable($fn) ? (array) $fn($slug, $settings, $user) : [];
@@ -259,7 +260,10 @@ class PluginsController extends BaseController
             }
             if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
                 // A script asked and the action gave no JSON (a refused token, an error): answer in JSON too.
-                static::json(['success' => !isset($res['error']), 'error' => $res['error'] ?? null, 'message' => $res['message'] ?? null]);
+                static::json(
+                    ['success' => !isset($res['error']), 'error' => $res['error'] ?? null, 'message' => $res['message'] ?? null],
+                    $csrfOk ? 200 : 403
+                );
             }
             $message = (string) ($res['message'] ?? '');
             $error = (string) ($res['error'] ?? '');

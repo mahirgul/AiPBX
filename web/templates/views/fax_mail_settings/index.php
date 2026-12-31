@@ -3,6 +3,10 @@
  * Unified Fax Settings page: Fax Units, Fax Cover Page, E-Mail, and Device tabs.
  */
 $canFullFaxSettings = $can_full_fax_settings ?? true;
+$canEditFull = $can_edit_full ?? hasNonReadOnlyModulePermission('fax_mail_settings', 'edit');
+$canDeleteFull = $can_delete_full ?? hasNonReadOnlyModulePermission('fax_mail_settings', 'delete');
+$canEditUnits = $can_edit_units ?? (hasNonReadOnlyModulePermission('fax_settings', 'edit') || $canEditFull);
+$canDeleteUnits = $can_delete_units ?? (hasNonReadOnlyModulePermission('fax_settings', 'delete') || $canDeleteFull);
 $active_tab = in_array($active_tab ?? 'units', ['units', 'cover', 'email', 'device'], true) ? $active_tab : 'units';
 if (!$canFullFaxSettings) {
     $active_tab = 'units';
@@ -98,7 +102,7 @@ if ($canFullFaxSettings) {
                 </div>
             </div>
 
-            <?php if (hasModulePermission('fax_mail_settings', 'edit')): ?>
+            <?php if ($canEditFull): ?>
                 <div class="form-actions"><button type="submit" class="btn btn-primary" data-tip="<?php echo h(t('fax_mail_settings.save_tooltip')); ?>" aria-label="<?php echo h(t('fax_mail_settings.save_tooltip')); ?>">
                     <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
                 </button></div>
@@ -150,7 +154,7 @@ if ($canFullFaxSettings) {
                 <input type="number" name="fax_send_limit_per_hour" class="form-control" value="<?php echo h($fax_send_limit_per_hour); ?>" min="0" max="10000" required>
             </div>
 
-            <?php if (hasModulePermission('fax_mail_settings', 'edit')): ?>
+            <?php if ($canEditFull): ?>
                 <div class="form-actions"><button type="submit" class="btn btn-primary" data-tip="<?php echo h(t('fax_mail_settings.save_tooltip')); ?>" aria-label="<?php echo h(t('fax_mail_settings.save_tooltip')); ?>">
                     <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
                 </button></div>

@@ -1,6 +1,6 @@
 <?php
-$active_tab = ($active_tab ?? 'reports') === 'reasons' && !empty($can_manage_reasons) ? 'reasons' : 'reports';
-$can_manage_reasons = !empty($can_manage_reasons);
+$can_view_reasons = !empty($can_view_reasons) || !empty($can_manage_reasons);
+$active_tab = ($active_tab ?? 'reports') === 'reasons' && $can_view_reasons ? 'reasons' : 'reports';
 $pauseTabs = [
     'reports' => ['label' => t('pause_reports.tab_reports', 'Break Report'), 'icon' => 'fa-chart-column'],
     'reasons' => ['label' => t('pause_reports.tab_reasons', 'Break Reasons'), 'icon' => 'fa-mug-hot'],
@@ -11,7 +11,7 @@ $pauseTabs = [
 <?php echo uiPageHeaderActions(); ?>
 <span id="prExportActions" class="u-d-inline-flex u-gap-8" style="<?php echo $active_tab === 'reasons' ? 'display: none;' : ''; ?>"><?php require dirname(__DIR__, 2) . '/export_buttons.php'; ?></span>
 <?php echo uiPageHeaderClose(); ?>
-<?php if ($can_manage_reasons): ?>
+<?php if ($can_view_reasons): ?>
     <?php echo uiTabs($pauseTabs, $active_tab); ?>
 <?php endif; ?>
 
@@ -307,7 +307,7 @@ $sumReasons = array_keys($summary['by_reason']);
 </div>
 </div>
 
-<?php if ($can_manage_reasons): ?>
+<?php if ($can_view_reasons): ?>
 <div data-tab-pane="reasons"<?php echo $active_tab === 'reasons' ? '' : ' hidden'; ?>>
     <?php require __DIR__ . '/_reasons_tab.php'; ?>
 </div>

@@ -169,7 +169,6 @@ $LEGACY = [
     '/admin/fax_inbox.php'     => '/fax-inbox',
     '/admin/fax_send.php'      => '/fax-send',
     '/admin/fax_sent.php'      => '/fax-sent',
-    '/fax'                     => '/fax-inbox',
     '/fax/inbox.php'           => '/fax-inbox',
     '/fax/send.php'            => '/fax-send',
     '/fax/sent.php'            => '/fax-sent',
@@ -180,6 +179,20 @@ $LEGACY = [
     '/ai-settings'             => '/ai-local',
     '/ai-apps'                 => '/ai-agent',
 ];
+if ($path === '/fax') {
+    if (!empty($_SESSION['user_id'])) {
+        $faxTarget = hasModulePermission('fax_inbox', 'access')
+            ? '/fax-inbox'
+            : (hasModulePermission('fax_sent', 'access')
+                ? '/fax-sent'
+                : (hasModulePermission('fax_send', 'access') ? '/fax-send' : '/fax-inbox'));
+    } else {
+        $faxTarget = '/fax-inbox';
+    }
+    header('Location: ' . $faxTarget, true, 302);
+    exit;
+}
+
 if (isset($LEGACY[$path])) {
     $target = $LEGACY[$path];
     if ($path === '/ai-settings') {
