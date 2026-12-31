@@ -120,8 +120,15 @@ switch ($action) {
             LampService::refreshBreak((string) $ext);
         }
 
+        $membershipOk = true;
         foreach ($targetQueues as $q_name) {
-            QueueHelper::setMembership($ext, $q_name, $join);
+            if (!QueueHelper::setMembership($ext, $q_name, $join)) {
+                fwrite(STDERR, "Queue membership update failed for {$ext} in {$q_name}\n");
+                $membershipOk = false;
+            }
+        }
+        if (!$membershipOk) {
+            exit(1);
         }
 
         if (!$join) {

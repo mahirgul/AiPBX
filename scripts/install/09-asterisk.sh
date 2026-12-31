@@ -79,8 +79,8 @@ ODBCINI
 # routed by to bin/call_events.php. A reload applies it; the daemon logs in again after it.
 cat > /etc/asterisk/manager.conf << MANAGER
 ; Managed by AiPBX (rewritten on upgrade). Do not edit directly:
-; - Put [general] overrides (e.g. bindaddr) in PBX -> Advanced Configuration (pbx/user_manager.conf)
-; - Put custom AMI users in PBX -> Custom Configs (pbx/manager_custom.conf)
+; - Put safe [general] tuning options in PBX -> Advanced Configuration (pbx/user_manager.conf)
+; - Put custom AMI users and [general](+) listener overrides (e.g. bindaddr) in PBX -> Custom Configs (pbx/manager_custom.conf)
 [general]
 enabled = yes
 bindaddr = 127.0.0.1

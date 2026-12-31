@@ -44,8 +44,16 @@ function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $
             $upd->execute([$user_ext]);
         });
 
+        $failedQueues = [];
         foreach ($queues_to_join as $qn) {
-            QueueHelper::setMembership($user_ext, $qn, true);
+            if (!QueueHelper::setMembership($user_ext, $qn, true)) {
+                $failedQueues[] = $qn;
+            }
+        }
+        if ($failedQueues !== []) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+            exit;
         }
         echo json_encode(['success' => true, 'message' => t('api_cc.logged_in')]);
         exit;
@@ -73,8 +81,16 @@ function ccHandleAgentAction(string $action, PDO $db, string $user_ext, string $
         }
         $queues_to_leave = array_diff($target_q !== '' ? [$target_q] : $all_q, $static_q);
 
+        $failedQueues = [];
         foreach ($queues_to_leave as $qn) {
-            QueueHelper::setMembership($user_ext, (string) $qn, false);
+            if (!QueueHelper::setMembership($user_ext, (string) $qn, false)) {
+                $failedQueues[] = (string) $qn;
+            }
+        }
+        if ($failedQueues !== []) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+            exit;
         }
 
         // Still a member (and maybe paused) in the queues where the agent is static or still in another dynamic queue — the pause record must stay open.

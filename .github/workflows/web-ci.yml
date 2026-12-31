@@ -107,6 +107,11 @@ jobs:
           coverage: none
           tools: composer:v2
 
+      - name: Install fax rasterizer tools (Ghostscript & libtiff-tools for FaxCoverTest)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ghostscript libtiff-tools
+
       - name: Composer install
         run: composer install --no-interaction --no-progress --prefer-dist
 
