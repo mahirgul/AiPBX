@@ -23,7 +23,7 @@ AiPBX separates untrusted public networks from internal telephony cores via stri
      ├─► Asterisk WSS (127.0.0.1:8088/ws, isolated from public binding)              │
      ├─► MariaDB Database (127.0.0.1:3306, strict permissions) ◄────────────────────┘
      ├─► Go Instant Messaging Core (127.0.0.1:8086/ws)
-     └─► Local AI Service aipbx-ai (127.0.0.1:8790 HTTP / :8791 AudioSocket — Local TTS & VAD)
+     └─► Local AI Service aipbx-ai (127.0.0.1:8790 HTTP / :8791 AudioSocket — Local TTS, TinyASR STT & VAD)
 ```
 
 ---
@@ -70,9 +70,10 @@ Telecommunications metadata and call recordings are strictly governed under the 
 
 AiPBX mobile softphones (Android and iOS) utilize push notifications for background battery efficiency:
 
-1. **Token Storage:** Device push tokens (Apple APNs and Google FCM) are stored in the PBX database linked to the user's extension. Tokens are never exposed in public API responses.
-2. **Payload Minimization:** Push notification payloads are designed with data minimization in mind. Call signaling payloads contain ephemeral correlation UUIDs. In strict privacy modes, personal caller names and numbers are omitted from the push body and fetched securely over TLS upon app activation.
-3. **Transport Security:** Push dispatches connect directly to official Apple/Google gateway endpoints over mutual TLS / HTTP/2 using authenticated administrator-managed APNs tokens and FCM keys.
+1. **Opt-in on fresh installs:** New installations start with mobile push disabled (`push_enabled = 0`, `push_provider = none`, `push_apns_mode = none`) until an administrator explicitly chooses **AiPBX Push Relay** (`push.aipbx.bid` or a self-hosted [AiPBX-push-relay](https://github.com/mahirgul/AiPBX-push-relay) instance) or direct Firebase (FCM HTTP v1) / Apple APNs (`.p8`) credentials under **System → Push Notifications** (`/push-settings`).
+2. **Token Storage:** Device push tokens (Apple APNs / PushKit VoIP and Google FCM) are stored in the PBX database linked to the user's extension. Tokens are never exposed in public API responses and are pruned on sign-out or reinstall.
+3. **Payload Minimization & Privacy Mode (`push_privacy_mode`):** Administrators can enable **Payload Privacy Mode** across all push transports (Relay, Direct FCM, Direct APNs, Web Push). `PushPayloadSanitizer` strips caller names/numbers, chat sender names, message previews, and voicemail transcripts before the payload leaves the PBX — sending only a generic wake-up or unread-badge signal so sensitive details stay exclusively on your encrypted PBX ↔ app connection ([Data Privacy](privacy.md#6-mobile-push-relay-opt-in--payload-privacy-mode-push-settings)).
+4. **Transport Security:** Direct push dispatches connect over TLS / HTTP/2 to official Apple/Google gateways using administrator-managed credentials, and the open-source stateless Push Relay forwards payloads without persisting notification content or subscriber data.
 
 ---
 
@@ -81,7 +82,7 @@ AiPBX mobile softphones (Android and iOS) utilize push notifications for backgro
 Integrating AI assistants into communications systems requires strict boundaries to prevent data leakage and privilege escalation (following the principle of Least Privilege / AI-OS workflow isolation):
 
 - **Local-First Execution:**
-  Local TTS voices (EMA Lightning, Piper, Kokoro) and call detectors (Silero VAD, Smart Turn) run entirely on-premise inside `aipbx-ai` on loopback (`127.0.0.1:8790` / `:8791`), so local voice synthesis never leaves the PBX host. Speech-to-text and language models use administrator-configured Cloud AI accounts or OpenAI-compatible endpoints (including a self-hosted Ollama server).
+  Local TTS voices (EMA Lightning, TinyVoca, Piper, Kokoro), local 75-language STT (**TinyASR** running in the isolated GPL-3.0 `aipbx-tinyasr` worker), and call detectors (Silero VAD, Smart Turn) run entirely on-premise inside `aipbx-ai` on loopback (`127.0.0.1:8790` / `:8791`), so local voice synthesis and transcription never leave the PBX host. Language models (and optional cloud STT/Realtime) use administrator-configured Cloud AI accounts or OpenAI-compatible endpoints (including a self-hosted Ollama server).
 - **Cross-Border Cloud AI Lock:**
   Checking **Lock outbound Cloud AI services** in `/privacy` hard-disables all external Cloud AI providers. Any attempt by dialplan or background workers to query third-party APIs is blocked at the code level.
 - **Real-Time PII & Payment Card Redaction:**

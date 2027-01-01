@@ -24,6 +24,7 @@ before using options that restart services, replace data or change network conne
 | [`aipbx-vpn`](#aipbx-vpn--vpn-server-and-client-management) | WireGuard & OpenVPN server, tunnel and Tailscale management | `sudo aipbx-vpn status` | Yes |
 | [`aipbx-ai-setup`](#aipbx-ai-setup--on-device-ai-engine-management) | Installs or removes local AI model Python venv | `sudo aipbx-ai-setup install` | Yes |
 | [`aipbx-sounds`](#aipbx-sounds--voice-prompts--music-on-hold-packs) | Installs official voice prompts & MOH packs | `sudo aipbx-sounds install core tr g722` | Yes |
+| [`aipbx-asterisk-plc`](#aipbx-asterisk-plc--ubuntu-2604-asterisk-plc-patch) | Installs/reverts Ed25519-signed Ubuntu 26.04 Asterisk PLC fix (`LP#2053070`) | `sudo aipbx-asterisk-plc status` | Yes |
 | [`aipbx-codec-opus`](#aipbx-codec-opus--patched-open-source-opus-transcoder) | Installs/restores patched open-source Opus transcoder (`AiPBX-open-opus`) | `sudo aipbx-codec-opus status` | Yes |
 | [`aipbx-codec-g729`](extensions.md#g729) | Installs/removes signed G.729 Asterisk codec module | `sudo aipbx-codec-g729 status` | Yes |
 | [`aipbx-plugin-unit`](#security-tls-policy-backups-vpn--plugin-isolation) | Manages isolated plugin systemd units and logs | `sudo aipbx-plugin-unit status <slug>` | Yes |
@@ -220,7 +221,7 @@ sudo aipbx-vpn ts-logout
 
 ## `aipbx-ai-setup` — On-Device AI Engine Management
 
-Installs or purges the dedicated Python virtual environment and ONNX Runtime for local AI models (such as EMA Lightning TTS or Whisper speech recognition).
+Installs or purges the dedicated Python virtual environment, ONNX Runtime for local AI models (EMA Lightning, TinyVoca, Piper, Kokoro TTS; Silero VAD / Smart Turn), and the isolated GPL-3.0 `aipbx-tinyasr` local STT worker.
 
 ```bash
 # Check current AI runtime status
@@ -251,6 +252,18 @@ sudo aipbx-sounds install moh opsound wav
 
 # Remove a sound package
 sudo aipbx-sounds remove core tr g722
+```
+
+---
+
+## `aipbx-asterisk-plc` — Ubuntu 26.04 Asterisk PLC Patch
+
+Installs or reverts the Ed25519-signed single-patch rebuild of Ubuntu 26.04's stock `asterisk` package from [AiPBX-asterisk](https://github.com/mahirgul/AiPBX-asterisk) (fixing `2016_opus_plc.patch` / Debian `#1151451` / Ubuntu `LP#2053070`, which otherwise causes intermittent one-way transcoded audio and one-sided MixMonitor recordings). Versioned strictly below Ubuntu's next SRU so standard `apt upgrade` automatically returns to Ubuntu's official package once patched upstream:
+
+```bash
+sudo aipbx-asterisk-plc status                   # prints affected / patched / not affected
+sudo aipbx-asterisk-plc install                  # add --allow-calls during a maintenance window
+sudo aipbx-asterisk-plc revert                   # optional: revert to Ubuntu stock package
 ```
 
 ---

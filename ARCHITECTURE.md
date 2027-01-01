@@ -6,7 +6,7 @@
 - **PHP 8.5 MVC** as the strictly layered, secure administration and self-service management portal
 - **Go** as the lightweight, high-performance instant messaging WebSocket service
 - **Mobile Clients (Android Kotlin / iOS SwiftUI & CallKit)** with WebRTC calling and push wakeup
-- **Python AI Service (`aipbx-ai`)** for Local TTS (EMA Lightning, Piper, Kokoro), VAD / Smart Turn detection, and AI Voice Agents
+- **Python AI Service (`aipbx-ai`) & Local STT Worker (`aipbx-tinyasr`)** for Local AI (EMA Lightning, TinyVoca, Piper, Kokoro TTS; isolated GPL-3.0 TinyASR 75-language local STT; Silero VAD / Smart Turn detection) and Realtime / Cascade AI Voice Agents
 - **coturn** for enterprise-grade STUN/TURN NAT traversal
 
 ---
