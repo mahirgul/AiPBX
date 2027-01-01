@@ -265,6 +265,18 @@ class CloudAiService
         return AiProviderClient::discoverModels($id, $post, $refresh, $isNew);
     }
 
+    /** Voices the provider lists for an account's Realtime model (Qwen has a remote list). @return list<string> */
+    public static function realtimeVoices(string $id, array $post = [], bool $isNew = false): array
+    {
+        return AiProviderClient::realtimeVoices($id, $post, $isNew);
+    }
+
+    /** Voices for an account's TTS model (custom voices from the provider + the model's system voices). @return list<string> */
+    public static function ttsVoices(string $id, array $post = [], bool $isNew = false): array
+    {
+        return AiProviderClient::ttsVoices($id, $post, $isNew);
+    }
+
     public static function wavSeconds(string $wav): float
     {
         return AiProviderClient::wavSeconds($wav);

@@ -393,6 +393,10 @@ class RealtimeTest(unittest.TestCase):
         self.assertIn("dashscope-intl.aliyuncs.com/api-ws/v1/realtime", q_url)
         self.assertEqual("Bearer q-key", q_hdr["Authorization"])
 
+        self.assertEqual("longanqian", realtime._qwen_voice("longanqian", "qwen-audio-3.1-realtime-flash"))
+        self.assertEqual("longanqian", realtime._qwen_voice("alloy", "qwen-audio-3.0-realtime-plus"))
+        self.assertEqual("Chelsie", realtime._qwen_voice("alloy", "qwen-omni-turbo-realtime"))
+
         c_url, c_hdr = _resolve_ws_endpoint({
             "provider": "openai_compat",
             "base_url": "https://rt.example.com/v1/",

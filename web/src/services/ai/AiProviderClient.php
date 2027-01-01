@@ -519,4 +519,325 @@ final class AiProviderClient
         $len = strlen($body);
         return 'RIFF' . pack('V', 36 + $len) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 16000, 32000, 2, 16) . 'data' . pack('V', $len) . $body;
     }
+
+    /**
+     * Voices the provider supports for an account's Realtime model (for the account form's refresh button).
+     * Only Qwen has a remote list: its Realtime API reports the supported voices when the session asks for
+     * one it does not know, so this opens a short WebSocket session, sends that request and reads the list.
+     * @return list<string>
+     */
+    public static function realtimeVoices(string $id, array $post = [], bool $isNew = false): array
+    {
+        $type = AiAccountStore::typeOf($id);
+        if ($type !== 'qwen') {
+            throw new CloudAiException(t('ai_tts.err_voice'));
+        }
+        $cfg = $isNew ? [] : AiAccountStore::config($id);
+        $allowPrivate = AiProviderManifest::privateOk($type);
+        $base = trim((string) ($post['base_url'] ?? ''));
+        if ($base === '') {
+            $base = (string) ($cfg['base_url'] ?? '');
+        }
+        if ($base === '') {
+            $base = AiProviderManifest::llmBase($type);
+        }
+        $base = AiEndpointGuard::validBaseUrl($base, $allowPrivate) ?? throw new CloudAiException(t('ai_cloud.err_base_url'));
+        $key = trim((string) ($post['api_key'] ?? ''));
+        if ($key === '') {
+            $key = (string) ($cfg['api_key'] ?? '');
+        }
+        if ($key === '') {
+            throw new CloudAiException(t('ai_tts.not_configured'));
+        }
+        if (preg_match('/[\\r\\n\\0]/', $key) === 1) {
+            throw new CloudAiException(t('ai_tts.not_configured'));
+        }
+        $model = trim((string) ($post['realtime_model'] ?? ''));
+        if ($model === '') {
+            $model = trim((string) ($cfg['realtime_model'] ?? ''));
+        }
+        if ($model === '') {
+            $model = (string) (AiProviderManifest::realtimeModels()[$type] ?? '');
+        }
+        if ($model === '' || !preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $model)) {
+            throw new CloudAiException(t('ai_cloud.err_model'));
+        }
+        $host = (string) (parse_url($base, PHP_URL_HOST) ?: '');
+        if ($host === '') {
+            throw new CloudAiException(t('ai_cloud.err_base_url'));
+        }
+        return self::qwenRealtimeVoices($host, (int) (parse_url($base, PHP_URL_PORT) ?: 443), $key, $model, $allowPrivate);
+    }
+
+    /**
+     * Voices for the account's TTS model: the provider's cloned/designed voices plus the model's built-in
+     * system voices (Qwen3-TTS has no system-voice list API, so its documented voices come from the manifest).
+     * @return list<string>
+     */
+    public static function ttsVoices(string $id, array $post = [], bool $isNew = false): array
+    {
+        $type = AiAccountStore::typeOf($id);
+        if ($type !== 'qwen') {
+            throw new CloudAiException(t('ai_tts.err_voice'));
+        }
+        $cfg = $isNew ? [] : AiAccountStore::config($id);
+        $allowPrivate = AiProviderManifest::privateOk($type);
+        $base = trim((string) ($post['base_url'] ?? ''));
+        if ($base === '') {
+            $base = (string) ($cfg['base_url'] ?? '');
+        }
+        if ($base === '') {
+            $base = AiProviderManifest::llmBase($type);
+        }
+        $base = AiEndpointGuard::validBaseUrl($base, $allowPrivate) ?? throw new CloudAiException(t('ai_cloud.err_base_url'));
+        $key = trim((string) ($post['api_key'] ?? ''));
+        if ($key === '') {
+            $key = (string) ($cfg['api_key'] ?? '');
+        }
+        if ($key === '') {
+            throw new CloudAiException(t('ai_tts.not_configured'));
+        }
+        $model = trim((string) ($post['tts_model'] ?? ''));
+        if ($model === '') {
+            $model = trim((string) ($cfg['tts_model'] ?? ''));
+        }
+        if ($model === '') {
+            $model = AiProviderManifest::ttsModel($type);
+        }
+        if ($model === '' || !preg_match('#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$#D', $model)) {
+            throw new CloudAiException(t('ai_cloud.err_model'));
+        }
+        $voices = [];
+        $host = (string) (parse_url($base, PHP_URL_HOST) ?: '');
+        if ($host !== '') {
+            try {
+                $url = 'https://' . $host . '/api/v1/services/audio/tts/customization';
+                $resolve = AiEndpointGuard::validatedResolve($url, $allowPrivate);
+                $payload = json_encode(['model' => 'voice-enrollment',
+                    'input' => ['action' => 'list_voice', 'page_size' => 100, 'page_index' => 0]], JSON_UNESCAPED_UNICODE);
+                $r = TtsHttp::request('POST', $url, ['Content-Type' => 'application/json',
+                    'Authorization' => 'Bearer ' . $key], (string) $payload, 20, $resolve);
+                if ($r['status'] < 400) {
+                    $d = json_decode($r['body'], true);
+                    $out = is_array($d) && is_array($d['output'] ?? null) ? $d['output'] : [];
+                    $list = is_array($out['voice_list'] ?? null) ? $out['voice_list'] : [];
+                    foreach ($list as $v) {
+                        $vid = is_array($v) ? (string) ($v['voice_id'] ?? '') : '';
+                        if ($vid !== '' && preg_match('/^[A-Za-z0-9_.:\/ -]{1,80}$/D', $vid) === 1 && !in_array($vid, $voices, true)) {
+                            $voices[] = $vid;
+                        }
+                    }
+                }
+            } catch (Throwable) {
+                // custom voices are optional; the model's system voices follow
+            }
+        }
+        if ($model === AiProviderManifest::ttsModel($type) || str_starts_with($model, 'qwen3-tts')) {
+            foreach (AiProviderManifest::ttsVoices($type) as $v) {
+                if (!in_array($v, $voices, true)) {
+                    $voices[] = $v;
+                }
+            }
+        }
+        if ($voices === []) {
+            throw new CloudAiException(t('ai_tts.err_generic'));
+        }
+        return $voices;
+    }
+
+    /** @return list<string> */
+    private static function qwenRealtimeVoices(string $host, int $port, string $apiKey, string $model, bool $allowPrivate): array
+    {
+        $fail = static fn (string $why = ''): CloudAiException =>
+            new CloudAiException($why !== '' ? $why : t('ai_tts.err_generic'));
+        $target = 'https://' . (str_contains($host, ':') ? '[' . trim($host, '[]') . ']' : $host)
+            . ($port !== 443 ? ':' . $port : '');
+        try {
+            $resolve = AiEndpointGuard::validatedResolve($target, $allowPrivate);
+        } catch (CloudAiException $e) {
+            throw $fail($e->getMessage());
+        }
+        $ips = [];
+        $bareHost = trim($host, '[]');
+        if (filter_var($bareHost, FILTER_VALIDATE_IP) !== false) {
+            $ips[] = $bareHost;       // IP-literal host: validatedResolve() returns no addresses to pin
+        }
+        foreach ($resolve as $line) {
+            $parts = explode(':', $line, 3);
+            if (!isset($parts[2])) {
+                continue;
+            }
+            foreach (explode(',', $parts[2]) as $ip) {
+                $ip = trim($ip, '[]');
+                if ($ip !== '') {
+                    $ips[] = $ip;
+                }
+            }
+        }
+        $ip = '';
+        foreach ($ips as $candidate) {
+            if (filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+                $ip = $candidate;
+                break;
+            }
+        }
+        if ($ip === '' && $ips !== []) {
+            $ip = $ips[0];
+        }
+        $remote = (str_contains($ip, ':') ? '[' . $ip . ']' : $ip) . ':' . $port;
+        $ctx = stream_context_create(['ssl' => [
+            'peer_name' => $host, 'SNI_enabled' => true, 'verify_peer' => true, 'verify_peer_name' => true,
+            'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
+        ]]);
+        $timeout = 10;
+        $sock = @stream_socket_client('ssl://' . $remote, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $ctx);
+        if (!$sock) {
+            throw $fail();
+        }
+        stream_set_timeout($sock, $timeout);
+        $deadline = microtime(true) + 10.0;
+        try {
+            $path = '/api-ws/v1/realtime?' . http_build_query(['model' => $model]);
+            $hostHeader = $host . ($port !== 443 ? ':' . $port : '');
+            $wsKey = base64_encode(random_bytes(16));
+            $request = 'GET ' . $path . " HTTP/1.1\r\n"
+                . 'Host: ' . $hostHeader . "\r\n"
+                . "Upgrade: websocket\r\n"
+                . "Connection: Upgrade\r\n"
+                . 'Sec-WebSocket-Key: ' . $wsKey . "\r\n"
+                . "Sec-WebSocket-Version: 13\r\n"
+                . 'Authorization: Bearer ' . $apiKey . "\r\n"
+                . "OpenAI-Beta: realtime=v1\r\n\r\n";
+            fwrite($sock, $request);
+            $header = '';
+            while (!str_contains($header, "\r\n\r\n")) {
+                if (microtime(true) > $deadline) {
+                    throw $fail();
+                }
+                $chunk = fread($sock, 2048);
+                if ($chunk === '' || $chunk === false) {
+                    throw $fail();
+                }
+                $header .= $chunk;
+                if (strlen($header) > 16384) {
+                    throw $fail();
+                }
+            }
+            [$head, $rest] = explode("\r\n\r\n", $header, 2);
+            $status = (string) strtok($head, "\r\n");
+            if (!str_contains($status, ' 101 ')) {
+                throw $fail();
+            }
+            $probe = json_encode([
+                'type' => 'session.update',
+                'session' => [
+                    'instructions' => 'voice list probe',
+                    'modalities' => ['audio', 'text'],
+                    'voice' => '__aipbx_invalid_voice__',
+                    'input_audio_format' => 'pcm16',
+                    'output_audio_format' => 'pcm16',
+                    'turn_detection' => ['type' => 'server_vad'],
+                ],
+            ], JSON_UNESCAPED_UNICODE);
+            fwrite($sock, self::wsClientText((string) $probe));
+            $buffer = $rest;
+            $read = static function (int $n) use ($sock, &$buffer, $deadline): string {
+                while (strlen($buffer) < $n) {
+                    if (microtime(true) > $deadline) {
+                        throw new RuntimeException('read deadline exceeded');
+                    }
+                    $chunk = fread($sock, max(2048, $n - strlen($buffer)));
+                    if ($chunk === '' || $chunk === false) {
+                        throw new RuntimeException('socket closed');
+                    }
+                    $buffer .= $chunk;
+                }
+                $out = substr($buffer, 0, $n);
+                $buffer = substr($buffer, $n);
+                return $out;
+            };
+            $providerMessage = '';
+            for ($i = 0; $i < 8; $i++) {
+                try {
+                    $h = $read(2);
+                } catch (RuntimeException) {
+                    break;
+                }
+                $opcode = ord($h[0]) & 0x0F;
+                $len = ord($h[1]) & 0x7F;
+                try {
+                    if ($len === 126) {
+                        $u = unpack('n', $read(2));
+                        $len = is_array($u) ? (int) ($u[1] ?? 0) : 0;
+                    } elseif ($len === 127) {
+                        $u = unpack('J', $read(8));
+                        $len = is_array($u) ? (int) ($u[1] ?? 0) : 0;
+                    }
+                    if ($len > 131072) {
+                        break;
+                    }
+                    $body = $len > 0 ? $read($len) : '';
+                } catch (RuntimeException) {
+                    break;
+                }
+                if ($opcode === 0x8) {
+                    break;
+                }
+                if ($opcode !== 0x1) {
+                    continue;
+                }
+                $event = json_decode($body, true);
+                if (!is_array($event)) {
+                    continue;
+                }
+                $err = $event['error'] ?? null;
+                $message = is_array($err) && is_string($err['message'] ?? null)
+                    ? $err['message']
+                    : (is_string($event['message'] ?? null) ? $event['message'] : '');
+                if ($message !== '') {
+                    $providerMessage = mb_substr($message, 0, 300);
+                }
+                if (preg_match('/Supported voices:\s*(.+)$/s', $message, $m) === 1) {
+                    $voices = [];
+                    foreach (explode(',', rtrim($m[1], ". \n\r\t")) as $voice) {
+                        $voice = trim($voice);
+                        if ($voice !== '' && preg_match('/^[A-Za-z0-9_.-]{1,80}$/D', $voice) === 1 && !in_array($voice, $voices, true)) {
+                            $voices[] = $voice;
+                        }
+                    }
+                    if ($voices !== []) {
+                        return $voices;
+                    }
+                }
+            }
+            throw $fail($providerMessage !== '' ? $providerMessage : '');
+        } finally {
+            @fwrite($sock, self::wsClientFrame(0x8, ''));
+            fclose($sock);
+        }
+    }
+
+    private static function wsClientText(string $payload): string
+    {
+        return self::wsClientFrame(0x1, $payload);
+    }
+
+    private static function wsClientFrame(int $opcode, string $payload): string
+    {
+        $len = strlen($payload);
+        $head = chr(0x80 | ($opcode & 0x0F));
+        if ($len <= 125) {
+            $head .= chr(0x80 | $len);
+        } elseif ($len <= 65535) {
+            $head .= chr(0x80 | 126) . pack('n', $len);
+        } else {
+            $head .= chr(0x80 | 127) . pack('J', $len);
+        }
+        $mask = random_bytes(4);
+        $out = $head . $mask;
+        for ($i = 0; $i < $len; $i++) {
+            $out .= $payload[$i] ^ $mask[$i % 4];
+        }
+        return $out;
+    }
 }

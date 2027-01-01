@@ -5,6 +5,7 @@ use PHPUnit\Framework\TestCase;
 require_once dirname(__DIR__, 2) . '/src/secret_box.php';
 require_once dirname(__DIR__, 2) . '/src/services/tts/TtsProviders.php';
 require_once dirname(__DIR__, 2) . '/src/services/tts/OpenAiCompatTts.php';
+require_once dirname(__DIR__, 2) . '/src/services/tts/QwenTts.php';
 
 /**
  * Cloud TTS clients: the requests they build and how they read answers.
@@ -291,6 +292,49 @@ final class TtsProvidersTest extends TestCase
             $this->fail('invalid model must be rejected');
         } catch (TtsException $e) {
             $this->assertStringContainsString('invalid model', $e->getMessage());
+        }
+    }
+
+    public function testQwenNativeTtsVoicesAndSynthesis(): void
+    {
+        AiEndpointGuard::$resolver = static fn(string $host): array => ['93.184.216.34'];
+        $c = new QwenTts([
+            'base_url' => 'https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+            'tts_model' => 'qwen3-tts-flash',
+            'tts_voice' => 'Eldric Sage',
+            'api_key' => 'sk-qwen-123',
+        ]);
+        $this->assertTrue($c->configured());
+        $voices = array_column($c->voices(), 'id');
+        $this->assertSame('Eldric Sage', $voices[0]);
+        $this->assertContains('Cherry', $voices);
+        $this->assertContains('Kiki', $voices);
+
+        $this->sent = [];
+        TtsHttp::$transport = function ($method, $url, $headers, $reqBody) {
+            $this->sent[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $reqBody];
+            if ($method === 'POST') {
+                return ['status' => 200, 'type' => 'application/json',
+                    'body' => json_encode(['output' => ['audio' => ['url' => 'http://oss.example.com/out.mp3?sig=1']]])];
+            }
+            return ['status' => 200, 'type' => 'audio/mpeg', 'body' => 'ID3QWEN'];
+        };
+        $this->assertSame('ID3QWEN', $c->synthesize('Hello', 'Eldric Sage', 'zh', 1.0));
+        $this->assertSame('POST', $this->sent[0]['method']);
+        $this->assertSame('https://ws-test.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation', $this->sent[0]['url']);
+        $this->assertSame('Bearer sk-qwen-123', $this->sent[0]['headers']['Authorization'] ?? null);
+        $this->assertSame(
+            ['model' => 'qwen3-tts-flash', 'input' => ['text' => 'Hello', 'voice' => 'Eldric Sage'], 'parameters' => ['response_format' => 'mp3']],
+            json_decode((string) $this->sent[0]['body'], true)
+        );
+        $this->assertSame('GET', $this->sent[1]['method']);
+        $this->assertSame('https://oss.example.com/out.mp3?sig=1', $this->sent[1]['url']);
+
+        try {
+            $c->synthesize('hi', "bad\r\n", 'zh', 1.0);
+            $this->fail('voice with newline must be rejected');
+        } catch (TtsException $e) {
+            $this->assertStringContainsString('invalid voice', $e->getMessage());
         }
     }
 }

@@ -437,7 +437,7 @@ class AiAppService
                 $out[$k] = (string) $pc[$k];
             }
         }
-        if ($type === 'openai_compat') {
+        if ($type === 'openai_compat' || $type === 'qwen') {
             $out['base_url'] = (string) ($pc['base_url'] ?? '');
             $ttsModel = trim((string) ($pc['tts_model'] ?? ''));
             if ($ttsModel !== '') {

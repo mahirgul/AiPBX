@@ -452,6 +452,20 @@ class VoiceRequestsTest(unittest.TestCase):
         self.assertEqual((rtc["mode"], rtc["tts_model"], rtc["stt_model"], rtc["understand"]), ("realtime", "", "", "keywords"))
         self.assertNotIn("llm_cloud", rtc)
 
+    def test_qwen_realtime_accepts_workspace_maas_base_url(self):
+        rt = {"provider": "qwen", "api_key": "sk-test-123456", "model": "qwen-audio-3.1-realtime-flash",
+              "base_url": "https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"}
+        cfg = self._agent(mode="realtime", realtime_cloud=rt)
+        for key in ("tts_model", "stt_model", "stt_cloud", "llm_cloud"):
+            cfg.pop(key, None)
+        self.assertEqual(validate_config(cfg, self.manager)["realtime_cloud"]["base_url"], rt["base_url"])
+        for bad in ("https://evil.example.com/v1", "https://ws-test.cn-beijing.maas.aliyuncs.com.evil.example/v1"):
+            cfg = self._agent(mode="realtime", realtime_cloud={**rt, "base_url": bad})
+            for key in ("tts_model", "stt_model", "stt_cloud", "llm_cloud"):
+                cfg.pop(key, None)
+            with self.assertRaises(ConfigError):
+                validate_config(cfg, self.manager)
+
     def test_knowledge_sources_and_instructions_reach_the_config(self):
         sources = [{"id": 2, "name": "FAQ", "description": "answers"}]
         cfg = validate_config(self._agent(mode="cascade", knowledge=True, knowledge_sources=sources,

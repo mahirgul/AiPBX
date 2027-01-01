@@ -34,6 +34,7 @@ final class AiLayersTest extends TestCase
         'AgentInstructions' => 2,
         'LocalTts' => 2,
         'OpenAiCompatTts' => 2,
+        'QwenTts' => 2,
         // L3: Cloud provider HTTP client
         'AiProviderClient' => 3,
         // L4: Cloud AI facade

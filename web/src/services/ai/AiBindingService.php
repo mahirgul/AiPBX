@@ -11,7 +11,7 @@ require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
  */
 final class AiBindingService
 {
-    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
+    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat', 'qwen'];
 
     /** @var array{llm: array<string,string>, stt: array<string,string>, tts: array<string,string>}|null */
     private static ?array $modelsCache = null;
