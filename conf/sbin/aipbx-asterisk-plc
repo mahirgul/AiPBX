@@ -92,6 +92,12 @@ finally:
     os.close(rfd)
 PY
     fi
+    # Debian/Ubuntu asterisk.postinst also chowns /etc/asterisk/* to asterisk:asterisk;
+    # keep cli_permissions.conf root-owned 0640 so the asterisk daemon cannot edit its own ACL.
+    if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
+        chown root:asterisk /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+        chmod 0640 /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+    fi
 }
 
 verify_sha256() {

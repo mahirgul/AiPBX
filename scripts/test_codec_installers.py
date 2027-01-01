@@ -32,10 +32,12 @@ class CodecInstallersTest(unittest.TestCase):
         self.assertIn("active_call_count", src)
         self.assertIn("--force-confold", src)
         self.assertIn("restore_voicemail_permissions", src)
+        self.assertIn("chown root:asterisk /etc/asterisk/cli_permissions.conf", src)
 
         with open(os.path.join(SBIN, "aipbx-codec-reconcile"), "r", encoding="utf-8") as f:
             reconcile_src = f.read()
         self.assertIn("restore_voicemail_permissions", reconcile_src)
+        self.assertIn("restore_cli_permissions_perms", reconcile_src)
 
         # If sibling AiPBX-asterisk repo is present, embedded Ed25519 key must match signing-public.pem
         sibling_key = os.path.join(os.path.dirname(REPO), "AiPBX-asterisk", "signing-public.pem")

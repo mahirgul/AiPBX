@@ -126,10 +126,22 @@ PY
     fi
 }
 
+needs_cli_permissions_perms() {
+    [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]] || return 1
+    [[ "$(stat -c '%u:%a' /etc/asterisk/cli_permissions.conf 2>/dev/null)" != "0:640" ]]
+}
+
+restore_cli_permissions_perms() {
+    if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
+        chown root:asterisk /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+        chmod 0640 /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+    fi
+}
+
 async_mode=0
 case "${1:-}" in
     --check)
-        needs_opus || needs_g729 || needs_voicemail_perms
+        needs_opus || needs_g729 || needs_voicemail_perms || needs_cli_permissions_perms
         exit $?
         ;;
     --async)
@@ -175,6 +187,11 @@ fi
 if needs_voicemail_perms; then
     echo "aipbx-codec-reconcile: restoring group-writable voicemail permissions after asterisk package upgrade..."
     restore_voicemail_permissions
+fi
+
+if needs_cli_permissions_perms; then
+    echo "aipbx-codec-reconcile: restoring root:asterisk 0640 on /etc/asterisk/cli_permissions.conf..."
+    restore_cli_permissions_perms
 fi
 
 exit "$rc"

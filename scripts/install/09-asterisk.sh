@@ -433,6 +433,10 @@ if [[ -x /usr/local/sbin/aipbx-asterisk-plc ]] \
         warn "Ubuntu 26.04 Asterisk PLC fix could not be applied automatically. Manual install: sudo aipbx-asterisk-plc install"
     fi
 fi
+if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
+    chown root:asterisk /etc/asterisk/cli_permissions.conf
+    chmod 0640 /etc/asterisk/cli_permissions.conf
+fi
 
 # A restart can fail although Asterisk comes up a moment later through the
 # unit's Restart=on-failure (seen once on an update: the new process got a
