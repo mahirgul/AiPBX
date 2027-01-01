@@ -160,6 +160,8 @@ jobs:
           echo "::group::the installer log (last 200 lines; the full file is the install-log artifact)"
           tail -200 install.log 2>/dev/null || echo "(no /tmp/install.log — the installer did not start)"
           echo "::endgroup::"
+          sudo ss -tulpn || true
+          sudo nginx -T 2>&1 | grep -nE 'listen|include' | head -n 60 || true
           sudo journalctl --no-pager -n 100 -u asterisk -u apache2 -u nginx -u aipbx-chat -u mariadb || true
 
       - name: Upload the install log
