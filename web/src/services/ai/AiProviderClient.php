@@ -549,6 +549,9 @@ final class AiProviderClient
         if ($key === '') {
             throw new CloudAiException(t('ai_tts.not_configured'));
         }
+        if (preg_match('/[\\r\\n\\0]/', $key) === 1) {
+            throw new CloudAiException(t('ai_tts.not_configured'));
+        }
         $model = trim((string) ($post['realtime_model'] ?? ''));
         if ($model === '') {
             $model = trim((string) ($cfg['realtime_model'] ?? ''));
@@ -647,12 +650,18 @@ final class AiProviderClient
     {
         $fail = static fn (string $why = ''): CloudAiException =>
             new CloudAiException($why !== '' ? $why : t('ai_tts.err_generic'));
+        $target = 'https://' . (str_contains($host, ':') ? '[' . trim($host, '[]') . ']' : $host)
+            . ($port !== 443 ? ':' . $port : '');
         try {
-            $resolve = AiEndpointGuard::validatedResolve('https://' . $host, $allowPrivate);
+            $resolve = AiEndpointGuard::validatedResolve($target, $allowPrivate);
         } catch (CloudAiException $e) {
             throw $fail($e->getMessage());
         }
         $ips = [];
+        $bareHost = trim($host, '[]');
+        if (filter_var($bareHost, FILTER_VALIDATE_IP) !== false) {
+            $ips[] = $bareHost;       // IP-literal host: validatedResolve() returns no addresses to pin
+        }
         foreach ($resolve as $line) {
             $parts = explode(':', $line, 3);
             if (!isset($parts[2])) {
@@ -678,6 +687,7 @@ final class AiProviderClient
         $remote = (str_contains($ip, ':') ? '[' . $ip . ']' : $ip) . ':' . $port;
         $ctx = stream_context_create(['ssl' => [
             'peer_name' => $host, 'SNI_enabled' => true, 'verify_peer' => true, 'verify_peer_name' => true,
+            'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
         ]]);
         $timeout = 10;
         $sock = @stream_socket_client('ssl://' . $remote, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $ctx);
@@ -685,6 +695,7 @@ final class AiProviderClient
             throw $fail();
         }
         stream_set_timeout($sock, $timeout);
+        $deadline = microtime(true) + 10.0;
         try {
             $path = '/api-ws/v1/realtime?' . http_build_query(['model' => $model]);
             $hostHeader = $host . ($port !== 443 ? ':' . $port : '');
@@ -700,6 +711,9 @@ final class AiProviderClient
             fwrite($sock, $request);
             $header = '';
             while (!str_contains($header, "\r\n\r\n")) {
+                if (microtime(true) > $deadline) {
+                    throw $fail();
+                }
                 $chunk = fread($sock, 2048);
                 if ($chunk === '' || $chunk === false) {
                     throw $fail();
@@ -727,8 +741,11 @@ final class AiProviderClient
             ], JSON_UNESCAPED_UNICODE);
             fwrite($sock, self::wsClientText((string) $probe));
             $buffer = $rest;
-            $read = static function (int $n) use ($sock, &$buffer): string {
+            $read = static function (int $n) use ($sock, &$buffer, $deadline): string {
                 while (strlen($buffer) < $n) {
+                    if (microtime(true) > $deadline) {
+                        throw new RuntimeException('read deadline exceeded');
+                    }
                     $chunk = fread($sock, max(2048, $n - strlen($buffer)));
                     if ($chunk === '' || $chunk === false) {
                         throw new RuntimeException('socket closed');
@@ -755,6 +772,9 @@ final class AiProviderClient
                     } elseif ($len === 127) {
                         $u = unpack('J', $read(8));
                         $len = is_array($u) ? (int) ($u[1] ?? 0) : 0;
+                    }
+                    if ($len > 131072) {
+                        break;
                     }
                     $body = $len > 0 ? $read($len) : '';
                 } catch (RuntimeException) {

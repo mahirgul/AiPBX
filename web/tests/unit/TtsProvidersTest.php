@@ -331,8 +331,7 @@ final class TtsProvidersTest extends TestCase
         $this->assertSame('https://oss.example.com/out.mp3?sig=1', $this->sent[1]['url']);
 
         try {
-            $c->synthesize('hi', "bad
-", 'zh', 1.0);
+            $c->synthesize('hi', "bad\r\n", 'zh', 1.0);
             $this->fail('voice with newline must be rejected');
         } catch (TtsException $e) {
             $this->assertStringContainsString('invalid voice', $e->getMessage());

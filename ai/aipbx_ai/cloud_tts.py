@@ -42,13 +42,13 @@ class CloudTtsError(Exception):
     pass
 
 
-def _base_url(value):
+def _base_url(value, allow_private=True):
     base_url = value or ""
     if not isinstance(base_url, str) or len(base_url.strip()) > 200 or not _BASE_URL.match(base_url.strip().rstrip("/")):
         raise ValueError("tts_cloud.base_url is invalid")
     clean_base = base_url.strip().rstrip("/")
     try:
-        assert_public_url(clean_base, resolve=False, allow_private=True, allow_loopback=True)
+        assert_public_url(clean_base, resolve=False, allow_private=allow_private, allow_loopback=allow_private)
     except ValueError:
         raise ValueError("tts_cloud.base_url is invalid") from None
     if urllib.parse.urlsplit(clean_base).scheme == "http" and not (ALLOW_PRIVATE_URLS or _is_local_http(clean_base)):
@@ -135,8 +135,10 @@ def validate(cfg):
             raise ValueError("tts_cloud.endpoint is invalid") from None
         out["endpoint"] = clean_ep
 
-    if provider in ("openai_compat", "qwen"):
+    if provider == "openai_compat":
         out["base_url"] = _base_url(cfg.get("base_url"))
+    elif provider == "qwen":
+        out["base_url"] = _base_url(cfg.get("base_url"), allow_private=False)
 
     return out
 
@@ -301,7 +303,7 @@ def synthesize(cfg: dict, text: str, lang: str | None = None, speed: float = 1.0
 
     if provider == "qwen":
         try:
-            base = _base_url(cfg.get("base_url"))
+            base = _base_url(cfg.get("base_url"), allow_private=False)
         except ValueError as e:
             raise CloudTtsError(str(e)) from None
         host = urllib.parse.urlsplit(base).hostname or ""
