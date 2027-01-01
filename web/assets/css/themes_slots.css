@@ -249,6 +249,10 @@ body:has(> .app-container) {
 .app-footer-bar #header-idle-controls {
     width: 100%;
 }
+.app-footer-bar .header-quick-dial-form {
+    flex: 1 1 auto;
+    min-width: 0;
+}
 .app-footer-bar .header-quick-dial-input {
     height: 36px;
     flex: 1 1 auto;

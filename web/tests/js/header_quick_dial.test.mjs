@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadScripts, fakeElement } from './harness.mjs';
+
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 // The header's "Number/name + Enter" box: extensions at once, then the address book
 // entries from the transfer box's own search (api/phonebook_search.php).
@@ -126,4 +131,62 @@ test('with only the web phone, results stay as before (no icons)', async () => {
     runTimers();
     await settle();
     assert.doesNotMatch(dropdown.innerHTML, /header-autocomplete-from/);
+});
+
+test('form submit dials direct IVR/numeric targets, prevents default, and blurs the mobile input', () => {
+    const { ctx, dropdown, input } = setup([]);
+    const dialed = [];
+    let blurred = 0;
+    let prevented = 0;
+    input.value = '1010';
+    input.blur = () => { blurred++; };
+    ctx.headerPhoneMakeCall = withVideo => dialed.push([input.value, !!withVideo]);
+
+    const ret = ctx.handleHeaderQuickDialSubmit({ preventDefault: () => { prevented++; } });
+    assert.equal(ret, false);
+    assert.equal(prevented, 1);
+    assert.equal(blurred, 1);
+    assert.equal(dropdown.style.display, 'none');
+    assert.deepEqual(dialed, [['1010', false]]);
+});
+
+test('form submit resolves selected autocomplete contact when text is non-numeric', () => {
+    const { ctx, dropdown, input, type } = setup([]);
+    const dialed = [];
+    dropdown.querySelectorAll = () => [{ getAttribute: attr => (attr === 'data-ext' ? '1002' : null) }];
+    ctx.headerPhoneMakeCall = withVideo => dialed.push([input.value, !!withVideo]);
+
+    type('Giulia');
+    ctx.handleHeaderQuickDialSubmit({ preventDefault() {} });
+    assert.deepEqual(dialed, [['1002', false]]);
+    assert.equal(dropdown.style.display, 'none');
+});
+
+test('Enter keydown respects IME composition (isComposing / keyCode 229) and dials when direct', () => {
+    const { ctx, input } = setup([]);
+    const dialed = [];
+    input.value = '1010';
+    ctx.headerPhoneMakeCall = withVideo => dialed.push([input.value, !!withVideo]);
+
+    let prevented = 0;
+    ctx.handleHeaderQuickDialKeydown({ key: 'Enter', isComposing: true, preventDefault: () => { prevented++; } });
+    ctx.handleHeaderQuickDialKeydown({ key: 'Enter', isComposing: false, keyCode: 229, preventDefault: () => { prevented++; } });
+    assert.equal(prevented, 2);
+    assert.deepEqual(dialed, [], 'IME confirmation Enter must not dial prematurely');
+
+    ctx.handleHeaderQuickDialKeydown({ key: 'Enter', isComposing: false, keyCode: 13, preventDefault: () => { prevented++; } });
+    assert.equal(prevented, 3);
+    assert.deepEqual(dialed, [['1010', false]]);
+});
+
+test('topbar and phone_bar templates wrap quick-dial input in a mobile-submittable form with enterkeyhint="go"', () => {
+    for (const rel of ['templates/topbar.php', 'templates/widgets/phone_bar.php']) {
+        const html = fs.readFileSync(path.join(WEB_ROOT, rel), 'utf8').replace(/<\?php[\s\S]*?\?>/g, '');
+        const formMatch = html.match(/<form\b[^>]*id="header-quick-dial-form"[^>]*>([\s\S]*?)<\/form>/);
+        assert.ok(formMatch, `${rel} must wrap quick-dial input in #header-quick-dial-form`);
+        assert.match(formMatch[0], /onsubmit="return handleHeaderQuickDialSubmit\(event\)"/, `${rel} form must call handleHeaderQuickDialSubmit`);
+        assert.match(formMatch[0], /data-no-spa="true"/, `${rel} form must opt out of SPA form interception`);
+        assert.match(formMatch[1], /<input\b[^>]*id="header-quick-dial-input"[^>]*enterkeyhint="go"/, `${rel} quick-dial input must set enterkeyhint="go"`);
+        assert.match(formMatch[1], /<button\s+type="submit"/, `${rel} quick-dial form must contain a submit button for mobile keyboard submission`);
+    }
 });

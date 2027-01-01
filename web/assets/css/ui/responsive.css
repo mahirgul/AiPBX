@@ -129,7 +129,8 @@
     }
 
     .header-quick-dial-wrapper,
-    .header-quick-dial-wrapper > div {
+    .header-quick-dial-wrapper > div,
+    .header-quick-dial-form {
         flex: 1 1 auto;
         min-width: 0;
     }

@@ -352,6 +352,40 @@ function selectHeaderAutocomplete(ext) {
     headerQuickDialCall();
 }
 
+function submitHeaderQuickDial() {
+    const dropdown = document.getElementById("header-autocomplete-dropdown");
+    const items = dropdown ? dropdown.querySelectorAll(".header-autocomplete-item") : [];
+    const isVisible = dropdown && dropdown.style.display !== "none";
+    cancelHeaderQuickDialBookSearch();
+    const input = document.getElementById("header-quick-dial-input");
+    const rawVal = input ? input.value.trim() : "";
+    const isDialable = /^[0-9+*#]+$/.test(rawVal);
+    if (isVisible && items.length > 0 && (!isDialable || autocompleteUserMoved)) {
+        let targetExt = "";
+        if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
+            targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
+        } else if (items[0]) {
+            targetExt = items[0].getAttribute("data-ext");
+        }
+        if (targetExt && input) {
+            input.value = targetExt;
+        }
+    }
+    if (dropdown) dropdown.style.display = "none";
+    autocompleteUserMoved = false;
+    selectedAutocompleteIndex = -1;
+    headerQuickDialCall();
+    if (rawVal && input && typeof input.blur === "function") {
+        input.blur();
+    }
+}
+
+function handleHeaderQuickDialSubmit(e) {
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    submitHeaderQuickDial();
+    return false;
+}
+
 function handleHeaderQuickDialKeydown(e) {
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     const items = dropdown ? dropdown.querySelectorAll(".header-autocomplete-item") : [];
@@ -385,26 +419,11 @@ function handleHeaderQuickDialKeydown(e) {
             }
         }
     } else if (e.key === "Enter") {
-        e.preventDefault();
-        cancelHeaderQuickDialBookSearch();
-        const input = document.getElementById("header-quick-dial-input");
-        const rawVal = input ? input.value.trim() : "";
-        const isDialable = /^[0-9+*#]+$/.test(rawVal);
-        if (isVisible && items.length > 0 && (!isDialable || autocompleteUserMoved)) {
-            let targetExt = "";
-            if (selectedAutocompleteIndex >= 0 && items[selectedAutocompleteIndex]) {
-                targetExt = items[selectedAutocompleteIndex].getAttribute("data-ext");
-            } else if (items[0]) {
-                targetExt = items[0].getAttribute("data-ext");
-            }
-            if (targetExt && input) {
-                input.value = targetExt;
-            }
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        if (e.isComposing || e.keyCode === 229) {
+            return;
         }
-        if (dropdown) dropdown.style.display = "none";
-        autocompleteUserMoved = false;
-        selectedAutocompleteIndex = -1;
-        headerQuickDialCall();
+        submitHeaderQuickDial();
     } else if (e.key === "Escape") {
         cancelHeaderQuickDialBookSearch();
         if (dropdown) dropdown.style.display = "none";
