@@ -99,8 +99,31 @@ class ExtensionController extends BaseController
 
         $extensions = ExtensionRepository::allWithExtension();
         $sipOptions = ExtensionSipOptions::allStored();
+        $callerIsAdmin = ExtensionService::callerIsAdminOrSystem();
+        $canEditExtensions = hasNonReadOnlyModulePermission('extensions', 'edit');
+        $adminIds = [];
+        try {
+            $db = getDB();
+            foreach ($db->query("SELECT id FROM sys_users WHERE role = 'admin'")->fetchAll(PDO::FETCH_COLUMN) as $aid) {
+                $adminIds[(int) $aid] = true;
+            }
+            foreach ($db->query("SELECT DISTINCT user_id FROM sys_user_roles WHERE role_key = 'admin'")->fetchAll(PDO::FETCH_COLUMN) as $aid) {
+                $adminIds[(int) $aid] = true;
+            }
+        } catch (\Throwable $e) {
+        }
         foreach ($extensions as &$extensionRow) {
             $extensionRow['sip_options'] = $sipOptions[(string) ($extensionRow['extension'] ?? '')] ?? [];
+            $isAdminRow = isset($adminIds[(int) ($extensionRow['id'] ?? 0)]);
+            $canManageRow = $canEditExtensions && (!$isAdminRow || $callerIsAdmin);
+            $extensionRow['is_admin_account'] = $isAdminRow;
+            $extensionRow['can_manage_row'] = $canManageRow;
+            if (!$canManageRow) {
+                // Never expose plaintext SIP secrets or voicemail PINs to read-only viewers
+                // or to non-admin editors viewing an administrator's extension.
+                $extensionRow['sip_password'] = '';
+                $extensionRow['voicemail_pin'] = '';
+            }
         }
         unset($extensionRow);
         $pjsip_statuses = ExtensionRepository::livePjsipStatuses();
@@ -111,10 +134,12 @@ class ExtensionController extends BaseController
         require_once __DIR__ . '/../internal_numbers.php';
         static::renderPage('extensions/index', [
             'extensions' => $extensions,
+            'caller_is_admin' => $callerIsAdmin,
             'next_extension' => nextFreeExtension(),
             'pjsip_statuses' => $pjsip_statuses,
             'permission_groups' => $permission_groups,
             'can_assign_permission_group' => DialPermissionService::canAssignPermissionGroup(),
+            'can_assign_outbound_group' => DialPermissionService::canAssignOutboundGroup(),
             'default_permission_group_id' => DialPermissionService::defaultGroupId(),
             'boss_secretary_groups' => $boss_secretary_groups,
             'import_preview' => $import_preview,

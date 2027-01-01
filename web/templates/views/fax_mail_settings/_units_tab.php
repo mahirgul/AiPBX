@@ -150,9 +150,18 @@ $canDeleteUnits = $canDeleteUnits ?? (hasNonReadOnlyModulePermission('fax_settin
                             <label class="form-label" for="modal_password"><?php echo t('fax_settings.field_password'); ?> <?php echo uiHint(t('fax_settings.field_password_help')); ?></label>
                             <input type="password" name="password" id="modal_password" class="form-control" autocomplete="new-password">
                         </div>
+                        <?php
+                        $canAssignOutboundGroup = (bool) ($can_assign_outbound_group ?? DialPermissionService::canAssignOutboundGroup());
+                        $canAssignFaxRole = (bool) ($can_assign_fax_role ?? FaxSettingsService::canAssignCustomRole());
+                        ?>
                         <div class="form-group">
-                            <label class="form-label" for="modal_outbound_group"><?php echo t('extensions.field_outbound_group'); ?></label>
-                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" min="1" value="1">
+                            <label class="form-label" for="modal_outbound_group">
+                                <?php echo t('extensions.field_outbound_group'); ?>
+                                <?php if (!$canAssignOutboundGroup): ?>
+                                    <?php echo uiHint(t('extensions.outbound_group_locked_hint')); ?>
+                                <?php endif; ?>
+                            </label>
+                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" min="1" max="99" value="1" <?php echo $canAssignOutboundGroup ? '' : 'disabled'; ?>>
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="modal_cid_external"><?php echo t('fax_settings.field_cid'); ?></label>
@@ -161,8 +170,11 @@ $canDeleteUnits = $canDeleteUnits ?? (hasNonReadOnlyModulePermission('fax_settin
                     </div>
                     <label class="u-check-label u-mb-12" style="display: block;"><input type="checkbox" name="fax_mail" id="modal_fax_mail" value="1" checked class="u-accent"> <?php echo t('fax_settings.field_fax_mail'); ?></label>
                     <div class="form-group">
-                        <label class="form-label" for="modal_role"><?php echo t('fax_settings.field_role'); ?> <?php echo uiHint(t('fax_settings.field_role_help')); ?></label>
-                        <select name="role" id="modal_role" class="form-control">
+                        <label class="form-label" for="modal_role">
+                            <?php echo t('fax_settings.field_role'); ?>
+                            <?php echo uiHint(t($canAssignFaxRole ? 'fax_settings.field_role_help' : 'fax_settings.role_locked_hint')); ?>
+                        </label>
+                        <select name="role" id="modal_role" class="form-control" <?php echo $canAssignFaxRole ? '' : 'disabled'; ?>>
                             <?php foreach ($faxRoles as $r): ?><option value="<?php echo h((string) $r['role_key']); ?>"><?php echo h((string) $r['role_name']); ?></option><?php endforeach; ?>
                         </select>
                     </div>

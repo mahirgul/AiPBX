@@ -176,6 +176,8 @@
                                     <span class="text-muted u-fs-12"><?php echo t('extensions.no_sip_registration'); ?></span>
                                 <?php elseif (isset($e['sip_auth_digest']) && (int)$e['sip_auth_digest'] === 0): ?>
                                     <span class="text-muted u-fs-12 u-font-style-italic"><i class="fas fa-unlock"></i> <?php echo t('extensions.no_auth_required'); ?></span>
+                                <?php elseif (empty($e['can_manage_row'])): ?>
+                                    <span class="text-muted u-fs-12"><i class="fas fa-lock" aria-hidden="true"></i> ••••••</span>
                                 <?php else: ?>
                                     <div class="u-d-inline-flex u-ai-center u-gap-6">
                                         <code class="u-letter-spacing-1" data-pw="<?php echo htmlspecialchars((string) ($e['sip_password'] ?? '')); ?>">••••••</code>
@@ -214,17 +216,22 @@
                             </td>
                             <td class="text-right">
                                 <?php
-                                    $toggleHtml = uiStatusToggleForm($e['id'], $e['is_active'], 'user_id');
-                                    $extraBtns = $toggleHtml;
-                                    if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')) {
-                                        $extraBtns .= '<a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=' . (int) $e['id'] . '" data-tip="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '" aria-label="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '"><i class="fas fa-th" aria-hidden="true"></i></a>';
+                                    $rowIsProtectedAdmin = !empty($e['is_admin_account']) && empty($caller_is_admin);
+                                    $toggleHtml = uiStatusToggleForm($e['id'], $e['is_active'], 'user_id', 'toggle_status', '1', $rowIsProtectedAdmin ? false : null);
+                                    if ($rowIsProtectedAdmin) {
+                                        echo '<div class="table-actions-cell">' . $toggleHtml . '</div>';
+                                    } else {
+                                        $extraBtns = $toggleHtml;
+                                        if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')) {
+                                            $extraBtns .= '<a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=' . (int) $e['id'] . '" data-tip="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '" aria-label="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '"><i class="fas fa-th" aria-hidden="true"></i></a>';
+                                        }
+                                        $actions = uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-trash');
+                                        $cell = '<div class="table-actions-cell">';
+                                        $pos = strpos($actions, $cell);
+                                        echo $pos !== false
+                                            ? substr_replace($actions, $cell . $extraBtns, $pos, strlen($cell))
+                                            : '<div class="table-actions-cell">' . $extraBtns . '</div>';
                                     }
-                                    $actions = uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-trash');
-                                    $cell = '<div class="table-actions-cell">';
-                                    $pos = strpos($actions, $cell);
-                                    echo $pos !== false
-                                        ? substr_replace($actions, $cell . $extraBtns, $pos, strlen($cell))
-                                        : '<div class="table-actions-cell">' . $extraBtns . '</div>';
                                 ?>
                             </td>
                         </tr>
@@ -390,10 +397,18 @@
 
                 <!-- TAB 3: Groups & Permissions -->
                 <div id="ext_tab_groups" class="ext-tab-pane" style="display:none;">
+                    <?php
+                    $canAssignOutboundGroup = (bool) ($can_assign_outbound_group ?? DialPermissionService::canAssignOutboundGroup());
+                    ?>
                     <div class="u-grid-2 u-gap-16">
                         <div class="form-group">
-                            <label class="form-label"><i class="fas fa-route u-primary"></i> <?php echo t('extensions.field_outbound_group'); ?></label>
-                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" value="1" min="1" max="99" required>
+                            <label class="form-label" for="modal_outbound_group">
+                                <i class="fas fa-route u-primary"></i> <?php echo t('extensions.field_outbound_group'); ?>
+                                <?php if (!$canAssignOutboundGroup): ?>
+                                    <?php echo uiHint(t('extensions.outbound_group_locked_hint')); ?>
+                                <?php endif; ?>
+                            </label>
+                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" value="1" min="1" max="99" <?php echo $canAssignOutboundGroup ? 'required' : 'disabled'; ?>>
                             <small class="u-hint u-fs-11"><?php echo t('extensions.outbound_group_help'); ?></small>
                         </div>
 

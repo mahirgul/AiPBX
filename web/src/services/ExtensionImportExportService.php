@@ -250,10 +250,19 @@ final class ExtensionImportExportService
     {
         $db = getDB();
         $existingByExt = [];
-        foreach ($db->query("SELECT id, extension, role, is_active, extension_type, sip_password, voicemail_pin, permission_group_id FROM sys_users WHERE extension IS NOT NULL AND extension != ''")->fetchAll(PDO::FETCH_ASSOC) as $u) {
+        foreach ($db->query("SELECT id, extension, role, is_active, extension_type, sip_password, voicemail_pin, outbound_group, permission_group_id FROM sys_users WHERE extension IS NOT NULL AND extension != ''")->fetchAll(PDO::FETCH_ASSOC) as $u) {
             $existingByExt[(string) $u['extension']] = $u;
         }
+        $adminExtraIds = [];
+        try {
+            foreach ($db->query("SELECT DISTINCT user_id FROM sys_user_roles WHERE role_key = 'admin'")->fetchAll(PDO::FETCH_COLUMN) as $aid) {
+                $adminExtraIds[(int) $aid] = true;
+            }
+        } catch (\Throwable $e) {
+        }
+        $callerIsAdmin = ExtensionService::callerIsAdminOrSystem();
         $canAssignPermGroup = DialPermissionService::canAssignPermissionGroup();
+        $canAssignOutboundGroup = DialPermissionService::canAssignOutboundGroup();
         $defaultPermGroupId = DialPermissionService::defaultGroupId();
         $permById = [];
         $permByName = [];
@@ -289,6 +298,8 @@ final class ExtensionImportExportService
                 if ($existing !== null) {
                     if (!$updateExisting) {
                         $errors[] = sprintf(t('srv_ext.err_taken'), $ext);
+                    } elseif (!$callerIsAdmin && (($existing['role'] ?? '') === 'admin' || isset($adminExtraIds[(int) ($existing['id'] ?? 0)]))) {
+                        $errors[] = t('srv_ext.err_admin_target');
                     }
                 } elseif (($owner = internalNumberOwner($ext)) !== null) {
                     $errors[] = sprintf(t('srv_import.e_number_used'), $owner);
@@ -340,13 +351,21 @@ final class ExtensionImportExportService
                 }
             }
 
+            $existingOutboundGroup = ($existing !== null && isset($existing['outbound_group']) && (int) $existing['outbound_group'] >= 1)
+                ? min(99, (int) $existing['outbound_group'])
+                : 1;
             $outboundRaw = trim((string) ($raw['outbound_group'] ?? ''));
-            $outboundGroup = 1;
+            $outboundGroup = $existing !== null ? $existingOutboundGroup : 1;
             if ($outboundRaw !== '') {
                 if (!ctype_digit($outboundRaw) || (int) $outboundRaw < 1 || (int) $outboundRaw > 99) {
                     $errors[] = sprintf(t('srv_ext_import.e_outbound_group'), $outboundRaw);
                 } else {
-                    $outboundGroup = (int) $outboundRaw;
+                    $requestedOutbound = (int) $outboundRaw;
+                    if (!$canAssignOutboundGroup && $requestedOutbound !== $outboundGroup) {
+                        $errors[] = t('srv_ext_import.e_outbound_group_denied');
+                    } else {
+                        $outboundGroup = $requestedOutbound;
+                    }
                 }
             }
 
@@ -485,7 +504,6 @@ final class ExtensionImportExportService
                 'extension_type' => (string) ($row['extension_type'] ?? 'sip'),
                 'sip_password' => $sipPassword,
                 'sip_auth_digest' => (int) ($row['sip_auth_digest'] ?? 1),
-                'outbound_group' => (int) ($row['outbound_group'] ?? 1),
                 'cid_internal' => (string) ($row['cid_internal'] ?? ''),
                 'cid_external' => (string) ($row['cid_external'] ?? ''),
                 'pickup_group' => (string) ($row['pickup_group'] ?? ''),
@@ -500,6 +518,9 @@ final class ExtensionImportExportService
                 'adv_media_encryption' => (string) ($row['adv_media_encryption'] ?? ''),
                 'max_contacts' => (string) ($row['max_contacts'] ?? ''),
             ];
+            if (isset($row['outbound_group']) && (int) $row['outbound_group'] >= 1) {
+                $payload['outbound_group'] = (int) $row['outbound_group'];
+            }
             if (isset($row['permission_group_id']) && (int) $row['permission_group_id'] > 0) {
                 $payload['permission_group_id'] = (int) $row['permission_group_id'];
             }

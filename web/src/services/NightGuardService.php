@@ -49,6 +49,13 @@ final class NightGuardService
         if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
+        $roles = function_exists('userRoles') ? userRoles() : [];
+        $canEdit = $roles === []
+            ? (PHP_SAPI === 'cli' && empty($_SESSION['user_id']))
+            : (function_exists('hasNonReadOnlyModulePermission') && hasNonReadOnlyModulePermission('dial_permissions', 'edit'));
+        if (!$canEdit) {
+            return ['success' => false, 'error' => t('auth.no_edit_module')];
+        }
         $time = fn($v, $def) => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', (string) $v) ? (string) $v : $def;
         $values = [
             'night_guard_enabled' => !empty($post['night_guard_enabled']) ? '1' : '0',

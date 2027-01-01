@@ -12,13 +12,13 @@ class DialPermissionService {
     /**
      * Returns the administrator-configured default calling permission group ID
      * applied to new extensions (and fax units when > 1), falling back to 1
-     * if unset or if the configured group no longer exists.
+     * if unset or if the configured group no longer exists or is inactive.
      */
     public static function defaultGroupId(): int
     {
         $configured = (int) getSystemSetting(self::DEFAULT_GROUP_SETTING, '1');
         if ($configured > 1) {
-            $exists = DBHelper::fetchColumn('SELECT id FROM pbx_permission_groups WHERE id = ? LIMIT 1', [$configured]);
+            $exists = DBHelper::fetchColumn('SELECT id FROM pbx_permission_groups WHERE id = ? AND is_active = 1 LIMIT 1', [$configured]);
             if ($exists !== false && (int) $exists > 0) {
                 return (int) $exists;
             }
@@ -59,6 +59,73 @@ class DialPermissionService {
     }
 
     /**
+     * Whether the active caller may delete calling permission groups or rules.
+     */
+    public static function canDeletePermissionGroup(): bool
+    {
+        if (!function_exists('hasNonReadOnlyModulePermission')) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        $roles = function_exists('userRoles') ? userRoles() : [];
+        if ($roles === []) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        return hasNonReadOnlyModulePermission('dial_permissions', 'delete');
+    }
+
+    /**
+     * Whether the active caller may assign or change outbound route groups
+     * (`outbound_group`) on extensions / fax units. Requires non-read-only
+     * `edit` access to `outbound_routes` for interactive web/session callers.
+     */
+    public static function canAssignOutboundGroup(): bool
+    {
+        if (!function_exists('hasNonReadOnlyModulePermission')) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        $roles = function_exists('userRoles') ? userRoles() : [];
+        if ($roles === []) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        return hasNonReadOnlyModulePermission('outbound_routes', 'edit');
+    }
+
+    /**
+     * Resolves `outbound_group` (1..99) safely on extension or fax account save.
+     *
+     * - Without `outbound_routes` edit access, existing records keep their stored
+     *   group and new records receive group 1.
+     * - With `outbound_routes` edit access, omitting the field preserves the
+     *   existing group on updates instead of resetting it to 1.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function resolveOutboundGroupForSave(
+        array $data,
+        ?int $existingGroup,
+        bool $isExisting,
+        ?bool $canAssignOverride = null
+    ): int {
+        $canAssign = $canAssignOverride ?? self::canAssignOutboundGroup();
+        $preserved = ($existingGroup !== null && $existingGroup >= 1) ? min(99, $existingGroup) : 1;
+
+        if (!$canAssign) {
+            return $isExisting ? $preserved : 1;
+        }
+
+        if (!array_key_exists('outbound_group', $data)) {
+            return $isExisting ? $preserved : 1;
+        }
+        $raw = $data['outbound_group'];
+        $trimmed = is_scalar($raw) ? trim((string) $raw) : '';
+        if ($trimmed === '') {
+            return $isExisting ? $preserved : 1;
+        }
+
+        return max(1, min(99, intval($trimmed)));
+    }
+
+    /**
      * Saves the administrator-chosen default calling permission group for new extensions.
      *
      * @param mixed $groupId
@@ -74,8 +141,11 @@ class DialPermissionService {
             if ($id <= 0 || !self::groupExists($id)) {
                 throw new \Exception(t('srv_dialperm.err_invalid_group'));
             }
-            setSystemSetting(self::DEFAULT_GROUP_SETTING, (string) $id);
             $group = self::getGroup($id);
+            if ($id > 1 && (!is_array($group) || empty($group['is_active']))) {
+                throw new \Exception(t('srv_dialperm.err_default_inactive'));
+            }
+            setSystemSetting(self::DEFAULT_GROUP_SETTING, (string) $id);
             $label = is_array($group) && !empty($group['group_name']) ? (string) $group['group_name'] : "Group #{$id}";
             writeAuditLog('dial_permissions', 'default_group', $id, $label, 'update', $_SESSION['user_id'] ?? null);
             return t('srv_dialperm.default_group_saved');
@@ -171,6 +241,9 @@ class DialPermissionService {
 
     public static function saveGroup($data) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function() use ($data) {
+            if (!self::canAssignPermissionGroup()) {
+                throw new \Exception(t('auth.no_edit_module'));
+            }
             $id = intval($data['id'] ?? 0);
             $group_name = trim($data['group_name'] ?? '');
             $description = trim($data['description'] ?? '');
@@ -179,6 +252,9 @@ class DialPermissionService {
 
             if (empty($group_name)) {
                 throw new \Exception(t('srv_dialperm.err_name'));
+            }
+            if ($id > 1 && $is_active === 0 && (int) getSystemSetting(self::DEFAULT_GROUP_SETTING, '1') === $id) {
+                throw new \Exception(t('srv_dialperm.err_disable_default_group'));
             }
 
             $db = getDB();
@@ -205,6 +281,9 @@ class DialPermissionService {
 
     public static function deleteGroup($id, $csrf_token = '') {
         return PBXHelper::handleAction($csrf_token, function() use ($id) {
+            if (!self::canDeletePermissionGroup()) {
+                throw new \Exception(t('auth.no_delete_module'));
+            }
             $id = intval($id);
             if ($id <= 1) {
                 throw new \Exception(t('srv_dialperm.err_default'));
@@ -243,6 +322,9 @@ class DialPermissionService {
 
     public static function saveRule($data) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function() use ($data) {
+            if (!self::canAssignPermissionGroup()) {
+                throw new \Exception(t('auth.no_edit_module'));
+            }
             $id = intval($data['id'] ?? 0);
             $group_id = intval($data['group_id'] ?? 0);
             $pattern = preg_replace('/[^0-9NXZnxz.\[\]_!*#+-]/', '', trim((string) ($data['pattern'] ?? ''))) ?? '';
@@ -278,6 +360,9 @@ class DialPermissionService {
 
     public static function deleteRule($ruleId, $groupId, $csrf_token = '') {
         return PBXHelper::handleAction($csrf_token, function() use ($ruleId, $groupId) {
+            if (!self::canDeletePermissionGroup()) {
+                throw new \Exception(t('auth.no_delete_module'));
+            }
             $ruleId = intval($ruleId);
             $groupId = intval($groupId);
             $db = getDB();

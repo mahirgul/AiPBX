@@ -142,6 +142,23 @@ class FaxSettingsService {
     }
 
     /**
+     * Only administrators (or non-session CLI callers) may assign a custom portal
+     * role other than `fax_user` to a fax login; otherwise a `fax_settings`-only
+     * editor could mint a login with any other role that happens to access `fax_inbox`.
+     */
+    public static function canAssignCustomRole(): bool
+    {
+        if (!function_exists('userRoles')) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        $roles = userRoles();
+        if ($roles === []) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        return function_exists('userHasRole') && userHasRole('admin');
+    }
+
+    /**
      * The login number of a fax user: their first number no other user has as theirs, or none when all
      * are shared. Two rows with one extension would look like one person everywhere else in AiPBX.
      *
@@ -175,14 +192,20 @@ class FaxSettingsService {
             }
             $db = getDB();
             $existingPermGroupId = null;
+            $existingOutboundGroup = null;
+            $existingRole = null;
             if ($userId > 0) {
-                $existingUserRow = DBHelper::fetchOne('SELECT extension_type, permission_group_id FROM sys_users WHERE id = ? LIMIT 1', [$userId]);
+                $existingUserRow = DBHelper::fetchOne('SELECT extension_type, permission_group_id, outbound_group, role FROM sys_users WHERE id = ? LIMIT 1', [$userId]);
                 if (!is_array($existingUserRow) || ($existingUserRow['extension_type'] ?? '') !== 'fax') {
                     throw new \Exception(t('fax_settings.err_missing'));
                 }
                 $existingPermGroupId = !empty($existingUserRow['permission_group_id'])
                     ? (int) $existingUserRow['permission_group_id']
                     : null;
+                $existingOutboundGroup = !empty($existingUserRow['outbound_group'])
+                    ? (int) $existingUserRow['outbound_group']
+                    : null;
+                $existingRole = (string) ($existingUserRow['role'] ?? 'fax_user');
             }
             foreach ($numbers as $number) {
                 $error = self::numberError($number);
@@ -220,9 +243,13 @@ class FaxSettingsService {
             // The address is where the unit's faxes go. A login's e-mail has to be unique, so one
             // already on someone's account is used for the faxes only.
             $loginEmail = $email !== '' && DBHelper::fetchColumn('SELECT COUNT(*) FROM sys_users WHERE LOWER(TRIM(email)) = ? AND id != ?', [mb_strtolower($email), $userId]) > 0 ? '' : $email;
-            $role = (string) ($data['role'] ?? 'fax_user');
-            if (!in_array($role, array_column(self::faxRoles(), 'role_key'), true)) {
-                $role = 'fax_user';
+            if (self::canAssignCustomRole()) {
+                $role = (string) ($data['role'] ?? ($existingRole ?? 'fax_user'));
+                if (!in_array($role, array_column(self::faxRoles(), 'role_key'), true)) {
+                    $role = 'fax_user';
+                }
+            } else {
+                $role = ($userId > 0 && $existingRole !== '') ? $existingRole : 'fax_user';
             }
             $marks = implode(',', array_fill(0, count($numbers), '?'));
             $taken = $db->prepare("SELECT extension FROM sys_users WHERE id <> ? AND extension IN ({$marks})");
@@ -232,7 +259,11 @@ class FaxSettingsService {
                 'full_name' => $name, 'username' => $username, 'email' => $loginEmail, 'role' => $role, 'is_active' => $active,
                 'extension' => self::loginNumber($numbers, array_map('strval', $taken->fetchAll(PDO::FETCH_COLUMN))),
                 'fax_mail' => empty($data['fax_mail']) ? 0 : 1,
-                'outbound_group' => max(1, (int) ($data['outbound_group'] ?? 1)),
+                'outbound_group' => DialPermissionService::resolveOutboundGroupForSave(
+                    $data,
+                    $existingOutboundGroup,
+                    $userId > 0
+                ),
                 'permission_group_id' => DialPermissionService::resolveGroupIdForSave(
                     $data,
                     $existingPermGroupId,

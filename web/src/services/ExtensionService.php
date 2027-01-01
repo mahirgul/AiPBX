@@ -10,19 +10,48 @@ require_once __DIR__ . '/../sip_helper.php';
 require_once __DIR__ . '/ExtensionSipOptions.php';
 require_once __DIR__ . '/DialPermissionService.php';
 class ExtensionService {
+    /** Whether $userId holds the `admin` role (primary or extra role). */
+    public static function isAdminAccount(int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        $role = DBHelper::fetchColumn('SELECT role FROM sys_users WHERE id = ?', [$userId]);
+        if ($role === 'admin') {
+            return true;
+        }
+        return DBHelper::fetchColumn(
+            "SELECT 1 FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin' LIMIT 1",
+            [$userId]
+        ) !== false;
+    }
+
+    /**
+     * Whether the active caller is an administrator (or a non-session CLI/system caller).
+     */
+    public static function callerIsAdminOrSystem(): bool
+    {
+        if (!function_exists('userRoles')) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        $roles = userRoles();
+        if ($roles === []) {
+            return PHP_SAPI === 'cli' && empty($_SESSION['user_id']);
+        }
+        return function_exists('userHasRole') && userHasRole('admin');
+    }
+
     public static function saveExtension($data, ?bool $canAssignPermissionGroup = null) {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, $canAssignPermissionGroup) {
             $db = getDB();
             $user_id = intval($data['user_id'] ?? 0);
+            if ($user_id > 0 && self::isAdminAccount($user_id) && !self::callerIsAdminOrSystem()) {
+                throw new \Exception(t('srv_ext.err_admin_target'));
+            }
             $extension = trim($data['extension'] ?? '');
             $sip_password = trim($data['sip_password'] ?? '');
             $full_name = trim($data['full_name'] ?? '');
             $extension_type = ($data['extension_type'] ?? 'sip') === 'fax' ? 'fax' : 'sip';
-            // Outbound route group: the user can only use the routes of this
-            // group. 1 is the default; an invalid value falls back to 1 so the
-            // user does not land in a context that does not exist and become
-            // unable to call out at all.
-            $outbound_group = max(1, min(99, intval($data['outbound_group'] ?? 1)));
             $sip_auth_digest = PBXHelper::boolFlag($data, 'sip_auth_digest', 1);
             // A caller that does not send it, such as an import or the API, keeps what is there.
             $sip_send_pai = array_key_exists('sip_send_pai', $data) || $user_id < 1
@@ -77,10 +106,19 @@ class ExtensionService {
             // unticked box is not posted at all: reading a missing box as 1
             // made it impossible to turn the box off (#2). A caller that does
             // not send a switch keeps the stored value (new extension: on).
-            $current = $user_id > 0
-                ? ($db->query('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio, outbound_group, permission_group_id FROM sys_users WHERE id = ' . $user_id)->fetch(PDO::FETCH_ASSOC) ?: [])
-                : [];
+            $current = [];
+            if ($user_id > 0) {
+                $curStmt = $db->prepare('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio, outbound_group, permission_group_id FROM sys_users WHERE id = ? LIMIT 1');
+                $curStmt->execute([$user_id]);
+                $current = $curStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            }
             $old_outbound_group = (int) ($current['outbound_group'] ?? 1);
+            $outbound_group = DialPermissionService::resolveOutboundGroupForSave(
+                $data,
+                $user_id > 0 ? $old_outbound_group : null,
+                $user_id > 0,
+                $canAssignPermissionGroup
+            );
             $existing_permission_group_id = ($user_id > 0 && isset($current['permission_group_id']))
                 ? (int) $current['permission_group_id']
                 : null;
@@ -302,6 +340,9 @@ class ExtensionService {
             $user_id = intval($user_id);
             if ($user_id <= 0) {
                 throw new \Exception(t('srv_ext.err_invalid'));
+            }
+            if (self::isAdminAccount($user_id) && !self::callerIsAdminOrSystem()) {
+                throw new \Exception(t('srv_ext.err_admin_target'));
             }
             $old_ext = DBHelper::fetchColumn('SELECT extension FROM sys_users WHERE id = ?', [$user_id]);
             if (empty($old_ext)) {

@@ -8402,4 +8402,10 @@ return [
     'srv_dialperm.err_invalid_group' => '所选的拨号权限组不存在。',
     'srv_ext_import.e_perm_group_denied' => '您无权分配或更改拨号权限组。',
     'extensions.permission_group_locked_hint' => '更改此项需要“拨号权限”的编辑权限。现有条目将保留当前分组；新条目将使用管理员配置的默认分组。',
+    'srv_ext.err_admin_target' => '只有管理员才能修改或移除管理员账户的分机。',
+    'srv_ext_import.e_outbound_group_denied' => '您无权分配或更改呼出路由组。',
+    'extensions.outbound_group_locked_hint' => '更改此项需要“呼出路由”的编辑权限。现有条目将保留当前分组；新条目将使用第 1 组。',
+    'fax_settings.role_locked_hint' => '只有管理员才能为传真单元分配自定义门户角色。',
+    'srv_dialperm.err_default_inactive' => '无法将未启用的拨号权限组设为默认组。',
+    'srv_dialperm.err_disable_default_group' => '停用此组前，请先更改新分机的默认权限组。',
 ];

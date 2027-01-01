@@ -84,15 +84,18 @@ class PBXHelper {
             $current = $row['is_active'];
             $new_status = ($current == 1) ? 0 : 1;
 
-            // sys_users + deactivation: if the last active admin account is
-            // deactivated, roles.php/system_users.php open for nobody (because
-            // of auth.php's admin-only circuit breaker) — the equivalent of the
-            // same protection in deleteUser() applies here too (see
-            // UserService::deleteUser()).
-            if ($table === 'sys_users' && $new_status === 0) {
+            // sys_users: non-admin interactive sessions must NEVER toggle an admin
+            // account's active state (doing so from /extensions would lock an admin
+            // out of the web portal and invalidate their active session).
+            if ($table === 'sys_users') {
                 $target_role = (string) DBHelper::fetchColumn("SELECT role FROM sys_users WHERE id = ?", [$id]);
                 $hasAdminExtra = (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_user_roles WHERE user_id = ? AND role_key = 'admin'", [$id]) > 0;
-                if ($target_role === 'admin' || $hasAdminExtra) {
+                $isAdminTarget = ($target_role === 'admin' || $hasAdminExtra);
+                $callerRoles = function_exists('userRoles') ? userRoles() : [];
+                if ($isAdminTarget && $callerRoles !== [] && (!function_exists('userHasRole') || !userHasRole('admin'))) {
+                    throw new \Exception(t('srv_ext.err_admin_target'));
+                }
+                if ($new_status === 0 && $isAdminTarget) {
                     $other_admins = function_exists('countOtherActiveAdmins')
                         ? countOtherActiveAdmins($id)
                         : (int) DBHelper::fetchColumn("SELECT COUNT(*) FROM sys_users WHERE role = 'admin' AND is_active = 1 AND id != ?", [$id]);

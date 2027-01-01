@@ -101,6 +101,8 @@ class FaxMailSettingsController extends BaseController
             'accounts' => FaxSettingsService::accounts(),
             'permissionGroups' => DialPermissionService::getGroups(),
             'can_assign_permission_group' => DialPermissionService::canAssignPermissionGroup(),
+            'can_assign_outbound_group' => DialPermissionService::canAssignOutboundGroup(),
+            'can_assign_fax_role' => FaxSettingsService::canAssignCustomRole(),
             'default_permission_group_id' => DialPermissionService::defaultGroupId(),
             'faxRoles' => FaxSettingsService::faxRoles(),
             'linkableUsers' => FaxSettingsService::linkableUsers(),
