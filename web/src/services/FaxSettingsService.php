@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../db_helper.php';
 require_once __DIR__ . '/../asterisk_sync.php';
+require_once __DIR__ . '/DialPermissionService.php';
 require_once __DIR__ . '/FaxCoverService.php';
 
 /**
@@ -173,8 +174,15 @@ class FaxSettingsService {
                 throw new \Exception(t('fax_settings.err_no_number'));
             }
             $db = getDB();
-            if ($userId > 0 && DBHelper::fetchColumn("SELECT extension_type FROM sys_users WHERE id = ?", [$userId]) !== 'fax') {
-                throw new \Exception(t('fax_settings.err_missing'));
+            $existingPermGroupId = null;
+            if ($userId > 0) {
+                $existingUserRow = DBHelper::fetchOne('SELECT extension_type, permission_group_id FROM sys_users WHERE id = ? LIMIT 1', [$userId]);
+                if (!is_array($existingUserRow) || ($existingUserRow['extension_type'] ?? '') !== 'fax') {
+                    throw new \Exception(t('fax_settings.err_missing'));
+                }
+                $existingPermGroupId = !empty($existingUserRow['permission_group_id'])
+                    ? (int) $existingUserRow['permission_group_id']
+                    : null;
             }
             foreach ($numbers as $number) {
                 $error = self::numberError($number);
@@ -225,7 +233,12 @@ class FaxSettingsService {
                 'extension' => self::loginNumber($numbers, array_map('strval', $taken->fetchAll(PDO::FETCH_COLUMN))),
                 'fax_mail' => empty($data['fax_mail']) ? 0 : 1,
                 'outbound_group' => max(1, (int) ($data['outbound_group'] ?? 1)),
-                'permission_group_id' => (int) ($data['permission_group_id'] ?? 0) ?: null,
+                'permission_group_id' => DialPermissionService::resolveGroupIdForSave(
+                    $data,
+                    $existingPermGroupId,
+                    $userId > 0,
+                    true
+                ),
                 'cid_external' => (string) preg_replace('/[^0-9+]/', '', (string) ($data['cid_external'] ?? '')),
                 'fax_cover_mode' => $coverMode,
                 'fax_cover_template_id' => $coverTemplateId,

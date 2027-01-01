@@ -250,9 +250,11 @@ final class ExtensionImportExportService
     {
         $db = getDB();
         $existingByExt = [];
-        foreach ($db->query("SELECT id, extension, role, is_active, extension_type, sip_password, voicemail_pin FROM sys_users WHERE extension IS NOT NULL AND extension != ''")->fetchAll(PDO::FETCH_ASSOC) as $u) {
+        foreach ($db->query("SELECT id, extension, role, is_active, extension_type, sip_password, voicemail_pin, permission_group_id FROM sys_users WHERE extension IS NOT NULL AND extension != ''")->fetchAll(PDO::FETCH_ASSOC) as $u) {
             $existingByExt[(string) $u['extension']] = $u;
         }
+        $canAssignPermGroup = DialPermissionService::canAssignPermissionGroup();
+        $defaultPermGroupId = DialPermissionService::defaultGroupId();
         $permById = [];
         $permByName = [];
         foreach (DialPermissionService::getGroups() as $pg) {
@@ -313,15 +315,28 @@ final class ExtensionImportExportService
                 $errors[] = t('srv_import.e_email');
             }
 
+            $existingPermGroupId = ($existing !== null && isset($existing['permission_group_id']) && (int) $existing['permission_group_id'] > 0)
+                ? (int) $existing['permission_group_id']
+                : null;
             $permRaw = trim((string) ($raw['permission_group'] ?? ''));
-            $permGroupId = 1;
+            $permGroupId = $existing !== null
+                ? ($existingPermGroupId ?? $defaultPermGroupId)
+                : $defaultPermGroupId;
             if ($permRaw !== '') {
+                $requestedPermGroupId = null;
                 if (ctype_digit($permRaw) && isset($permById[(int) $permRaw])) {
-                    $permGroupId = (int) $permRaw;
+                    $requestedPermGroupId = (int) $permRaw;
                 } elseif (isset($permByName[mb_strtolower($permRaw)])) {
-                    $permGroupId = $permByName[mb_strtolower($permRaw)];
+                    $requestedPermGroupId = $permByName[mb_strtolower($permRaw)];
                 } else {
                     $errors[] = sprintf(t('srv_ext_import.e_perm_group'), $permRaw);
+                }
+                if ($requestedPermGroupId !== null) {
+                    if (!$canAssignPermGroup && $requestedPermGroupId !== $permGroupId) {
+                        $errors[] = t('srv_ext_import.e_perm_group_denied');
+                    } else {
+                        $permGroupId = $requestedPermGroupId;
+                    }
                 }
             }
 
@@ -471,7 +486,6 @@ final class ExtensionImportExportService
                 'sip_password' => $sipPassword,
                 'sip_auth_digest' => (int) ($row['sip_auth_digest'] ?? 1),
                 'outbound_group' => (int) ($row['outbound_group'] ?? 1),
-                'permission_group_id' => (int) ($row['permission_group_id'] ?? 1),
                 'cid_internal' => (string) ($row['cid_internal'] ?? ''),
                 'cid_external' => (string) ($row['cid_external'] ?? ''),
                 'pickup_group' => (string) ($row['pickup_group'] ?? ''),
@@ -486,6 +500,9 @@ final class ExtensionImportExportService
                 'adv_media_encryption' => (string) ($row['adv_media_encryption'] ?? ''),
                 'max_contacts' => (string) ($row['max_contacts'] ?? ''),
             ];
+            if (isset($row['permission_group_id']) && (int) $row['permission_group_id'] > 0) {
+                $payload['permission_group_id'] = (int) $row['permission_group_id'];
+            }
             if ($isUpdate && !empty($existing['voicemail_pin'])) {
                 $payload['voicemail_pin'] = (string) $existing['voicemail_pin'];
             }

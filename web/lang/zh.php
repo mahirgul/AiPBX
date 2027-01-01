@@ -8396,4 +8396,10 @@ return [
     'roles.module_ai_voicemail' => 'AI 语音信箱',
     'roles.module_ai_call_analysis' => '通话分析',
     'roles.module_ai_knowledge' => '知识库 (TXT RAG)',
+    'dial_permissions.default_ext_group' => '新分机的默认权限组',
+    'dial_permissions.default_ext_group_help' => '当未指定权限组或编辑者没有拨号权限编辑权限时，将自动应用于新分机和传真单元。',
+    'srv_dialperm.default_group_saved' => '已保存默认拨号权限组。',
+    'srv_dialperm.err_invalid_group' => '所选的拨号权限组不存在。',
+    'srv_ext_import.e_perm_group_denied' => '您无权分配或更改拨号权限组。',
+    'extensions.permission_group_locked_hint' => '更改此项需要“拨号权限”的编辑权限。现有条目将保留当前分组；新条目将使用管理员配置的默认分组。',
 ];

@@ -16,7 +16,10 @@ function fillFaxAccount(item) {
     set('modal_password', '');
     set('modal_outbound_group', item.outbound_group || 1);
     set('modal_cid_external', item.cid_external || '');
-    set('modal_permission_group_id', String(item.permission_group_id || 0));
+    const permEl = document.getElementById('modal_permission_group_id');
+    const isExistingAccount = parseInt(item.user_id || 0, 10) > 0;
+    const defaultPerm = permEl && permEl.dataset.defaultGroup ? permEl.dataset.defaultGroup : '0';
+    set('modal_permission_group_id', isExistingAccount ? String(item.permission_group_id || 0) : String(item.permission_group_id || defaultPerm));
     set('modal_role', item.role || 'fax_user');
     const linked = (item.linked || []).map(String);
     if (window.UIHelper && typeof UIHelper.setCheckPickerValues === 'function') {

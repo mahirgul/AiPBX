@@ -114,6 +114,8 @@ class ExtensionController extends BaseController
             'next_extension' => nextFreeExtension(),
             'pjsip_statuses' => $pjsip_statuses,
             'permission_groups' => $permission_groups,
+            'can_assign_permission_group' => DialPermissionService::canAssignPermissionGroup(),
+            'default_permission_group_id' => DialPermissionService::defaultGroupId(),
             'boss_secretary_groups' => $boss_secretary_groups,
             'import_preview' => $import_preview,
             'import_result' => $import_result,

@@ -14,7 +14,8 @@ if (!$selected_group && !empty($groups)) {
     $selected_group_id = (int)$selected_group['id'];
 }
 $ng = $night_guard ?? NightGuardService::DEFAULTS;
-$canEdit = hasModulePermission('dial_permissions', 'edit');
+$canEdit = hasNonReadOnlyModulePermission('dial_permissions', 'edit');
+$default_group_id = (int) ($default_group_id ?? DialPermissionService::defaultGroupId());
 ?>
 
 <form method="POST" class="card mb-3" autocomplete="off">
@@ -78,9 +79,9 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
         </div>
         <div class="u-flex-center">
             <?php echo uiHelpButton('permHelpBox'); ?>
-            <?php if (hasModulePermission('dial_permissions', 'edit')): ?>
-                <button class="btn btn-icon btn-primary btn-sm" onclick="openCreateGroupModal()" title="<?php echo t('dial_permissions.new_group_btn'); ?>">
-                    <i class="fas fa-plus-circle"></i>
+            <?php if ($canEdit): ?>
+                <button class="btn btn-icon btn-primary btn-sm" onclick="openCreateGroupModal()" data-tip="<?php echo htmlspecialchars(t('dial_permissions.new_group_btn'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('dial_permissions.new_group_btn'), ENT_QUOTES); ?>">
+                    <i class="fas fa-plus-circle" aria-hidden="true"></i>
                 </button>
             <?php endif; ?>
         </div>
@@ -94,6 +95,29 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <li><strong><?php echo t('dial_permissions.help_exact'); ?></strong> <?php echo t('dial_permissions.help_exact_desc'); ?></li>
         </ul>
 <?php echo uiHelpBoxClose(); ?>
+
+    <form method="POST" autocomplete="off" class="u-d-flex u-ai-flex-end u-gap-12 u-wrap u-mt-12">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(getCSRFToken()); ?>">
+        <input type="hidden" name="save_default_group" value="1">
+        <div class="form-group u-m-0 u-minw-260">
+            <label class="form-label" for="default_extension_permission_group_id">
+                <?php echo t('dial_permissions.default_ext_group'); ?>
+                <?php echo uiHint(t('dial_permissions.default_ext_group_help')); ?>
+            </label>
+            <select name="default_extension_permission_group_id" id="default_extension_permission_group_id" class="form-control" <?php echo $canEdit ? '' : 'disabled'; ?>>
+                <?php foreach ($groups as $g): ?>
+                    <option value="<?php echo (int) $g['id']; ?>" <?php echo ((int) $g['id'] === $default_group_id) ? 'selected' : ''; ?>>
+                        <?php echo htmlspecialchars((string) $g['group_name']); ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <?php if ($canEdit): ?>
+            <button type="submit" class="btn btn-primary btn-sm">
+                <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
+            </button>
+        <?php endif; ?>
+    </form>
 </div>
 
 <div class="u-d-grid u-gtc-340-1fr u-gap-20 u-ai-start">
@@ -109,7 +133,8 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <?php foreach ($groups as $g): ?>
                 <?php 
                 $isSelected = ((int)$g['id'] === (int)$selected_group_id);
-                $isDefault = ((int)$g['id'] === 1);
+                $isBuiltIn = ((int)$g['id'] === 1);
+                $isDefault = ((int)$g['id'] === $default_group_id);
                 ?>
                 <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid <?php echo $isSelected ? 'var(--primary)' : 'var(--border-color)'; ?>; background: <?php echo $isSelected ? 'rgba(var(--primary-rgb, 2, 132, 199), 0.08)' : 'var(--bg-card)'; ?>; cursor: pointer; transition: all 0.2s;" onclick="var u='/dial-permissions?group_id=<?php echo (int) $g['id']; ?>';if(window.loadSPAPage){window.loadSPAPage(u,true);}else{location.href=u;}">
                     <div class="u-d-flex u-ai-center u-jc-space-between u-mb-6">
@@ -131,12 +156,12 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
                     <div class="u-flex-between u-muted u-fs-11">
                         <span><i class="fas fa-list-ol"></i> <?php echo (int)$g['rules_count']; ?> <?php echo t('dial_permissions.rules'); ?></span>
                         <span><i class="fas fa-phone-alt"></i> <?php echo (int)$g['users_count']; ?> <?php echo t('dial_permissions.members'); ?></span>
-                        <?php if (hasModulePermission('dial_permissions', 'edit')): ?>
+                        <?php if ($canEdit): ?>
                             <div class="u-d-inline-flex u-gap-4" onclick="event.stopPropagation();">
                                 <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditGroupModal(<?php echo jsArg($g); ?>)' title="<?php echo t('common.edit'); ?>">
                                     <i class="fas fa-edit"></i>
                                 </button>
-                                <?php if (!$isDefault): ?>
+                                <?php if (!$isBuiltIn): ?>
                                     <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('dial_permissions.confirm_delete_group')), ENT_QUOTES); ?>);">
                                         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                                         <input type="hidden" name="delete_group" value="1">

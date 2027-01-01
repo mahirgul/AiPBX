@@ -426,11 +426,20 @@
                     </div>
 
                     <div class="u-grid-2 u-gap-16 u-mt-12">
+                        <?php
+                        $canAssignPermGroup = (bool) ($can_assign_permission_group ?? DialPermissionService::canAssignPermissionGroup());
+                        $defaultPermGroupId = (int) ($default_permission_group_id ?? DialPermissionService::defaultGroupId());
+                        ?>
                         <div class="form-group">
-                            <label class="form-label"><i class="fas fa-shield-alt text-info"></i> <?php echo t('extensions.field_permission_group'); ?></label>
-                            <select name="permission_group_id" id="modal_permission_group_id" class="form-control">
+                            <label class="form-label" for="modal_permission_group_id">
+                                <i class="fas fa-shield-alt text-info"></i> <?php echo t('extensions.field_permission_group'); ?>
+                                <?php if (!$canAssignPermGroup): ?>
+                                    <?php echo uiHint(t('extensions.permission_group_locked_hint')); ?>
+                                <?php endif; ?>
+                            </label>
+                            <select name="permission_group_id" id="modal_permission_group_id" class="form-control" data-default-group="<?php echo $defaultPermGroupId; ?>" <?php echo $canAssignPermGroup ? '' : 'disabled'; ?>>
                                 <?php foreach ($permission_groups ?? [] as $pg): ?>
-                                    <option value="<?php echo $pg['id']; ?>"><?php echo htmlspecialchars($pg['group_name']); ?></option>
+                                    <option value="<?php echo (int) $pg['id']; ?>"><?php echo htmlspecialchars($pg['group_name']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>

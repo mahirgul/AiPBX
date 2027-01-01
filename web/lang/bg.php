@@ -8396,4 +8396,10 @@ return [
     'roles.module_ai_voicemail' => 'AI гласова поща',
     'roles.module_ai_call_analysis' => 'Анализ на обаждания',
     'roles.module_ai_knowledge' => 'База знания (TXT RAG)',
+    'dial_permissions.default_ext_group' => 'Група по подразбиране за нови вътрешни линии',
+    'dial_permissions.default_ext_group_help' => 'Прилага се за нови вътрешни линии и факс звена, когато не е посочена група или редакторът няма права за редакция на Права за набиране.',
+    'srv_dialperm.default_group_saved' => 'Групата по подразбиране за права за набиране е запазена.',
+    'srv_dialperm.err_invalid_group' => 'Избраната група за права за набиране не съществува.',
+    'srv_ext_import.e_perm_group_denied' => 'Нямате права да задавате или променяте групи за права за набиране.',
+    'extensions.permission_group_locked_hint' => 'Изисква права за редакция на Права за набиране. Съществуващите записи запазват текущата си група; новите получават зададената от администратора група по подразбиране.',
 ];

@@ -8,9 +8,10 @@ require_once __DIR__ . '/../internal_numbers.php';
 require_once __DIR__ . '/../sip_helper.php';
 
 require_once __DIR__ . '/ExtensionSipOptions.php';
+require_once __DIR__ . '/DialPermissionService.php';
 class ExtensionService {
-    public static function saveExtension($data) {
-        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+    public static function saveExtension($data, ?bool $canAssignPermissionGroup = null) {
+        return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data, $canAssignPermissionGroup) {
             $db = getDB();
             $user_id = intval($data['user_id'] ?? 0);
             $extension = trim($data['extension'] ?? '');
@@ -72,20 +73,29 @@ class ExtensionService {
                 throw new \Exception(sprintf(t('srv_ext.err_taken'), $extension));
             }
 
-            $permission_group_id = !empty($data['permission_group_id']) ? intval($data['permission_group_id']) : 1;
-            $boss_secretary_group_id = !empty($data['boss_secretary_group_id']) ? intval($data['boss_secretary_group_id']) : null;
-            $boss_secretary_role = $data['boss_secretary_role'] ?? 'none';
-            if (!in_array($boss_secretary_role, ['none', 'boss', 'secretary'], true)) {
-                $boss_secretary_role = 'none';
-            }
             // The form sends a hidden 0 before each voicemail switch, because an
             // unticked box is not posted at all: reading a missing box as 1
             // made it impossible to turn the box off (#2). A caller that does
             // not send a switch keeps the stored value (new extension: on).
             $current = $user_id > 0
-                ? ($db->query('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio, outbound_group FROM sys_users WHERE id = ' . $user_id)->fetch(PDO::FETCH_ASSOC) ?: [])
+                ? ($db->query('SELECT voicemail_enabled, voicemail_email_notify, voicemail_attach_audio, outbound_group, permission_group_id FROM sys_users WHERE id = ' . $user_id)->fetch(PDO::FETCH_ASSOC) ?: [])
                 : [];
             $old_outbound_group = (int) ($current['outbound_group'] ?? 1);
+            $existing_permission_group_id = ($user_id > 0 && isset($current['permission_group_id']))
+                ? (int) $current['permission_group_id']
+                : null;
+            $permission_group_id = (int) DialPermissionService::resolveGroupIdForSave(
+                $data,
+                $existing_permission_group_id,
+                $user_id > 0,
+                false,
+                $canAssignPermissionGroup
+            );
+            $boss_secretary_group_id = !empty($data['boss_secretary_group_id']) ? intval($data['boss_secretary_group_id']) : null;
+            $boss_secretary_role = $data['boss_secretary_role'] ?? 'none';
+            if (!in_array($boss_secretary_role, ['none', 'boss', 'secretary'], true)) {
+                $boss_secretary_role = 'none';
+            }
             $vmSwitch = fn(string $k): int => isset($data[$k]) ? (intval($data[$k]) ? 1 : 0) : (int)($current[$k] ?? 1);
             $voicemail_enabled = $vmSwitch('voicemail_enabled');
             $voicemail_email_notify = $vmSwitch('voicemail_email_notify');

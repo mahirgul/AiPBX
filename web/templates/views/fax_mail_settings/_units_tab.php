@@ -166,9 +166,19 @@ $canDeleteUnits = $canDeleteUnits ?? (hasNonReadOnlyModulePermission('fax_settin
                             <?php foreach ($faxRoles as $r): ?><option value="<?php echo h((string) $r['role_key']); ?>"><?php echo h((string) $r['role_name']); ?></option><?php endforeach; ?>
                         </select>
                     </div>
+                    <?php
+                    $canAssignPermGroup = (bool) ($can_assign_permission_group ?? DialPermissionService::canAssignPermissionGroup());
+                    $defaultPermGroupId = (int) ($default_permission_group_id ?? DialPermissionService::defaultGroupId());
+                    $faxDefaultPermVal = $defaultPermGroupId > 1 ? $defaultPermGroupId : 0;
+                    ?>
                     <div class="form-group">
-                        <label class="form-label" for="modal_permission_group_id"><?php echo t('fax_settings.field_permission'); ?></label>
-                        <select name="permission_group_id" id="modal_permission_group_id" class="form-control">
+                        <label class="form-label" for="modal_permission_group_id">
+                            <?php echo t('fax_settings.field_permission'); ?>
+                            <?php if (!$canAssignPermGroup): ?>
+                                <?php echo uiHint(t('extensions.permission_group_locked_hint')); ?>
+                            <?php endif; ?>
+                        </label>
+                        <select name="permission_group_id" id="modal_permission_group_id" class="form-control" data-default-group="<?php echo $faxDefaultPermVal; ?>" <?php echo $canAssignPermGroup ? '' : 'disabled'; ?>>
                             <option value="0"><?php echo t('fax_settings.not_selected'); ?></option>
                             <?php foreach ($permissionGroups as $g): ?><option value="<?php echo (int) $g['id']; ?>"><?php echo h((string) $g['group_name']); ?></option><?php endforeach; ?>
                         </select>

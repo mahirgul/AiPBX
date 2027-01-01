@@ -207,7 +207,7 @@ final class ClientFenceOrderService
             'is_active' => 1,
             'is_device' => 0,
             'voicemail_enabled' => 0,
-        ]);
+        ], true);
         if (empty($result['success'])) {
             throw new DomainException('The PBX could not reserve a SIP extension for this order.', 409);
         }

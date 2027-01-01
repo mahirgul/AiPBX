@@ -100,6 +100,8 @@ class FaxMailSettingsController extends BaseController
             'can_delete_full' => $canDeleteFull,
             'accounts' => FaxSettingsService::accounts(),
             'permissionGroups' => DialPermissionService::getGroups(),
+            'can_assign_permission_group' => DialPermissionService::canAssignPermissionGroup(),
+            'default_permission_group_id' => DialPermissionService::defaultGroupId(),
             'faxRoles' => FaxSettingsService::faxRoles(),
             'linkableUsers' => FaxSettingsService::linkableUsers(),
             'cover' => FaxCoverService::settings(),

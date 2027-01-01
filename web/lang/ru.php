@@ -8396,4 +8396,10 @@ return [
     'roles.module_ai_voicemail' => 'ИИ голосовая почта',
     'roles.module_ai_call_analysis' => 'Анализ звонков',
     'roles.module_ai_knowledge' => 'База знаний (TXT RAG)',
+    'dial_permissions.default_ext_group' => 'Группа по умолчанию для новых внутренних номеров',
+    'dial_permissions.default_ext_group_help' => 'Применяется к новым внутренним номерам и факс-узлам, если группа не указана или у редактора нет прав на изменение прав набора.',
+    'srv_dialperm.default_group_saved' => 'Группа прав набора по умолчанию сохранена.',
+    'srv_dialperm.err_invalid_group' => 'Выбранная группа прав набора не существует.',
+    'srv_ext_import.e_perm_group_denied' => 'У вас нет прав для назначения или изменения групп прав набора.',
+    'extensions.permission_group_locked_hint' => 'Для изменения требуются права на редактирование прав набора. Существующие записи сохраняют текущую группу; новые получают группу по умолчанию, заданную администратором.',
 ];
