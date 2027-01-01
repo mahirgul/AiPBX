@@ -17,6 +17,8 @@ require_once dirname(__DIR__, 2) . '/src/core/PluginManager.php';
  */
 final class CommunityIssues309To313Test extends TestCase
 {
+    use \ResetsSuperglobals;
+
     private PDO $db;
     private string $tempDir = '';
 
@@ -26,6 +28,8 @@ final class CommunityIssues309To313Test extends TestCase
         $this->db = getDB();
         $_SESSION['csrf_token'] = 'test-token';
         $_SESSION['user_id'] = 1;
+        $_SESSION['user_role'] = 'admin';
+        $_SESSION['user_roles'] = ['admin'];
         $this->cleanup();
     }
 
