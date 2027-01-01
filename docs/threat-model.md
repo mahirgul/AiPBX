@@ -23,7 +23,7 @@ AiPBX separates untrusted public networks from internal telephony cores via stri
      ├─► Asterisk WSS (127.0.0.1:8088/ws, isolated from public binding)              │
      ├─► MariaDB Database (127.0.0.1:3306, strict permissions) ◄────────────────────┘
      ├─► Go Instant Messaging Core (127.0.0.1:8086/ws)
-     └─► Local AI Service aipbx-ai (127.0.0.1:8790 HTTP / :8791 AudioSocket — Local TTS & VAD)
+     └─► Local AI Service aipbx-ai (127.0.0.1:8790 HTTP / :8791 AudioSocket — Local TTS, TinyASR STT & VAD)
 ```
 
 ---
@@ -70,9 +70,9 @@ Telecommunications metadata and call recordings are strictly governed under the 
 
 AiPBX mobile softphones (Android and iOS) utilize push notifications for background battery efficiency:
 
-1. **Token Storage:** Device push tokens (Apple APNs and Google FCM) are stored in the PBX database linked to the user's extension. Tokens are never exposed in public API responses.
-2. **Payload Minimization:** Push notification payloads are designed with data minimization in mind. Call signaling payloads contain ephemeral correlation UUIDs. In strict privacy modes, personal caller names and numbers are omitted from the push body and fetched securely over TLS upon app activation.
-3. **Transport Security:** Push dispatches connect directly to official Apple/Google gateway endpoints over mutual TLS / HTTP/2 using authenticated administrator-managed APNs tokens and FCM keys.
+1. **Token Storage:** Device push tokens (Apple APNs / PushKit VoIP and Google FCM) are stored in the PBX database linked to the user's extension. Tokens are never exposed in public API responses and are pruned on sign-out or reinstall.
+2. **Relay & Direct Options:** Under **System → Push Notifications** (`/push-settings`), administrators can use the open-source, stateless **AiPBX Push Relay** (`push.aipbx.bid`, source in [AiPBX-push-relay](https://github.com/mahirgul/AiPBX-push-relay) — zero database, zero logging of caller IDs or message text), point to a self-hosted relay instance, supply direct Firebase (FCM HTTP v1) / Apple APNs (`.p8`) credentials, or disable external push entirely.
+3. **Transport Security:** Direct push dispatches connect over TLS / HTTP/2 to official Apple/Google gateways using administrator-managed credentials, and the stateless Push Relay forwards payloads over TLS without persisting notification content or subscriber data.
 
 ---
 
@@ -81,7 +81,7 @@ AiPBX mobile softphones (Android and iOS) utilize push notifications for backgro
 Integrating AI assistants into communications systems requires strict boundaries to prevent data leakage and privilege escalation (following the principle of Least Privilege / AI-OS workflow isolation):
 
 - **Local-First Execution:**
-  Local TTS voices (EMA Lightning, Piper, Kokoro) and call detectors (Silero VAD, Smart Turn) run entirely on-premise inside `aipbx-ai` on loopback (`127.0.0.1:8790` / `:8791`), so local voice synthesis never leaves the PBX host. Speech-to-text and language models use administrator-configured Cloud AI accounts or OpenAI-compatible endpoints (including a self-hosted Ollama server).
+  Local TTS voices (EMA Lightning, TinyVoca, Piper, Kokoro), local 75-language STT (**TinyASR** running in the isolated GPL-3.0 `aipbx-tinyasr` worker), and call detectors (Silero VAD, Smart Turn) run entirely on-premise inside `aipbx-ai` on loopback (`127.0.0.1:8790` / `:8791`), so local voice synthesis and transcription never leave the PBX host. Language models (and optional cloud STT/Realtime) use administrator-configured Cloud AI accounts or OpenAI-compatible endpoints (including a self-hosted Ollama server).
 - **Cross-Border Cloud AI Lock:**
   Checking **Lock outbound Cloud AI services** in `/privacy` hard-disables all external Cloud AI providers. Any attempt by dialplan or background workers to query third-party APIs is blocked at the code level.
 - **Real-Time PII & Payment Card Redaction:**

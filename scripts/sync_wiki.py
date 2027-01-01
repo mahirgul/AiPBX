@@ -33,7 +33,7 @@ SKIP_DOCS = {
 
 CATEGORIES = [
     ("Getting Started", [
-        "Install", "portal", "incus-lxd", "troubleshooting", "cli", "Changelog",
+        "Install", "portal", "incus-lxd", "testing-next", "troubleshooting", "cli", "Changelog",
     ]),
     ("Telephony & Routing", [
         "extensions", "trunks", "inbound-routes", "outbound-routes", "ring-groups",
@@ -44,8 +44,8 @@ CATEGORIES = [
     ]),
     ("Phones, WebRTC & Meetings", [
         "phones", "phonebook", "blf", "provider-templates", "cisco-callmanager",
-        "webrtc-nat", "video-calls", "meetings", "web-widgets", "transports",
-        "sip-tls-probe", "ws-sip-probe", "signaling",
+        "cisco-mpp", "webrtc-nat", "video-calls", "meetings", "web-widgets",
+        "transports", "sip-tls-probe", "ws-sip-probe", "signaling",
     ]),
     ("Voice AI & MCP", [
         "local-ai", "cloud-ai", "cloud-tts", "ai-settings", "ai-apps",

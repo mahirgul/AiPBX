@@ -13,7 +13,7 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ## 1.87.0
 
-> 🌍 **Thank you to our community & contributors:** A huge release spanning **107 commits**, built alongside real-world hardware tests, security disclosures, plugin contributions, and bug reports from **@gao385573958**, **@phb911**, **@soymgomez**, **@etaboada**, **@topluses**, **@mr3at**, **@hackywacky2**, **@jperla**, and **@quietvw**!
+> 🌍 **Thank you to our community & contributors:** A huge release spanning **107 commits**, built alongside real-world hardware tests, security disclosures, plugin contributions, and bug reports from **@gao385573958**, **@phb911**, **@soymgomez**, **@etaboada**, **@topluses**, **@mr3at**, **@hackywacky2**, **@jperla**, **@quietvw**, and **[@warren3210](https://github.com/warren3210)**!
 
 ### Added
 
@@ -28,7 +28,7 @@ the git tag message and the GitHub Release notes, and installations show it as
 
 ### Security
 
-- **Dial Permission, Outbound Group, Fax Role & Admin Extension RBAC Hardening.** Gated `permission_group_id` assignment behind `dial_permissions` edit access (preserving existing groups for unprivileged editors and applying a new administrator-configurable default group on `/dial-permissions`, enforced across extensions, CSV import, and fax units); gated `outbound_group` behind `outbound_routes` edit access; restricted custom fax login role assignment and admin extension mutation/toggling/deletion to administrators; masked plaintext `sip_password` and `voicemail_pin` for read-only viewers and protected admin rows.
+- **Dial Permission, Outbound Group, Fax Role & Admin Extension RBAC Hardening.** Gated `permission_group_id` assignment behind `dial_permissions` edit access (preserving existing groups for unprivileged editors and applying a new administrator-configurable default group on `/dial-permissions`, enforced across extensions, CSV import, and fax units); gated `outbound_group` behind `outbound_routes` edit access; restricted custom fax login role assignment and admin extension mutation/toggling/deletion to administrators; masked plaintext `sip_password` and `voicemail_pin` for read-only viewers and protected admin rows. *(Responsibly reported by [@warren3210](https://github.com/warren3210).)*
 - **Comprehensive Platform Security Fixes.** Hardened portal CSP (`connect-src 'self'`), FastAGI peer verification (Asterisk-only), chat LDAP bind scoping, Go chat toolchain rebuild, per-phone URL MAC-lookup lockdown, non-canonical IPv4 (`0x7f000001` / octal) SSRF blocking across `OutboundUrlGuard` and `pbx-mcp` OAuth DNS pinning, catalog channel/expiry & self-update scope enforcement, fax page session-before-POST checks, video meeting host-PIN / management isolation, day/night feature-code role gating, root cron & untrusted backup symlink defenses, sign-in rate-limit key isolation, web-vs-mobile chat token separation, directory-sync source ownership isolation, voicemail directory permissions, `mpdf 8.4.0`, and Gitleaks CI secret scanning.
 
 ### Changed

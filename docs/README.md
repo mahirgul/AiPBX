@@ -24,7 +24,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 💾 [Backups, recovery & rollback](backup-and-rollback.md) | Reproducible daily backups (`aipbx-backup`), disaster recovery restore commands, and zero-downtime automated upgrade rollback (`aipbx-update`) |
 | 🧪 [Testing preview features (`next` / Nightly)](testing-next.md) | Opt-in Nightly (`next`) update channel in the portal & CLI, preview community plugins (`catalog-next`), and returning to Stable |
 | 🔄 [High availability & standby](high-availability.md) | Managed Active/Standby (`aipbx-ha`) with forced-command SSH replication, fencing, watchdog & optional Keepalived VRRP VIP, plus Hypervisor HA and Warm-Standby |
-| 🛠️ [CLI & Server commands](cli.md) | Terminal utilities (`aipbx-update`, `aipbx-backup`, `aipbx-restore`, `aipbx-selftest`, `aipbx-ha`, `aipbx-codec-opus`, `aipbx-plugin-unit`, `aipbx-cert`, SSO recovery) |
+| 🛠️ [CLI & Server commands](cli.md) | Terminal utilities (`aipbx-update`, `aipbx-backup`, `aipbx-restore`, `aipbx-selftest`, `aipbx-ha`, `aipbx-asterisk-plc`, `aipbx-codec-opus`, `aipbx-codec-g729`, `aipbx-plugin-unit`, `aipbx-cert`, SSO recovery) |
 | 🏗️ [Architecture](../ARCHITECTURE.md) | Components, traffic flow, security model |
 
 ## 📞 Telephony
@@ -49,7 +49,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | 🔢 [How numbers change on a call](number-normalization.md) | The order of every number setting on routes, trunks and normalization pages, with a diagram |
 | 🪪 [Caller ID](caller-id.md) | Which number and name a call shows, outgoing and incoming, with diagrams |
 | 💻 [Custom Dialplan](custom-dialplan.md) | Custom Asterisk context injection, syntax validator, internal aggregator, recipe templates (Intercom, Spy, Paging, DISA) |
-| ☎️ [Desk phones](phones.md) | Provisioning Yealink, Grandstream, Fanvil, Snom, Gigaset, Cisco SPA and Poly phones over HTTPS, CSV import, waiting phones, phones found on the network, key layouts (BLF, speed dial, park), re-provision, regions, SIP over TLS on port 443 |
+| ☎️ [Desk phones](phones.md) | Provisioning **206 models** across Yealink, Grandstream, Fanvil, Snom, Gigaset, Cisco SPA/MPP, Poly and NEC over HTTPS, multi-account DECT base stations, CSV import, waiting phones, network discovery, key layouts (BLF, speed dial, park), re-provision, regions, LDAP phonebook, SIP over TLS on port 443 |
 | 📒 [Phonebook](phonebook.md) | Shared company contacts, VIP queue priority, LDAP phonebook, Active Directory and OpenLDAP contacts |
 | 🔵 [Cisco 7841 / 7900 / 8800](cisco-callmanager.md) | Enterprise CallManager firmware, model-specific TFTP configuration and the usecallmanager.nz Asterisk patch |
 | 🔵 [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md) | 6800, 7800 and 8800 series with Cisco's firmware for third-party SIP: zero touch, keys, daylight saving, display languages |
@@ -117,7 +117,7 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 | 🌐 [Website call widget (Plugin)](web-widgets.md) | `web-widgets` | "Call us" button for websites (WebRTC in the browser), call-back form, allowed websites and limits, WordPress plugin |
 | ☁️ [Cloud AI services (Plugin)](cloud-ai.md) | `aicloud`, `ai-voicemail` | Accounts of cloud AI providers (Gemini/Gemma, OpenAI, Anthropic Claude, Azure, Deepgram, Groq, Qwen, Ollama, any OpenAI-compatible service, plus community provider plugins), cloud speech to text, language models, voicemail transcription |
 | 🗣️ [Cloud TTS (Plugin)](cloud-tts.md) | `ai-tts` | Text to speech (Google, Amazon Polly, Azure, ElevenLabs, OpenAI) with PBX prompt templates, ElevenLabs Hold Music (MOH) generator, saving to Sounds/MOH |
-| 🧠 [Local TTS (Plugin)](local-ai.md) | `ailocal` | Local TTS & detectors (`aipbx-ai`): EMA Lightning, Piper and Kokoro voices, plus Silero VAD and Smart Turn |
+| 🧠 [Local AI (Plugin)](local-ai.md) | `ailocal` | On-premise Local AI (`aipbx-ai` & `aipbx-tinyasr`): EMA Lightning, TinyVoca, Piper and Kokoro TTS voices, TinyASR 75-language local STT, plus Silero VAD and Smart Turn |
 | 🤖 [AI Voice Agent & Settings](ai-settings.md) | Built-in `/ai-agent` | Cascade and Realtime voice agents, ARI and AudioSocket, external DB tools, DTMF and outbound IVR navigation |
 | 🎙️ [AI Voice Apps](ai-apps.md) | Built-in `/ai-agent` | Building interactive AI voice apps, prompt flows, appointment booking, RAG Knowledge Base, and call-ending actions |
 | 🔀 [AI Gateway](ai-gateway.md) | Built-in `/ai-gateway` | Unified AI provider routing, fallback policies, and latency/error handling across cloud and local models |
@@ -133,7 +133,8 @@ GitHub Actions:
 
 - **Android:** [Google Play](https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX) ·
   [AiPBX-Android Releases](https://github.com/mahirgul/AiPBX-Android/releases)
-- **iOS:** [AiPBX-ios Releases](https://github.com/mahirgul/AiPBX-ios/releases)
+- **iOS:** [Apple App Store](https://apps.apple.com/app/aipbx/id6852439546) ·
+  [AiPBX-ios Releases](https://github.com/mahirgul/AiPBX-ios/releases)
 
 Users sign in with their portal username and password (plus 2FA when enabled), by scanning the QR
 code on *My Phone*, with the link in their invitation e-mail, or via a one-time pairing token from
