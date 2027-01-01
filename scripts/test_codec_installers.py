@@ -51,10 +51,15 @@ class CodecInstallersTest(unittest.TestCase):
         self.assertEqual(0, res.returncode, res.stderr)
         self.assertRegex(res.stdout.strip(), r"^(not installed|affected \(.+\)|patched \(.+\)|not affected \(.+\))$")
 
-        # Verify aipbx-codec-g729 normalizes ubuntu0~aipbx* versions for prebuilt MANIFEST lookup
+        # Verify aipbx-codec-g729 and aipbx-codec-opus accept stock asterisk-dev for ubuntu0~aipbx* builds
         with open(os.path.join(SBIN, "aipbx-codec-g729"), "r", encoding="utf-8") as f:
             g729_src = f.read()
         self.assertIn("${ast_version%%ubuntu0~aipbx*}", g729_src)
+        self.assertIn("${ast_ver%%ubuntu0~aipbx*}", g729_src)
+
+        with open(os.path.join(SBIN, "aipbx-codec-opus"), "r", encoding="utf-8") as f:
+            opus_src = f.read()
+        self.assertIn("${ast_ver%%ubuntu0~aipbx*}", opus_src)
 
     def test_reconcile_rejects_non_numeric_apt_wait_and_symlink_lock(self):
         reconcile = os.path.join(SBIN, "aipbx-codec-reconcile")

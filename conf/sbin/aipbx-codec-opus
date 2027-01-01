@@ -121,10 +121,12 @@ ast_pkg_ver_or_unknown() {
 }
 
 ast_dev_matches() {
-    local ast_ver="$1" dev_ver="$2"
+    local ast_ver="$1" dev_ver="$2" base_ast base_dev
     [ -z "$ast_ver" ] && return 0
     [ -n "$dev_ver" ] || return 1
-    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" ]]
+    base_ast="${ast_ver%%ubuntu0~aipbx*}"
+    base_dev="${dev_ver%%ubuntu0~aipbx*}"
+    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" || "$base_dev" == "$base_ast" || "$base_dev" == "${base_ast%%+b*}" ]]
 }
 
 file_sha256() {
