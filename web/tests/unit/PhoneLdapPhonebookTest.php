@@ -178,7 +178,7 @@ final class PhoneLdapPhonebookTest extends TestCase
         $book = ['host' => 'h', 'base' => 'b', 'bind_dn' => 'd', 'password' => 'p', 'name' => 'N', 'work' => 'W', 'mobile' => 'M', 'other' => 'O'];
         foreach (array_keys(PhoneModels::MODELS) as $key) {
             $tpl = PhoneTemplates::forModel($key);
-            if ($tpl !== null && !$tpl instanceof CiscoFlatProfileTemplate && !$tpl instanceof YealinkTemplate) {
+            if ($tpl !== null && !$tpl instanceof CiscoFlatProfileTemplate && !$tpl instanceof YealinkTemplate && !$tpl instanceof FanvilTemplate) {
                 $this->assertSame([], $tpl->ldapPhonebook($book), $key);
             }
         }
@@ -195,7 +195,7 @@ final class PhoneLdapPhonebookTest extends TestCase
         $this->assertNotSame('', $password);
         $this->setSetting('provision_phonebook', '1');
 
-        foreach (['cisco-spa514g', 'yealink-t46u'] as $model) {
+        foreach (['cisco-spa514g', 'yealink-t46u', 'fanvil-v64'] as $model) {
             $phone = $this->phone($model);
             $masked = PhoneProvisionService::previewFiles($phone, false);
             $this->assertIsArray($masked);

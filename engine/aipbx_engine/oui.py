@@ -18,11 +18,11 @@ from __future__ import annotations
 OUI: dict[str, tuple[str, ...]] = {
     "yealink": ("001565", "805ec0", "249ad8", "44dbd2", "805e0c", "c4fc22"),
     "grandstream": ("000b82", "c074ad", "ec74d7"),
-    "fanvil": ("0c383e", "7c2f80", "0c1105"),
+    "fanvil": ("0c383e",),
     "snom": ("000413",),
     "poly": ("0004f2", "64167f", "482567"),
     "nec": ("0060b9",),
-    "gigaset": ("002104", "581626"),
+    "gigaset": ("002104", "581626", "7c2f80"),
 }
 
 #: The portal's vendor list, key -> the name shown on the page. It is copied

@@ -122,7 +122,7 @@ final class TransportAndSipOptionsTest extends TestCase
         return [
             'yealink' => [new YealinkTemplate(), 'yealink-t46u', 'account.1.sip_server.1.transport_type = 1'],
             'grandstream' => [new GrandstreamTemplate(), 'grandstream-grp2612', '<P130>1</P130>'],
-            'fanvil' => [new FanvilTemplate(), 'fanvil-x4u', 'SIP1 Transport     :1'],
+            'fanvil' => [new FanvilTemplate(), 'fanvil-x4u', '<Transport>1</Transport>'],
             'snom' => [new SnomTemplate(), 'snom-d865', ';transport=tcp'],
             'cisco spa' => [new CiscoSpaTemplate(), 'cisco-spa303', '>TCP<'],
             'poly' => [new PolyTemplate(), 'poly-vvx450', 'reg.1.server.1.transport="TCPOnly"'],

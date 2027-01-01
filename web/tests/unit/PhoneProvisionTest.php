@@ -222,15 +222,22 @@ final class PhoneProvisionTest extends TestCase
             ['page' => 0, 'position' => 1, 'type' => 'blf', 'target' => '1002', 'label' => 'Mehmet'],
             ['page' => 0, 'position' => 2, 'type' => 'dnd', 'target' => '', 'label' => 'DND'],
         ]));
-        $this->assertStringStartsWith('<<VOIP CONFIG FILE>>', $out);
-        $this->assertStringContainsString("<<END OF FILE>>\n", $out);
-        $this->assertStringContainsString('SIP1 Register User :' . self::EXT, $out);
-        $this->assertStringContainsString('SIP1 Register Pswd :' . self::$sipPassword, $out);
-        $this->assertStringContainsString('SIP1 Register Addr :pbx.test.example', $out);
-        $this->assertStringContainsString('SIP1 MWI Num       :*97', $out);
-        $this->assertStringContainsString("Fkey1 Type :1\nFkey1 Value :1002@1/b\nFkey1 Title :Mehmet", $out);
-        $this->assertStringContainsString("Fkey2 Type :3\nFkey2 Value :F_DND", $out);
-        $this->assertStringContainsString('Fkey3 Type :0', $out);
+        $xml = simplexml_load_string($out);
+        $this->assertNotFalse($xml, 'valid Fanvil <sysConf> XML');
+        $this->assertSame('sysConf', $xml->getName());
+        $line1 = $xml->sip->line[0];
+        $this->assertSame(self::EXT, (string) $line1->RegisterUser);
+        $this->assertSame(self::$sipPassword, (string) $line1->RegisterPswd);
+        $this->assertSame('pbx.test.example', (string) $line1->RegisterAddr);
+        $this->assertSame('*97', (string) $line1->MWINum);
+        $this->assertSame('12', (string) $xml->phone->date->TimeZone, 'quarter-hours east of UTC (+3h = 12)');
+        $side = $xml->dsskey->dssSide[0]->Fkey;
+        $this->assertSame('1', (string) $side[0]->Type);
+        $this->assertSame('1002@1/b', (string) $side[0]->Value);
+        $this->assertSame('Mehmet', (string) $side[0]->Title);
+        $this->assertSame('3', (string) $side[1]->Type);
+        $this->assertSame('F_DND', (string) $side[1]->Value);
+        $this->assertSame('0', (string) $side[2]->Type);
     }
 
     /** A display name that tries to break out of the XML value. */
@@ -805,7 +812,7 @@ final class PhoneProvisionTest extends TestCase
         $this->assertStringContainsString('account.1.outbound_proxy_enable = 1', (new YealinkTemplate())->render($ctx));
         $this->assertStringContainsString('account.1.outbound_proxy.1.address = 192.168.1.70', (new YealinkTemplate())->render($ctx));
         $this->assertStringContainsString('<P48>192.168.1.70:5060</P48>', (new GrandstreamTemplate())->render($ctx));
-        $this->assertStringContainsString('SIP1 Proxy Addr    :192.168.1.70', (new FanvilTemplate())->render($ctx));
+        $this->assertStringContainsString('<ProxyAddr>192.168.1.70</ProxyAddr>', (new FanvilTemplate())->render(['model' => 'fanvil-x4u'] + $ctx));
         $this->assertStringContainsString('192.168.1.70:5060;transport=udp', (new SnomTemplate())->render($ctx));
         $this->assertStringContainsString('Outbound_Proxy_1_', (new CiscoSpaTemplate())->render($ctx));
         $this->assertStringContainsString('reg.1.outboundProxy.address="192.168.1.70"', (new PolyTemplate())->render($ctx));
@@ -891,13 +898,16 @@ final class PhoneProvisionTest extends TestCase
         foreach ([[new GrandstreamTemplate(), 'grandstream-gxp2170', ['P999' => 'a&b'], '<P999>a&amp;b</P999>'], [new PolyTemplate(), 'poly-vvx450', ['a.b' => 'x"y'], 'a.b="x&quot;y"']] as [$t, $m, $e, $want]) {
             $this->assertStringContainsString($want, $t->render(['extra_settings' => $e] + $this->context($m)));
         }
-        $this->assertFalse((new FanvilTemplate())->supportsExtraSettings());
+        $this->assertTrue((new FanvilTemplate())->supportsExtraSettings());
+        $this->assertStringContainsString('<BacklightOffTime>0</BacklightOffTime>', (new FanvilTemplate())->render(['extra_settings' => ['phone.display.BacklightOffTime' => '0']] + $this->context('fanvil-v65')));
+        $this->assertFalse((new CiscoCallManagerTemplate())->supportsExtraSettings());
     }
 
     public function testASavedModelSettingChangesTheVersionAndOnlyThatModel(): void
     {
         $this->assertArrayHasKey('nec-dt710', PhoneModelSettingsService::supportedModels());
-        $this->assertArrayNotHasKey('fanvil-x3u', PhoneModelSettingsService::supportedModels());
+        $this->assertArrayHasKey('fanvil-x3u', PhoneModelSettingsService::supportedModels());
+        $this->assertArrayNotHasKey('cisco-cm-8841', PhoneModelSettingsService::supportedModels());
         $db = getDB();
         try {
             $db->exec("INSERT INTO pbx_phone_model_settings (model, extra_settings) VALUES ('nec-dt710', 'a.b = 1')");

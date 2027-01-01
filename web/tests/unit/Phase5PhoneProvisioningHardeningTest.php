@@ -196,7 +196,9 @@ final class Phase5PhoneProvisioningHardeningTest extends TestCase
         $this->assertStringNotContainsString('nme=Mob$MA', $spa);
 
         $fanvil = (new FanvilTemplate())->render($this->hostileContext('fanvil-x4u'));
-        $this->assertStringContainsString('SIP1 Enable SRTP   :2', $fanvil);
+        $this->assertValidXml($fanvil, 'fanvil');
+        $this->assertStringContainsString('<MediaCrypto>2</MediaCrypto>', $fanvil);
+        $this->assertStringContainsString('<EnableTelnet>0</EnableTelnet>', $fanvil);
 
         $nec = (new NecTemplate())->render($this->hostileContext('nec-dt830'));
         $this->assertStringContainsString('line.1.srtp.mode="2"', $nec);

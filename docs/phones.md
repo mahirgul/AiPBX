@@ -2,7 +2,7 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`206` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`255` models listed on the page).
 Cisco's 6800/7800/8800 phones with **Multiplatform** firmware work out of the box: see [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
@@ -101,7 +101,7 @@ is the phone's:
 |--------|-------------------|--------------------------|
 | Yealink | `<mac>.cfg` | `y0000000000xx.cfg` |
 | Grandstream | `cfg<mac>.xml` (or `cfg<mac>`) | `cfg.xml` |
-| Fanvil | `<mac>.cfg` | `f0<model>.cfg` |
+| Fanvil | `<mac>.cfg` (W-series Wi-Fi handsets also accept `<mac>.xml`) | `f0<model>.cfg` / `F0V<model>.cfg` |
 | Snom | `snom<model>-<MAC>.htm` (plug and play) or `snom-<mac>.xml` (setting URL) | `snom<model>.htm` |
 | Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` (e.g. `spa514G.cfg`), a bootstrap without secrets (also in the TFTP folder) |
 | Cisco MPP (3PCC) | `mpp<mac>.xml` (also asked as `Cisco/CP-<model>-3PCC/<mac>.cfg`) | `<model>-3PCC.xml`, a bootstrap without secrets (also in the TFTP folder); language files from the Locales folder |
@@ -226,7 +226,7 @@ DECT base stations, multi-cell DECT managers and multi-line SIP phones can regis
 | **Snom DECT** | M400 (`20`), M700 (`40`), M900 (`100`) | `<phone-settings>` identities `idx="1"` .. `idx="N"` (`user_name`, `user_pass`, `user_realname`, `user_host`, `user_outbound`, SRTP, codecs), leaving paired `<subscr_dect_ipui>` entries intact |
 | **Gigaset PRO DECT** | N510 IP PRO (`6`), N670 IP PRO (`20`), N720 IP PRO (`30`), N870 IP PRO (`60`) | `<Account_1>` .. `<Account_N>` inside `<prov_file>` |
 | **Grandstream DECT** | DP755 (`20`); DP750 & DP752 (`1`) | DP755 writes accounts 1–20 on their GDMS P-values (`P271`, `P401..P601`, `P1701..P1801`, `P50601..P51501`, `P30901..P31201`); DP750/DP752 keep a single shared account ringing all handsets |
-| **Multi-line desk phones** | Yealink T-series (up to `16`), Snom D-series (up to `12`), Grandstream GRP/GXP/GXV (up to `16`), Gigaset Maxwell (up to `12`), Cisco MPP 6800/7800/8800 (up to `16`) | Accounts `1..N` in the vendor's configuration file |
+| **Multi-line desk phones** | Yealink T-series (up to `16`), Snom D-series (up to `12`), Grandstream GRP/GXP/GXV (up to `16`), Fanvil V-series / XU / X-V2 / X30x / X7 / X210 / W-series (up to `20`), Gigaset Maxwell (up to `12`), Cisco MPP 6800/7800/8800 (up to `16`) | Accounts `1..N` in the vendor's configuration file |
 
 **A second number via a DSS Line key.** On desk phones with programmable keys, a user's **Line** key may also name a [device-only extension](extensions.md#the-form)
 (a shared line, the lobby number). The phone registers that extension in the next free account slot and binds the key to it; only device-only extensions can be put on a user-editable key layout, whereas administrators on *Provisioning → Phones* can assign any active SIP extension to accounts `2..N`.
@@ -236,6 +236,7 @@ DECT base stations, multi-cell DECT managers and multi-line SIP phones can regis
 | Yealink | `account.N.*`, the key's `line = N` | 2 (T31G), 4 (T33G), 12 or 16 on the larger models |
 | Snom | identity `idx="N"`, the key's `context="N"` | 4 (D315, D715), 12 on the others |
 | Grandstream | accounts 2 and up (P401…, P501…), and the account of the line key | 1 (GXP1610, GXP1615) to 16 (GRP2615, GRP2616, GRP2636, GRP2650, GRP2670, GXV) |
+| Fanvil | `<line index="N">` (modern `<sysConf>`) or `<SIP_Line_List_Entry>` (legacy), and the key's account (`SIPN` / `@N/…`) | 2 (X1S, X301, X3S, H-series) to 20 (V65–V67, X6U, X7, X210) |
 | Cisco MPP | `Line_Enable_N_`, `User_ID_N_`, `Password_N_` | 2 (6821, 7821) to 16 (7861), 10 on 88xx |
 | Gigaset | `<Account_N>` | 4–12 on Maxwell, 6–60 on N-series DECT |
 
@@ -270,7 +271,7 @@ Limits in this first version:
   other languages than English, German, French, Turkish, Italian, Polish, Spanish and Portuguese (its web page only English, German,
   Turkish and Italian), and it has no Opus. The T21P E2 gets the names of firmware 80 and those of later versions. Both are
   past the vendor's end of life. Checked against the vendor's guides, not yet on real phones.
-- **Fanvil:** expansion modules are not written yet; codecs stay at the phone's defaults.
+- **Fanvil:** modern V-series (`V61G`–`V67`), X30x (`X301`/`X303`), XU / XU-V2 (`X3U`–`X6U`), `X1S`, `X7`/`X7C`/`X7A`, `X210`/`X210i`, `H2U`/`H2U V2`, and W-series Wi-Fi handsets (`W610W`/`W611W`/`W620W`) use Fanvil's `<sysConf>` XML format (with quarter-hour time zones, recurring by-week DST rules, ordered audio codecs, multi-account SIP lines, TLS = `3`, SRTP, syslog, LDAP phonebook, always-on display, and paginated `<dssSide>` / `<internal>` DSS keys); classic pre-2019 `X3S`/`X3G`/`X4`/`X5S`/`X6` and `H3`/`H5` hotel phones use `<VOIP_CONFIG_FILE>` XML. Expansion modules (`EX20`/`EX30`/`EM60`) are not written yet. Checked against Fanvil's `<sysConf>` templates and vendor guides, not yet confirmed on every hardware revision.
 - **Yealink daylight saving time:** the phone gets the change dates of the chosen time zone and changes its clock by
   itself. Where they follow no weekly rule (Egypt, Israel, Chile), it gets the next two dates: provision the phones again
   once a year. Checked against the vendor's guides, not yet on real phones.
@@ -384,13 +385,13 @@ Tried on a live installation (v1.71.1): a Snom desk phone registers over 443 wit
 
 ## Model settings
 
-**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream, Poly, Snom, Cisco Multiplatform and Cisco SPA. On a Cisco SPA or Multiplatform phone the name is the label on its web page with underscores: `Back_Light_Timer = Always On`.
+**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. On Fanvil `<sysConf>` models, use dotted XML paths such as `phone.display.BacklightOffTime = 0` or `sip.line.1.RegisterTTL = 600`. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream, Fanvil, Poly, Snom, Cisco Multiplatform and Cisco SPA. On a Cisco SPA or Multiplatform phone the name is the label on its web page with underscores: `Back_Light_Timer = Always On`.
 
 **Settings of one phone** (the phone's edit window) take the same lines for that phone only. The file gets, from first to last, AiPBX's own settings, *Display always on*, the model's settings, then the phone's; a later one replaces an earlier one of the same name, whatever its case (the earlier spelling is kept). Lines are checked like the model's, and a phone saved with a wrong line is not saved at all; a model that takes no extra settings takes none here either. The CSV import and the waiting list leave a phone's own settings as they are.
 
-**Phonebook on the phone** (Provisioning settings) writes the [AiPBX LDAP phonebook](phonebook.md#ldap-phonebook-for-desk-phones) into the files of Cisco SPA, Cisco Multiplatform and Yealink phones, once the phonebook is served over LDAP (Phonebook page): the server is the host the phone fetches its files from (its region's address first), with the phonebook's user and password. The phone's Directory key then searches extensions and contacts by any part of the name; the directory's name and the number labels (work, mobile, other) are in the phone's language, and the first number an entry has is the one dialled. Yealink also shows the name of a caller found in it. Port 389 must be open on the **Firewall** page for the phones' network. Like *Display always on*, these settings go under the model's and the phone's own, so either can change one (for example `ldap.max_hits = 20`).
+**Phonebook on the phone** (Provisioning settings) writes the [AiPBX LDAP phonebook](phonebook.md#ldap-phonebook-for-desk-phones) into the files of Cisco SPA, Cisco Multiplatform, Yealink and Fanvil phones, once the phonebook is served over LDAP (Phonebook page): the server is the host the phone fetches its files from (its region's address first), with the phonebook's user and password. The phone's Directory key then searches extensions and contacts by any part of the name; the directory's name and the number labels (work, mobile, other) are in the phone's language, and the first number an entry has is the one dialled. Yealink and Fanvil also show the name of a caller found in it. Port 389 must be open on the **Firewall** page for the phones' network. Like *Display always on*, these settings go under the model's and the phone's own, so either can change one (for example `ldap.max_hits = 20` or `phone.ldap.1.MaxHits = 20`).
 
-**Display always on** (Provisioning settings) keeps the display lit on Cisco SPA and Multiplatform (`Back_Light_Timer = Always On`) and Yealink (`phone_setting.backlight_time = 0`) phones; on other vendors use their own setting in Model settings.
+**Display always on** (Provisioning settings) keeps the display lit on Cisco SPA and Multiplatform (`Back_Light_Timer = Always On`), Yealink (`phone_setting.backlight_time = 0`) and Fanvil (`phone.display.BacklightOffTime = 0`) phones; on other vendors use their own setting in Model settings.
 
 Snom models also take Snom's own XML, single lines or a whole file, so you can paste from Snom's documentation. Attributes such as `perm` and a key's `label` reach the phone:
 

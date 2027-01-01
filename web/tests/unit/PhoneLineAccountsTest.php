@@ -84,7 +84,7 @@ final class PhoneLineAccountsTest extends TestCase
         $this->assertSame([1, 2, 1, 1, 2], array_column($keys, 'account'));
 
         // A model with one account, and a device that became a person since the key was saved.
-        $this->assertSame([], PhoneProvisionService::lineAccounts($this->keys(), 'fanvil-x4u', self::OWN)[1]);
+        $this->assertSame([], PhoneProvisionService::lineAccounts($this->keys(), 'yealink-t30', self::OWN)[1]);
         $this->db->exec("UPDATE sys_users SET is_device = 0 WHERE extension = '" . self::DEVICE . "'");
         $this->assertSame([self::DEVICE2], array_column(PhoneProvisionService::lineAccounts($this->keys(), 'yealink-t46u', self::OWN)[1], 'extension'));
     }
