@@ -6,6 +6,7 @@ use PDO;
 use Exception;
 
 require_once __DIR__ . '/PushProviderInterface.php';
+require_once __DIR__ . '/PushPayloadSanitizer.php';
 require_once __DIR__ . '/../../../config.php';
 require_once __DIR__ . '/../../secret_box.php';
 
@@ -39,13 +40,15 @@ class ApnsPushProvider implements PushProviderInterface
     private string $bundleId;
     private string $privateKey;
     private string $environment;
+    private ?bool $privacyMode;
 
     public function __construct(
         string $keyId = '',
         string $teamId = '',
         string $bundleId = '',
         string $privateKey = '',
-        string $environment = ''
+        string $environment = '',
+        ?bool $privacyMode = null
     ) {
         $this->keyId = strtoupper(trim($keyId ?: (string)getSystemSetting('push_apns_key_id', '')));
         $this->teamId = strtoupper(trim($teamId ?: (string)getSystemSetting('push_apns_team_id', '')));
@@ -57,6 +60,7 @@ class ApnsPushProvider implements PushProviderInterface
         $this->privateKey = $rawKey;
         $env = trim($environment ?: (string)getSystemSetting('push_apns_environment', 'production'));
         $this->environment = $env === 'sandbox' ? 'sandbox' : 'production';
+        $this->privacyMode = $privacyMode;
     }
 
     public function getIdentifier(): string
@@ -166,6 +170,7 @@ class ApnsPushProvider implements PushProviderInterface
      */
     public function buildRequest(array $payload, bool $voip): array
     {
+        $payload = PushPayloadSanitizer::sanitize($payload, $this->privacyMode);
         $action = (string)($payload['action'] ?? 'incoming_call');
 
         // Custom keys the app reads (same names as the FCM data payload).

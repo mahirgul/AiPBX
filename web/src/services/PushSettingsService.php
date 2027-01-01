@@ -112,6 +112,9 @@ class PushSettingsService
         }
 
         $enabled = isset($post['push_enabled']) && (string)$post['push_enabled'] === '1' ? '1' : '0';
+        $privacyMode = array_key_exists('push_privacy_mode', $post)
+            ? ((string)$post['push_privacy_mode'] === '1' ? '1' : '0')
+            : ((string)($current['push_privacy_mode'] ?? '0') === '1' ? '1' : '0');
         $waitSeconds = max(3, min(30, (int)($post['push_wait_seconds'] ?? 15)));
 
         $rawRelayUrl = trim((string)($post['push_relay_url'] ?? ($current['push_relay_url'] ?? RelayPushProvider::DEFAULT_RELAY_URL)));
@@ -248,6 +251,7 @@ class PushSettingsService
             'push_enabled' => $enabled,
             'push_provider' => $provider,
             'push_relay_url' => $relayUrl,
+            'push_privacy_mode' => $privacyMode,
             'push_fcm_project_id' => $projectId,
             'push_fcm_service_account' => $serviceAccount,
             'push_fcm_app_id' => $appId,
@@ -294,6 +298,45 @@ class PushSettingsService
             'success' => true,
             'message' => t('srv_push.saved')
         ];
+    }
+
+    /**
+     * Explicit opt-in helper for fresh installations: enables the official
+     * stateless AiPBX Push Relay for both Android (FCM) and iOS (APNs + PushKit)
+     * with an optional Privacy Mode toggle, while preserving any existing keys.
+     */
+    public static function enableOfficialRelay(bool $privacyMode = false): array
+    {
+        $current = PushSettingsRepository::currentSettings();
+        $relayUrl = RelayPushProvider::normalizeRelayUrl((string)($current['push_relay_url'] ?? RelayPushProvider::DEFAULT_RELAY_URL));
+        if ($relayUrl === '') {
+            $relayUrl = RelayPushProvider::DEFAULT_RELAY_URL;
+        }
+
+        $post = [
+            'push_enabled' => '1',
+            'push_provider' => 'relay',
+            'push_apns_mode' => 'relay',
+            'push_relay_url' => $relayUrl,
+            'push_privacy_mode' => $privacyMode ? '1' : '0',
+            'push_wait_seconds' => (string)($current['push_wait_seconds'] ?? '15'),
+            'push_fcm_project_id' => (string)($current['push_fcm_project_id'] ?? ''),
+            'push_fcm_app_id' => (string)($current['push_fcm_app_id'] ?? ''),
+            'push_fcm_api_key' => (string)($current['push_fcm_api_key'] ?? ''),
+            'push_fcm_sender_id' => (string)($current['push_fcm_sender_id'] ?? ''),
+            'push_apns_key_id' => (string)($current['push_apns_key_id'] ?? ''),
+            'push_apns_team_id' => (string)($current['push_apns_team_id'] ?? ''),
+            'push_apns_bundle_id' => (string)($current['push_apns_bundle_id'] ?? 'mhrgl.AiPBX.bid'),
+            'push_apns_environment' => (string)($current['push_apns_environment'] ?? 'production'),
+            'push_web_enabled' => (string)($current['push_web_enabled'] ?? '0'),
+            'push_web_vapid_subject' => (string)($current['push_web_vapid_subject'] ?? 'mailto:admin@aipbx.local'),
+        ];
+
+        $res = self::saveSettings($post);
+        if (!empty($res['success'])) {
+            $res['message'] = t('srv_push.relay_enabled');
+        }
+        return $res;
     }
 
     /**

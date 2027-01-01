@@ -4,7 +4,21 @@
 .push-test-body {
     padding: 0;
 }
+.push-relay-optin-card {
+    border-left: 3px solid var(--primary, #2563eb);
+}
+.push-optin-check {
+    cursor: pointer;
+    margin: 0;
+}
 @media (max-width: 768px) {
+    .push-top-grid {
+        grid-template-columns: 1fr !important;
+    }
+    .push-relay-optin-row button {
+        width: 100% !important;
+        justify-content: center !important;
+    }
     #fcmConfigSection {
         padding: 12px 14px !important;
     }

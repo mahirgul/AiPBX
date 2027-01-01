@@ -15,17 +15,18 @@ class PushSettingsRepository extends BaseRepository
     public static function currentSettings(): array
     {
         $keys = [
-            'push_enabled' => '1',
-            'push_provider' => 'relay',
+            'push_enabled' => '0',
+            'push_provider' => 'none',
             'push_relay_url' => 'https://push.aipbx.bid',
+            'push_privacy_mode' => '0',
             'push_fcm_project_id' => '',
             'push_fcm_service_account' => '',
             'push_fcm_app_id' => '',
             'push_fcm_api_key' => '',
             'push_fcm_sender_id' => '',
             'push_wait_seconds' => '15',
-            'push_apns_enabled' => '1',
-            'push_apns_mode' => 'relay',
+            'push_apns_enabled' => '0',
+            'push_apns_mode' => 'none',
             'push_apns_key_id' => '',
             'push_apns_team_id' => '',
             'push_apns_bundle_id' => 'mhrgl.AiPBX.bid',

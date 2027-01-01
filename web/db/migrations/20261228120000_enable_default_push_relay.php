@@ -5,10 +5,11 @@ declare(strict_types=1);
 use Phinx\Migration\AbstractMigration;
 
 /**
- * Enable the official stateless AiPBX Push Relay (https://push.aipbx.bid) by
- * default for both Android (FCM) and iOS (APNs + PushKit VoIP) on fresh
- * installations, while preserving existing administrators' direct FCM/APNs
- * keys or explicit opt-out choices on upgrades.
+ * Seed push relay endpoint defaults on fresh installations while keeping
+ * mobile push notifications opt-in (disabled by default) so self-hosted PBXs
+ * never transmit call/chat/voicemail metadata to an external push relay
+ * without explicit administrator consent. Existing upgraded installations keep
+ * their configured push_enabled / push_provider / direct keys intact.
  */
 final class EnableDefaultPushRelay extends AbstractMigration
 {
@@ -26,12 +27,12 @@ final class EnableDefaultPushRelay extends AbstractMigration
 
         if (!$hasExistingPushConfig) {
             $defaults = [
-                'push_enabled' => '1',
-                'push_provider' => 'relay',
-                'push_apns_enabled' => '1',
-                'push_apns_mode' => 'relay',
+                'push_enabled' => '0',
+                'push_provider' => 'none',
+                'push_apns_enabled' => '0',
+                'push_apns_mode' => 'none',
                 'push_relay_url' => 'https://push.aipbx.bid',
-                'push_wait_seconds' => '8',
+                'push_wait_seconds' => '15',
             ];
             foreach ($defaults as $k => $v) {
                 $this->execute(sprintf(

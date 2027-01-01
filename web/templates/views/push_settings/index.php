@@ -1,9 +1,13 @@
 <?php
 $has_service_account = !empty($settings['push_fcm_service_account']);
 $has_apns_key = !empty($settings['push_apns_key']);
-$android_provider = (string)($settings['push_provider'] ?? 'relay');
-$apns_mode = (string)($settings['push_apns_mode'] ?? 'relay');
+$push_enabled = (string)($settings['push_enabled'] ?? '0') === '1';
+$android_provider = (string)($settings['push_provider'] ?? 'none');
+$apns_mode = (string)($settings['push_apns_mode'] ?? 'none');
+$privacy_mode = (string)($settings['push_privacy_mode'] ?? '0') === '1';
 $using_relay = ($android_provider === 'relay' || $apns_mode === 'relay');
+$show_relay_optin = (!$push_enabled || ($android_provider === 'none' && $apns_mode === 'none'))
+    && hasModulePermission('push_settings', 'edit');
 ?>
 
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/push_settings.css'); ?>">
@@ -32,19 +36,55 @@ $using_relay = ($android_provider === 'relay' || $apns_mode === 'relay');
 
 <!-- TAB 1: configuration -->
 <div id="tab_config" class="settings-tab-pane active">
+<?php if ($show_relay_optin): ?>
+<div class="ui-surface-box push-relay-optin-card u-p-20 u-mb-20">
+    <form method="POST" autocomplete="off" class="push-relay-optin-form">
+        <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+        <input type="hidden" name="enable_official_relay" value="1">
+        <div class="push-relay-optin-row u-flex-between u-wrap u-gap-12">
+            <div class="u-d-flex u-fd-column u-gap-8">
+                <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
+                    <i class="fas fa-cloud"></i>
+                    <span><?php echo t('push.relay_optin_title'); ?></span>
+                    <?php echo uiHint(t('push.relay_optin_hint')); ?>
+                </h4>
+                <label class="push-optin-check u-d-flex u-ai-center u-gap-8 u-fs-13">
+                    <input type="checkbox" name="optin_privacy_mode" value="1" <?php echo $privacy_mode ? 'checked' : ''; ?>>
+                    <span><?php echo t('push.relay_optin_privacy_check'); ?></span>
+                    <?php echo uiHint(t('push.privacy_mode_hint')); ?>
+                </label>
+            </div>
+            <button type="submit" name="enable_official_relay" class="btn btn-primary">
+                <i class="fas fa-bolt"></i> <?php echo t('push.relay_optin_btn'); ?>
+            </button>
+        </div>
+    </form>
+</div>
+<?php endif; ?>
 <div class="card">
     <form method="POST" autocomplete="off" class="push-settings-form">
         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
         <input type="hidden" name="save_push_settings" value="1">
 
-        <div class="u-d-grid u-gtc-1fr-1fr u-gap-20 u-mb-20">
+        <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-20 u-mb-20 push-top-grid">
             <div class="form-group">
                 <label class="form-label u-fw-600"><?php echo t('push.push_layer'); ?></label>
                 <select name="push_enabled" class="form-control" id="pushEnabledSelect" onchange="togglePushFields()">
-                    <option value="1" <?php echo (($settings['push_enabled'] ?? '1') === '1') ? 'selected' : ''; ?>><?php echo t('push.push_on'); ?></option>
-                    <option value="0" <?php echo (($settings['push_enabled'] ?? '1') === '0') ? 'selected' : ''; ?>><?php echo t('push.push_off'); ?></option>
+                    <option value="1" <?php echo $push_enabled ? 'selected' : ''; ?>><?php echo t('push.push_on'); ?></option>
+                    <option value="0" <?php echo !$push_enabled ? 'selected' : ''; ?>><?php echo t('push.push_off'); ?></option>
                 </select>
                 <small class="u-hint"><?php echo t('push.push_off_hint'); ?></small>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label u-fw-600">
+                    <?php echo t('push.privacy_mode'); ?>
+                    <?php echo uiHint(t('push.privacy_mode_hint')); ?>
+                </label>
+                <select name="push_privacy_mode" class="form-control" id="pushPrivacyModeSelect">
+                    <option value="0" <?php echo !$privacy_mode ? 'selected' : ''; ?>><?php echo t('push.privacy_full'); ?></option>
+                    <option value="1" <?php echo $privacy_mode ? 'selected' : ''; ?>><?php echo t('push.privacy_minimal'); ?></option>
+                </select>
             </div>
 
             <div class="form-group">

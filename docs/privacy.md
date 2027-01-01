@@ -64,3 +64,15 @@ Searching a phone number or extension lists all matching CDRs (across `asteriskc
 - **Local processing:** Local TTS can still play announcements. Optional local speech and turn detectors only detect when someone speaks or finishes speaking. The built-in voice agent requires a cloud STT and LLM in Cascade mode, or a Realtime account.
 - **Speech data:** A Cascade agent using Deepgram can send its transfer target and knowledge base names as recognition hints with the audio. The cloud lock disables this request for new calls after Apply. This setting governs the application's AI provider selection. Firewall rules control general network egress.
 
+---
+
+## 6. Mobile Push Relay Opt-In & Payload Privacy Mode (`/push-settings`)
+
+- **Opt-in by default on fresh installations:** New AiPBX installations start with external mobile push notifications **disabled** (`push_enabled = 0`, `push_provider = none`, `push_apns_mode = none`), so no call, chat, or voicemail metadata is sent to `push.aipbx.bid`, Google FCM, Apple APNs, or browser Web Push endpoints without explicit administrator consent. Existing upgraded installations keep their saved push configuration intact.
+- **Explicit one-click opt-in or self-hosted/direct keys:** On **Admin → Mobile Notifications (`/push-settings`)**, administrators can opt in to the open-source, stateless **AiPBX Push Relay** (`push.aipbx.bid`), point to their own self-hosted `AiPBX-push-relay` instance, configure direct Firebase (FCM HTTP v1) / Apple APNs (`.p8`) keys, or keep push disabled (Layer 0 persistent WSS only).
+- **Payload Privacy Mode (`push_privacy_mode`):** Available for all push transports (Relay, Direct FCM, Direct APNs, and Web Push). When enabled, `PushPayloadSanitizer` enforces an allowlist on every outbound notification before it leaves the PBX:
+  - **Incoming calls:** Sends only a generic wake-up signal (`action: incoming_call`, `timestamp`, optional `video`) — caller ID and caller name are omitted and delivered directly from your PBX over encrypted SIP/WSS once the app wakes.
+  - **Internal & external chats:** Strips sender names, extension numbers, group titles, customer phone numbers/thread IDs, and message previews; sends only a generic `"AiPBX — New message"` alert with the unread badge count.
+  - **Voicemails:** Strips caller number, duration, and AI transcription/summary text; sends only a generic `"AiPBX — New voicemail"` alert with unread count.
+
+

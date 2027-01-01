@@ -27,9 +27,16 @@ class PushSettingsController extends BaseController
         }
 
         $notices = static::handlePost([
-            'save_push_settings' => fn() => static::verifyCsrf()
-                ? PushSettingsService::saveSettings($_POST)
-                : ['success' => false, 'error' => t('common.invalid_csrf')],
+            'save_push_settings' => fn() => !hasModulePermission('push_settings', 'edit')
+                ? ['success' => false, 'error' => t('api.err_no_permission')]
+                : (static::verifyCsrf()
+                    ? PushSettingsService::saveSettings($_POST)
+                    : ['success' => false, 'error' => t('common.invalid_csrf')]),
+            'enable_official_relay' => fn() => !hasModulePermission('push_settings', 'edit')
+                ? ['success' => false, 'error' => t('api.err_no_permission')]
+                : (static::verifyCsrf()
+                    ? PushSettingsService::enableOfficialRelay((string)($_POST['optin_privacy_mode'] ?? '0') === '1')
+                    : ['success' => false, 'error' => t('common.invalid_csrf')]),
         ]);
 
         $settings = PushSettingsRepository::currentSettings();

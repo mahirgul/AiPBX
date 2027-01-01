@@ -9,6 +9,7 @@ use Throwable;
 
 require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/WebPushCrypto.php';
+require_once __DIR__ . '/PushPayloadSanitizer.php';
 require_once __DIR__ . '/../../../config.php';
 require_once __DIR__ . '/../../secret_box.php';
 
@@ -21,8 +22,9 @@ class WebPushProvider implements PushProviderInterface
     private string $publicKey;
     private string $privateKey;
     private string $subject;
+    private ?bool $privacyMode;
 
-    public function __construct(string $publicKey = '', string $privateKey = '', string $subject = '')
+    public function __construct(string $publicKey = '', string $privateKey = '', string $subject = '', ?bool $privacyMode = null)
     {
         $this->publicKey = trim($publicKey ?: (string)getSystemSetting('push_web_vapid_public', ''));
         $rawPrivateKey = trim($privateKey ?: (string)getSystemSetting('push_web_vapid_private', ''));
@@ -34,6 +36,7 @@ class WebPushProvider implements PushProviderInterface
         if ($this->subject === '') {
             $this->subject = 'mailto:admin@aipbx.local';
         }
+        $this->privacyMode = $privacyMode;
     }
 
     public function getIdentifier(): string
@@ -220,10 +223,14 @@ class WebPushProvider implements PushProviderInterface
     }
 
     /**
+     * Normalize Web Push notification payload (public for unit tests).
+     *
+     * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    private function normalizePayload(array $payload): array
+    public function normalizePayload(array $payload): array
     {
+        $payload = PushPayloadSanitizer::sanitize($payload, $this->privacyMode);
         $type = (string)($payload['type'] ?? $payload['action'] ?? 'notification');
         $callerNumber = (string)($payload['caller_number'] ?? $payload['caller_id'] ?? '');
         $callerName = trim((string)($payload['caller_name'] ?? ''));

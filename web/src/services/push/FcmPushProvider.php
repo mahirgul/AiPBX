@@ -6,6 +6,7 @@ use PDO;
 use Exception;
 
 require_once __DIR__ . '/PushProviderInterface.php';
+require_once __DIR__ . '/PushPayloadSanitizer.php';
 require_once __DIR__ . '/../../../config.php';
 require_once __DIR__ . '/../../secret_box.php';
 
@@ -20,9 +21,11 @@ class FcmPushProvider implements PushProviderInterface
     private string $projectId;
     private string $serviceAccountJson;
     private ?array $serviceAccountData = null;
+    private ?bool $privacyMode;
 
-    public function __construct(string $projectId = '', string $serviceAccountJson = '')
+    public function __construct(string $projectId = '', string $serviceAccountJson = '', ?bool $privacyMode = null)
     {
+        $this->privacyMode = $privacyMode;
         $this->projectId = trim($projectId ?: (string)getSystemSetting('push_fcm_project_id', ''));
         $rawServiceAccount = trim($serviceAccountJson ?: (string)getSystemSetting('push_fcm_service_account', ''));
         if (str_starts_with($rawServiceAccount, 'sb1:')) {
@@ -127,6 +130,31 @@ class FcmPushProvider implements PushProviderInterface
     }
 
     /**
+     * Build the FCM data map (kept public for unit tests).
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, string>
+     */
+    public function buildDataPayload(array $payload): array
+    {
+        $payload = PushPayloadSanitizer::sanitize($payload, $this->privacyMode);
+        $data = [
+            'action' => (string)($payload['action'] ?? 'incoming_call'),
+            'caller_id' => (string)($payload['caller_id'] ?? ''),
+            'caller_name' => (string)($payload['caller_name'] ?? ''),
+            'timestamp' => (string)($payload['timestamp'] ?? time()),
+        ];
+        if (isset($payload['title'])) $data['title'] = (string)$payload['title'];
+        if (isset($payload['body'])) $data['body'] = (string)$payload['body'];
+        foreach ($payload as $k => $v) {
+            if (!isset($data[$k]) && is_scalar($v)) {
+                $data[$k] = (string)$v;
+            }
+        }
+        return $data;
+    }
+
+    /**
      * Send direct push notification to a specific FCM registration token.
      */
     public function sendToToken(string $token, array $payload = []): array
@@ -153,19 +181,7 @@ class FcmPushProvider implements PushProviderInterface
         $url = "https://fcm.googleapis.com/v1/projects/{$this->projectId}/messages:send";
 
         // Construct high-priority DATA payload (bypasses Android Doze/battery saving)
-        $data = [
-            'action' => (string)($payload['action'] ?? 'incoming_call'),
-            'caller_id' => (string)($payload['caller_id'] ?? ''),
-            'caller_name' => (string)($payload['caller_name'] ?? ''),
-            'timestamp' => (string)time()
-        ];
-        if (isset($payload['title'])) $data['title'] = (string)$payload['title'];
-        if (isset($payload['body'])) $data['body'] = (string)$payload['body'];
-        foreach ($payload as $k => $v) {
-            if (!isset($data[$k]) && is_scalar($v)) {
-                $data[$k] = (string)$v;
-            }
-        }
+        $data = $this->buildDataPayload($payload);
 
         $msgBody = [
             'message' => [

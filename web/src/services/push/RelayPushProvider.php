@@ -7,6 +7,7 @@ use PDO;
 require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/ApnsPushProvider.php';
 require_once __DIR__ . '/WebPushProvider.php';
+require_once __DIR__ . '/PushPayloadSanitizer.php';
 require_once __DIR__ . '/../../../config.php';
 
 /**
@@ -26,15 +27,17 @@ class RelayPushProvider implements PushProviderInterface
 
     private string $channel;
     private string $relayUrl;
+    private ?bool $privacyMode;
 
     /** @var array<string, array{project_id: string, app_id: string, api_key: string, sender_id: string, fetched_at: int}> */
     private static array $memoryConfigCache = [];
 
-    public function __construct(string $channel = 'apns', string $relayUrl = '')
+    public function __construct(string $channel = 'apns', string $relayUrl = '', ?bool $privacyMode = null)
     {
         $this->channel = $channel === 'fcm' ? 'fcm' : 'apns';
         $rawUrl = trim($relayUrl !== '' ? $relayUrl : (string)getSystemSetting('push_relay_url', self::DEFAULT_RELAY_URL));
         $this->relayUrl = self::normalizeRelayUrl($rawUrl);
+        $this->privacyMode = $privacyMode;
     }
 
     public function getIdentifier(): string
@@ -178,9 +181,10 @@ class RelayPushProvider implements PushProviderInterface
      */
     public function buildRelayBody(string $token, array $payload, bool $voip): array
     {
+        $payload = PushPayloadSanitizer::sanitize($payload, $this->privacyMode);
         $cleanPayload = [];
         foreach ($payload as $k => $v) {
-            if ($k !== 'aps' && is_string($k) && is_scalar($v)) {
+            if ($k !== 'aps' && is_scalar($v)) {
                 $cleanPayload[$k] = (string)$v;
             }
         }
