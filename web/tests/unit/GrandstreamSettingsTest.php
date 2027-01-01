@@ -192,7 +192,21 @@ final class GrandstreamSettingsTest extends TestCase
         $this->assertSame('Europe/Amsterdam', $zone('Europe/Berlin'));
         $this->assertContains($zone('America/Toronto'), $listed);
         $this->assertNull($zone('Not/AZone'));
-        $this->assertNull($zone('UTC'), 'no zone at UTC all year: the phone keeps its own');
+        // UTC stays unset only while no listed zone keeps its time all year round. Since
+        // tzdata 2026f Africa/Casablanca sits at UTC permanently, so UTC may map to it; on
+        // older tzdata no listed zone matches and the phone keeps its own.
+        $utc = $zone('UTC');
+        $this->assertContains($utc, array_merge([null], $listed), 'UTC is unset or mapped to a listed zone');
+        if ($utc !== null) {
+            $this->assertSame(self::yearOffsets('UTC'), self::yearOffsets($utc), 'the mapped zone keeps UTC time all year');
+        }
+    }
+
+    /** @return list<int> offset at noon on the first day of each month of this year */
+    private static function yearOffsets(string $zone): array
+    {
+        $tz = new DateTimeZone($zone);
+        return array_map(static fn(int $month): int => (new DateTimeImmutable(date('Y') . "-{$month}-01 12:00", $tz))->getOffset(), range(1, 12));
     }
 
     /** No vendor template: the same language code, time rule and account P-values as before. */
