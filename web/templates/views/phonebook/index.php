@@ -161,6 +161,7 @@ if (!isset($pbTabs[$activePbTab])) {
                 </span>
             <?php endforeach; ?>
         </p>
+        <p class="text-muted u-fs-11"><?php echo h(t('phonebook.ldap_clients')); ?></p>
         <?php echo uiTableOpen([t('phonebook.ldap_setting'), t('phonebook.ldap_value')], ['search' => false]); ?>
             <?php foreach ([
                 t('phonebook.ldap_server') => $host,

@@ -2,7 +2,8 @@
 
 **Provisioning → Phones** sets up SIP desk phones without typing anything on them: the phone fetches its
 configuration over HTTPS from AiPBX and registers with the right extension, keys and settings.
-Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Poly** and **NEC** DT700/DT800/DT900 (`185` models listed on the page).
+Supported: **Yealink**, **Grandstream**, **Fanvil**, **Snom** (including the D865), **Gigaset**, **Cisco SPA**, **Cisco Multiplatform (MPP / 3PCC)**, **Poly** and **NEC** DT700/DT800/DT900 (`206` models listed on the page).
+Cisco's 6800/7800/8800 phones with **Multiplatform** firmware work out of the box: see [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md).
 Cisco's enterprise **7900/8800 series** (CallManager firmware) are supported too, but they need firmware, an
 Asterisk patch and a folder of shared files that AiPBX cannot ship: see [Cisco 7900 / 8800 series](cisco-callmanager.md).
 A 7900 that is still running SCCP firmware is switched to Cisco's SIP load as part of provisioning — name the
@@ -16,7 +17,7 @@ SIP password of the extension.
 | Way | How |
 |-----|-----|
 | One phone | **+** → MAC address (any format: `00:15:65:AA:BB:CC`, `001565aabbcc`), model, extension |
-| Many phones | **CSV import**: one phone per line, `mac,model,extension` (`;` or tab also work, a header line is skipped). Model is the name on the page (`Yealink T46U`), its short name (`T46U`) or its key (`yealink-t46u`). A known MAC is updated. |
+| Many phones | **CSV import**: one phone per line, `mac,model,extension` (`;` or tab also work, a header line is skipped). Multi-account devices and DECT base stations also take multiple extensions (`1001+1002+1003`, numeric ranges like `1001-1025`, or extra columns). Model is the name on the page (`Yealink T46U`), its short name (`T46U`) or its key (`yealink-t46u`). A known MAC is updated. |
 | Waiting phones | A phone that asked by MAC address but is not known yet (see *Zero touch* below) is listed under **Waiting phones** with its MAC, vendor, IP and User-Agent; pick a model and an extension and press ✓. |
 | Found on the network | The discovery engine (*Phones found on the network*, below) records phones it sees on the network without asking anybody; press ✓, ignore them, or let an extension pool provision them. |
 
@@ -82,6 +83,7 @@ server in the phone's web interface:
 | Fanvil | *Maintenance → Auto Provision → Server Address* (HTTPS) |
 | Snom | *Setup → Advanced → Update → Setting URL*: the copied URL |
 | Cisco SPA | *Admin login → Advanced → Voice → Provisioning → Profile Rule*: the copied URL |
+| Cisco MPP (3PCC) | *Advanced → Voice → Provisioning → Profile Rule*: the copied URL (it ends in `mpp$MA.xml`), or zero touch: [Cisco Multiplatform](cisco-mpp.md) |
 | Poly | *Settings → Provisioning Server*: server type HTTPS, the copied URL as server address |
 | NEC | The phone's file (configuration) server setting, or DHCP option 66: the copied URL |
 | Cisco 79xx/88xx (CallManager) | Not a URL: these phones ask their server for `SEP<MAC>.cnf.xml` by name, so they are pointed at the PBX by DHCP **option 150** and read the file from the TFTP folder. See [Cisco 7900 / 8800 series](cisco-callmanager.md). |
@@ -101,13 +103,18 @@ is the phone's:
 | Grandstream | `cfg<mac>.xml` (or `cfg<mac>`) | `cfg.xml` |
 | Fanvil | `<mac>.cfg` | `f0<model>.cfg` |
 | Snom | `snom<model>-<MAC>.htm` (plug and play) or `snom-<mac>.xml` (setting URL) | `snom<model>.htm` |
-| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` |
+| Cisco SPA | `spa<mac>.xml` | `spa<model>.cfg` (e.g. `spa514G.cfg`), a bootstrap without secrets (also in the TFTP folder) |
+| Cisco MPP (3PCC) | `mpp<mac>.xml` (also asked as `Cisco/CP-<model>-3PCC/<mac>.cfg`) | `<model>-3PCC.xml`, a bootstrap without secrets (also in the TFTP folder); language files from the Locales folder |
 | Poly | `<mac>.cfg` (master file, names the next one) and `phone<mac>.cfg` (settings) | `000000000000.cfg` |
 | Cisco 79xx/88xx | `SEP<MAC>.cnf.xml` | `SIPDefault.cnf.xml`, `Softkeys.xml`, `DialTemplate.xml` |
 | NEC | `dt-<mac>.cfg` (master), `dt-<mac>-phone.cfg`, `dt-<mac>-local.cfg` | `dt-000000000000.cfg`, `dt-sip.cfg` |
 
-Cisco SPA phones only ask for a MAC-based name when their Profile Rule says so, so zero touch
-(below) needs the Profile Rule set once.
+A Cisco SPA fresh from the box asks for `spa<model>.cfg` (its factory Profile Rule is
+`/spa$PSN.cfg`) and gets a bootstrap that points its Profile Rule at `spa$MA.xml`, its own file.
+SPA firmware trusts no public certificate authority, so it fetches over HTTP: turn on **Allow legacy HTTP provisioning**
+and give it the full URL in DHCP **option 160** (or 66), e.g. `http://pbx.example.com/provision/spa514G.cfg`
+(the model name in the URL does not matter, every SPA gets the same answer). With option 66 = the PBX
+address and *Export to the TFTP folder* on, the same bootstrap is in the TFTP folder for each model.
 
 **Zero touch (DHCP option 66).** Fill **Allowed networks** in *Provisioning → Regions* with your
 phone networks (e.g. `192.168.10.0/24`) and hand out `https://<portal>/provision/` (or the
@@ -188,6 +195,7 @@ registered.
 | Fanvil | `fanvil-check-cfg` | `fanvil-reboot` |
 | Snom | `snom-check-cfg` | `snom-reboot` |
 | Cisco SPA | `sipura-check-cfg` (`resync`) | `linksys-cold-restart` |
+| Cisco MPP (3PCC) | `sipura-check-cfg` (`resync`) | `linksys-cold-restart` (`reboot_now`) |
 | Poly | `polycom-check-cfg` | — (restarts by itself when the new settings need it) |
 | NEC | `nec-check-sync` (the phone restarts and reads its file) | — |
 
@@ -205,18 +213,31 @@ a number and a label:
 | Do not disturb | — | toggles DND |
 | Line | — or a device-only extension | the account's line key (usually key 1); with a device-only extension, one more account on that key |
 
-**A second number on the phone.** A Line key may name a [device-only extension](extensions.md#the-form)
-(a shared line, the lobby number). The phone then registers that extension as one more account next
-to the user's own line: calls to it ring on that key, and pressing the key calls out from it. The same
-extension can sit on several phones; all of them ring. Only device-only extensions can be put on a
-key, so a key cannot make a phone register as another person. The web phone and the mobile app stay
-on the user's own number.
+## Multiple accounts and DECT base stations
+
+DECT base stations, multi-cell DECT managers and multi-line SIP phones can register **multiple active SIP extensions** (both regular user extensions and device-only extensions) on a single MAC address:
+
+- **In the Add / Edit Phone modal (*Provisioning → Phones*):** choose the primary extension (**Account 1**), then press **+** under **Additional SIP accounts** to add **Account 2..N** (each new row automatically pre-selects the next unassigned extension for fast sequential assignment).
+- **Via CSV import:** pass a `+`-separated list (`00:15:65:11:22:33,yealink-w80b,1001+1002+1003`), a numeric extension range (`00:15:65:11:22:33,yealink-w80b,1001-1025`), or extra columns (`mac,model,1001,1002,1003`).
+
+| Vendor / DECT family | Models & account capacity | What is written |
+|----------------------|---------------------------|-----------------|
+| **Yealink DECT** | W60B (`8`), W70B (`10`), W80B / W80DM (`100`), W90B / W90DM (`250`) | `account.1.*` .. `account.N.*` plus 1-to-1 handset line routing (`handset.N.name`, `incoming_lines`, `dial_out_lines`, `dial_out_default_line`) when 2+ accounts are assigned, without overwriting paired handset IPEIs |
+| **Snom DECT** | M400 (`20`), M700 (`40`), M900 (`100`) | `<phone-settings>` identities `idx="1"` .. `idx="N"` (`user_name`, `user_pass`, `user_realname`, `user_host`, `user_outbound`, SRTP, codecs), leaving paired `<subscr_dect_ipui>` entries intact |
+| **Gigaset PRO DECT** | N510 IP PRO (`6`), N670 IP PRO (`20`), N720 IP PRO (`30`), N870 IP PRO (`60`) | `<Account_1>` .. `<Account_N>` inside `<prov_file>` |
+| **Grandstream DECT** | DP755 (`20`); DP750 & DP752 (`1`) | DP755 writes accounts 1–20 on their GDMS P-values (`P271`, `P401..P601`, `P1701..P1801`, `P50601..P51501`, `P30901..P31201`); DP750/DP752 keep a single shared account ringing all handsets |
+| **Multi-line desk phones** | Yealink T-series (up to `16`), Snom D-series (up to `12`), Grandstream GRP/GXP/GXV (up to `16`), Gigaset Maxwell (up to `12`), Cisco MPP 6800/7800/8800 (up to `16`) | Accounts `1..N` in the vendor's configuration file |
+
+**A second number via a DSS Line key.** On desk phones with programmable keys, a user's **Line** key may also name a [device-only extension](extensions.md#the-form)
+(a shared line, the lobby number). The phone registers that extension in the next free account slot and binds the key to it; only device-only extensions can be put on a user-editable key layout, whereas administrators on *Provisioning → Phones* can assign any active SIP extension to accounts `2..N`.
 
 | Vendor | Written | Accounts |
 |--------|---------|----------|
 | Yealink | `account.N.*`, the key's `line = N` | 2 (T31G), 4 (T33G), 12 or 16 on the larger models |
 | Snom | identity `idx="N"`, the key's `context="N"` | 4 (D315, D715), 12 on the others |
 | Grandstream | accounts 2 and up (P401…, P501…), and the account of the line key | 1 (GXP1610, GXP1615) to 16 (GRP2615, GRP2616, GRP2636, GRP2650, GRP2670, GXV) |
+| Cisco MPP | `Line_Enable_N_`, `User_ID_N_`, `Password_N_` | 2 (6821, 7821) to 16 (7861), 10 on 88xx |
+| Gigaset | `<Account_N>` | 4–12 on Maxwell, 6–60 on N-series DECT |
 
 A key beyond what the model registers, or one whose extension is no longer device only, falls back
 to the user's own line. Other vendors keep a single account. The Grandstream P-values are from the
@@ -241,8 +262,7 @@ Limits in this first version:
 - **Grandstream hotel phones (GHP):** speed dial only. The programmable keys come first; the last 10 positions are the
   phone's speed dial list. The WP phones other than the WP856 and the GAC conference phones get no keys: the *Quick
   Access* list of the WP816, WP826 and WP836 holds shortcuts from the factory that would be lost.
-- **Grandstream DECT bases (DP750, DP752, DP755):** one extension per base, which rings on all its handsets at
-  once. Assign other extensions to single handsets on the base's own page.
+- **Grandstream DECT bases (DP750, DP752, DP755):** the DP755 supports up to 20 provisioned SIP accounts; the DP750 and DP752 write one shared extension per base, which rings on all its handsets at once (assign further extensions to individual handsets on the base's own web page if needed).
 - **Grandstream language and time:** a display language the model lacks becomes English. The DECT bases, the GAC2570 and
   the GHP61x/62x have no such setting. The GXV phones, WP820, WP856 and GAC2570 only take a time zone from their own list: another zone
   becomes one with the same time all year, and UTC, which has none, is not written.
@@ -257,7 +277,29 @@ Limits in this first version:
 - **Snom:** keys are one list (`fkey` 0…): the D7 module keys follow the phone's own keys. Park
   keys are `orbit` keys.
 - **Cisco SPA:** line keys use *Extended Function* (`fnc=blf+sd+cp`, `sd`, `prk`, `dnd`), SPA500S
-  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered.
+  keys `Unit_<n>_Key_<k>`. Three preferred codecs at most; Opus is not offered. Models: SPA303,
+  SPA501G, SPA502G, SPA504G, SPA508G, SPA509G, SPA512G, SPA514G and SPA525G2.
+  - *Dial plan:* the factory plan is American, and its `0` rule dials as soon as 0 is pressed, so an
+    Italian number (0…) could never be dialled. AiPBX writes `([x*#].)`: the phone dials 3 seconds after
+    the last digit, or at once with the Dial key, and Asterisk decides what the number is.
+  - *Time and tones:* the same as on the Multiplatform phones: the region's time zone with its daylight
+    saving rule (the phone changes the hour by itself), 24-hour clock and day/month outside North
+    America, Italian tones for Italy and the ETSI 425 Hz tones for the rest of continental Europe.
+  - *Display language:* like the Multiplatform phones, a SPA shows English until it gets Cisco's
+    dictionaries; the language setting alone changes nothing. Cisco publishes them per firmware
+    release: `spa50x_30x_<language>_v<release>.xml` (SPA303, SPA50x, SPA51x) and
+    `spa525_<language>_v<release>.xml` (SPA525G2), e.g. `spa50x_30x_it_v762.xml` for firmware 7.6.2.
+    Upload the language **and the English file of the same release** (`spa50x_30x_en_v762.xml`) on
+    *Cisco phone languages* (the zip as Cisco publishes it will do: only these files are kept), or copy
+    them into `/var/lib/aipbx/tftp/Locales/`, the folder of the Multiplatform files. AiPBX picks the release
+    closest to the firmware the phone reports and writes `Dictionary_Server_Script` and
+    `Language_Selection`; without the files the phone gets English and its file says why in a comment.
+    The files are served from `/provision/` without a token, like the Multiplatform ones, and only names
+    of this form are. The phone fetches them over plain HTTP, like its own file (it trusts no public
+    certificate authority), so "Allow legacy HTTP provisioning" must be on.
+  - *Provisioning:* the file keeps the phone asking for it every hour and on the PBX's NOTIFY (it turns
+    off the phone's challenge of that NOTIFY, which Asterisk cannot answer); the
+    Profile Rule stays the one that brought the phone (the copied URL, or the bootstrap above).
 - **Poly:** keys use line key reassignment; BLF keys watch the number, speed dial and park keys
   are *automata* entries of the same list (they dial without a lamp). Expansion module keys follow
   the phone's own keys.
@@ -342,7 +384,13 @@ Tried on a live installation (v1.71.1): a Snom desk phone registers over 443 wit
 
 ## Model settings
 
-**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream and Poly.
+**Provisioning → Phones → Model settings** adds settings to the files of every phone of one model, one `name = value` per line; `#` starts a comment. A setting AiPBX also writes takes the value given here, whatever its case, and the file holds only that value. On Snom, `name.2` means idx 2 of a setting and `fkey.0` sets a function key. They are kept in the database, so updates keep them. Available for NEC, Yealink, Grandstream, Poly, Snom, Cisco Multiplatform and Cisco SPA. On a Cisco SPA or Multiplatform phone the name is the label on its web page with underscores: `Back_Light_Timer = Always On`.
+
+**Settings of one phone** (the phone's edit window) take the same lines for that phone only. The file gets, from first to last, AiPBX's own settings, *Display always on*, the model's settings, then the phone's; a later one replaces an earlier one of the same name, whatever its case (the earlier spelling is kept). Lines are checked like the model's, and a phone saved with a wrong line is not saved at all; a model that takes no extra settings takes none here either. The CSV import and the waiting list leave a phone's own settings as they are.
+
+**Phonebook on the phone** (Provisioning settings) writes the [AiPBX LDAP phonebook](phonebook.md#ldap-phonebook-for-desk-phones) into the files of Cisco SPA, Cisco Multiplatform and Yealink phones, once the phonebook is served over LDAP (Phonebook page): the server is the host the phone fetches its files from (its region's address first), with the phonebook's user and password. The phone's Directory key then searches extensions and contacts by any part of the name; the directory's name and the number labels (work, mobile, other) are in the phone's language, and the first number an entry has is the one dialled. Yealink also shows the name of a caller found in it. Port 389 must be open on the **Firewall** page for the phones' network. Like *Display always on*, these settings go under the model's and the phone's own, so either can change one (for example `ldap.max_hits = 20`).
+
+**Display always on** (Provisioning settings) keeps the display lit on Cisco SPA and Multiplatform (`Back_Light_Timer = Always On`) and Yealink (`phone_setting.backlight_time = 0`) phones; on other vendors use their own setting in Model settings.
 
 Snom models also take Snom's own XML, single lines or a whole file, so you can paste from Snom's documentation. Attributes such as `perm` and a key's `label` reach the phone:
 

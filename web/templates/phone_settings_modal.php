@@ -5,7 +5,7 @@
  */
 ?>
 <div class="modal-overlay" id="phoneSettingsModal">
-    <div class="modal-card" style="max-width: 460px;">
+    <div class="modal-card u-maxw-460">
         <div class="modal-header">
             <h3 class="u-title"><i class="fas fa-sliders-h u-primary"></i> <?php echo t('phone_settings.title'); ?></h3>
             <button class="btn btn-secondary u-btn-pad" onclick="closePhoneSettingsModal()"><i class="fas fa-times"></i></button>
@@ -44,14 +44,14 @@
 
             <div class="form-group u-mb-0">
                 <label class="form-label"><i class="fas fa-bell"></i> <?php echo t('phone_settings.field_ring_volume'); ?></label>
-                <input type="range" id="phone_ring_volume_slider" min="0" max="100" value="100" style="width: 100%;" oninput="savePhoneRingVolume(this.value)">
+                <input type="range" id="phone_ring_volume_slider" class="u-w-100" min="0" max="100" value="100" oninput="savePhoneRingVolume(this.value)">
             </div>
 
             <div class="form-group u-mb-0 u-mt-16">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="closePhoneSettingsModal(); openQrLoginModal();">
                     <i class="fas fa-qrcode"></i> <?php echo t('my_phone.show_qr'); ?>
                 </button>
-                <small class="u-muted u-fs-11 u-mt-6" style="display: block;"><?php echo t('phone_settings.qr_help'); ?></small>
+                <small class="u-muted u-fs-11 u-mt-6 u-d-block"><?php echo t('phone_settings.qr_help'); ?></small>
             </div>
         </div>
     </div>

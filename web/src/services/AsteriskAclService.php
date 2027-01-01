@@ -373,29 +373,40 @@ class AsteriskAclService
         }
         $cleanReason = mb_substr($cleanReason, 0, 120);
 
-        $expiresAt = ($durationMin !== null && $durationMin > 0)
-            ? date('Y-m-d H:i:s', time() + min(43200, $durationMin) * 60)
-            : null;
+        $durationClamped = ($durationMin !== null && $durationMin > 0) ? min(43200, $durationMin) : null;
 
         $db = getDB();
-        $stmt = $db->prepare(
-            "INSERT INTO sys_asterisk_acl_blocks (ip_cidr, reason, source, failed_count, is_active, expires_at, created_by)
-             VALUES (?, ?, 'manual', 0, 1, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                reason = VALUES(reason),
-                source = 'manual',
-                is_active = 1,
-                expires_at = VALUES(expires_at),
-                created_by = VALUES(created_by)"
-        );
-        $stmt->execute([$normalized, $cleanReason, $expiresAt, $actorId]);
-
-        $id = (int) ($db->lastInsertId() ?: 0);
-        if ($id <= 0) {
-            $idStmt = $db->prepare('SELECT id FROM sys_asterisk_acl_blocks WHERE ip_cidr = ?');
-            $idStmt->execute([$normalized]);
-            $id = (int) $idStmt->fetchColumn();
+        if ($durationClamped !== null) {
+            $stmt = $db->prepare(
+                "INSERT INTO sys_asterisk_acl_blocks (ip_cidr, reason, source, failed_count, is_active, expires_at, created_by)
+                 VALUES (?, ?, 'manual', 0, 1, DATE_ADD(NOW(), INTERVAL ? MINUTE), ?)
+                 ON DUPLICATE KEY UPDATE
+                    reason = VALUES(reason),
+                    source = 'manual',
+                    is_active = 1,
+                    expires_at = VALUES(expires_at),
+                    created_by = VALUES(created_by)"
+            );
+            $stmt->execute([$normalized, $cleanReason, $durationClamped, $actorId]);
+        } else {
+            $stmt = $db->prepare(
+                "INSERT INTO sys_asterisk_acl_blocks (ip_cidr, reason, source, failed_count, is_active, expires_at, created_by)
+                 VALUES (?, ?, 'manual', 0, 1, NULL, ?)
+                 ON DUPLICATE KEY UPDATE
+                    reason = VALUES(reason),
+                    source = 'manual',
+                    is_active = 1,
+                    expires_at = NULL,
+                    created_by = VALUES(created_by)"
+            );
+            $stmt->execute([$normalized, $cleanReason, $actorId]);
         }
+
+        $rowStmt = $db->prepare('SELECT id, expires_at FROM sys_asterisk_acl_blocks WHERE ip_cidr = ?');
+        $rowStmt->execute([$normalized]);
+        $savedRow = $rowStmt->fetch(PDO::FETCH_ASSOC);
+        $id = (int) ($savedRow['id'] ?? ($db->lastInsertId() ?: 0));
+        $expiresAt = $savedRow['expires_at'] ?? null;
 
         markPendingSync('pjsip_acl', 'asterisk_acl', (string) $normalized, "ACL block: {$normalized}", 'create', $actorId);
 
@@ -467,7 +478,11 @@ class AsteriskAclService
             throw new \Exception(t('common.not_found'));
         }
         $db = getDB();
-        $st = $db->prepare("SELECT id, ip_cidr, is_active, expires_at FROM sys_asterisk_acl_blocks WHERE id = ?");
+        $st = $db->prepare(
+            "SELECT id, ip_cidr, is_active, expires_at,
+                    (expires_at IS NOT NULL AND expires_at <= NOW()) AS is_expired
+             FROM sys_asterisk_acl_blocks WHERE id = ?"
+        );
         $st->execute([$id]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -483,7 +498,7 @@ class AsteriskAclService
             if (self::isSafelisted($normalized)) {
                 throw new \Exception(sprintf(t('srv_acl.err_safelisted'), $normalized));
             }
-            if ($nextExpiresAt !== null && strtotime((string) $nextExpiresAt) <= time()) {
+            if ((int) ($row['is_expired'] ?? 0) === 1) {
                 $nextExpiresAt = null;
             }
         }
@@ -623,7 +638,7 @@ class AsteriskAclService
 
         $db = getDB();
         $existingStmt = $db->query(
-            "SELECT ip_cidr, is_active, source, failed_count, updated_at FROM sys_asterisk_acl_blocks"
+            "SELECT ip_cidr, is_active, source, failed_count, UNIX_TIMESTAMP(updated_at) AS updated_epoch FROM sys_asterisk_acl_blocks"
         );
         $existingByIp = [];
         $perIpMinEpoch = [];
@@ -631,11 +646,8 @@ class AsteriskAclService
             $ipKey = (string) $row['ip_cidr'];
             $existingByIp[$ipKey] = $row;
             // Respect manual unblock/disable timestamps so stale FailedACL entries do not immediately re-ban.
-            if ((int) ($row['is_active'] ?? 0) === 0 && !empty($row['updated_at'])) {
-                $unblockTs = strtotime((string) $row['updated_at']);
-                if ($unblockTs !== false) {
-                    $perIpMinEpoch[$ipKey] = $unblockTs;
-                }
+            if ((int) ($row['is_active'] ?? 0) === 0 && !empty($row['updated_epoch'])) {
+                $perIpMinEpoch[$ipKey] = (int) $row['updated_epoch'];
             }
         }
 
@@ -651,10 +663,10 @@ class AsteriskAclService
 
         $safelist ??= self::safelistEntries();
 
-        $expiresAt = date('Y-m-d H:i:s', $now + $durationMin * 60);
+        $expiresEpoch = $now + $durationMin * 60;
         $upsert = $db->prepare(
             "INSERT INTO sys_asterisk_acl_blocks (ip_cidr, reason, source, failed_count, is_active, expires_at, created_by)
-             VALUES (?, ?, 'auto_failed_reg', ?, 1, ?, NULL)
+             VALUES (?, ?, 'auto_failed_reg', ?, 1, FROM_UNIXTIME(?), NULL)
              ON DUPLICATE KEY UPDATE
                 reason = IF(source = 'manual' AND is_active = 1, reason, VALUES(reason)),
                 source = IF(source = 'manual' AND is_active = 1, 'manual', 'auto_failed_reg'),
@@ -676,7 +688,7 @@ class AsteriskAclService
             $prev = $existingByIp[$ip] ?? null;
             $wasActive = $prev && (int) ($prev['is_active'] ?? 0) === 1;
             $reason = "Failed registrations ({$count}/15m >= {$threshold})";
-            $upsert->execute([$ip, mb_substr($reason, 0, 120), $count, $expiresAt]);
+            $upsert->execute([$ip, mb_substr($reason, 0, 120), $count, $expiresEpoch]);
             if (!$wasActive) {
                 $changed = true;
             }

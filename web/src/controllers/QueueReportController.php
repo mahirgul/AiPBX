@@ -1,82 +1,157 @@
 <?php
 require_once __DIR__ . '/../repositories/QueueReportRepository.php';
+require_once __DIR__ . '/../repositories/QueueLogRepository.php';
 require_once __DIR__ . '/../services/QueueStats.php';
+require_once __DIR__ . '/../services/QueueLogSyncService.php';
 require_once __DIR__ . '/../services/ReportExport.php';
 
 /**
- * /queue-reports — Queue Report Centre: service level, queues, agents,
- * lost calls and call-backs, repeat callers, call notes.
+ * /queue-reports (and /queue-logs) — Queue Report Centre: service level,
+ * queues, agents, lost calls and call-backs, repeat callers, call notes,
+ * and per-call / raw event queue logs.
  */
 class QueueReportController extends BaseController
 {
-    public const TABS = ['overview', 'queues', 'agents', 'lost', 'repeat', 'notes'];
+    public const REPORT_TABS = ['overview', 'queues', 'agents', 'lost', 'repeat', 'notes'];
+    public const TABS = ['overview', 'queues', 'agents', 'lost', 'repeat', 'notes', 'logs'];
 
     public static function index(): void
     {
+        static::indexForDefaultTab('overview');
+    }
+
+    protected static function indexForDefaultTab(string $defaultTab = 'overview'): void
+    {
         requireLogin();
-        static::requireModule('queue_reports', 'view');
+        $canReports = hasModulePermission('queue_reports', 'view');
+        $canLogs = hasModulePermission('queue_logs', 'view');
+        if (!$canReports && !$canLogs) {
+            static::requireModule($defaultTab === 'logs' ? 'queue_logs' : 'queue_reports', 'view');
+        }
+
+        $allowedTabs = array_merge($canReports ? self::REPORT_TABS : [], $canLogs ? ['logs'] : []);
+        $requestedTab = trim((string) ($_GET['tab'] ?? $defaultTab));
+        $tab = in_array($requestedTab, $allowedTabs, true) ? $requestedTab : $allowedTabs[0];
+
+        if ($tab === 'logs') {
+            QueueLogSyncService::syncLatest();
+        }
 
         [$from, $to, $range, $startDate, $endDate] = static::period();
         $queues = QueueReportRepository::queues();
-        $queue = trim($_GET['queue'] ?? '');
+        $queue = trim((string) ($_GET['queue'] ?? ''));
         if (!isset($queues[$queue])) {
             $queue = '';
         }
-        $sl = max(5, min(300, intval($_GET['sl'] ?? 20)));
-        $tab = in_array($_GET['tab'] ?? '', self::TABS, true) ? $_GET['tab'] : 'overview';
+        $sl = (isset($_GET['sl']) && trim((string) $_GET['sl']) !== '')
+            ? QueueStats::clampSlaThreshold((int) $_GET['sl'])
+            : QueueStats::slaThreshold();
 
-        $calls = QueueReportRepository::calls($from, $to, $queue !== '' ? [$queue] : []);
+        $calls = $canReports ? QueueReportRepository::calls($from, $to, $queue !== '' ? [$queue] : []) : [];
         $agentNames = QueueReportRepository::agentNames();
 
         $data = [
             'tab' => $tab, 'range' => $range, 'start_date' => $startDate, 'end_date' => $endDate,
             'from' => $from, 'to' => $to, 'queue' => $queue, 'queues' => $queues, 'sl' => $sl,
+            'can_reports' => $canReports, 'can_logs' => $canLogs,
             'agent_names' => $agentNames,
-            'kpis' => QueueStats::kpis($calls, $sl),
+            'kpis' => $canReports ? QueueStats::kpis($calls, $sl) : null,
         ];
 
-        // Every tab shows the "not called back" tile, so it is always computed.
-        $lostCallers = array_column(array_filter($calls, fn($c) => !$c['answered'] && $c['lost'] !== ''), 'caller');
-        $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from, $to));
-        $data['unresolved'] = count(array_filter($lost, fn($l) => $l['resolved_at'] === null));
-
-        switch ($tab) {
-            case 'overview':
-                $data['dist'] = QueueStats::distribution($calls);
-                $data['buckets'] = QueueStats::waitBuckets($calls);
-                break;
-            case 'queues':
-                $data['by_queue'] = QueueStats::byQueue($calls, $sl);
-                break;
-            case 'agents':
-                $notes = QueueReportRepository::notes($from, $to);
-                $data['by_agent'] = QueueStats::byAgent($calls, QueueReportRepository::ringMisses($from, $to, $queue !== '' ? [$queue] : []),
-                    QueueReportRepository::pauses($from, $to), $notes['per_agent']);
-                break;
-            case 'lost':
-                $data['lost'] = $lost;
-                break;
-            case 'repeat':
-                $data['repeat'] = QueueStats::repeatCallers($calls);
-                break;
-            case 'notes':
-                $data['notes'] = QueueReportRepository::notes($from, $to);
-                break;
+        $lost = [];
+        if ($canReports) {
+            // Every report tab shows the "not called back" tile; skip for queue_logs-only roles.
+            $lostCallers = array_column(array_filter($calls, fn($c) => !$c['answered'] && $c['lost'] !== ''), 'caller');
+            $lost = QueueStats::lostCalls($calls, QueueReportRepository::outgoingTo($lostCallers, $from, $to));
+            $data['unresolved'] = count(array_filter($lost, fn($l) => $l['resolved_at'] === null));
         }
 
         $format = ReportExport::requestedFormat($_GET['export'] ?? null);
-        if ($format !== null) {
-            // The export is the whole report, whatever tab is open.
-            $notes = QueueReportRepository::notes($from, $to);
-            $data['dist'] = QueueStats::distribution($calls);
-            $data['buckets'] = QueueStats::waitBuckets($calls);
-            $data['by_queue'] = QueueStats::byQueue($calls, $sl);
-            $data['by_agent'] = QueueStats::byAgent($calls, QueueReportRepository::ringMisses($from, $to, $queue !== '' ? [$queue] : []),
-                QueueReportRepository::pauses($from, $to), $notes['per_agent']);
-            $data['lost'] = $lost;
-            $data['repeat'] = QueueStats::repeatCallers($calls);
-            $data['notes'] = $notes;
-            ReportExport::send(static::exportDoc($data), $format, 'queue-report');
+
+        if ($tab === 'logs') {
+            $agent_map = QueueLogRepository::agentMap();
+            $event_filter = trim((string) ($_GET['event'] ?? ''));
+            $agent_filter = trim((string) ($_GET['agent'] ?? ''));
+            $search_query = trim((string) ($_GET['search'] ?? ''));
+            $view_mode = trim((string) ($_GET['view_mode'] ?? 'grouped'));
+            if ($view_mode !== 'raw') {
+                $view_mode = 'grouped';
+            }
+
+            if ($format !== null) {
+                $limit = ReportExport::rowLimit($format);
+                $all = QueueLogRepository::searchAndParse($from, $to, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, 1, $limit, $queue);
+                ReportExport::send(static::exportLogsDoc($all, $view_mode, $from, $to, array_filter([
+                    t('queue_reports.col_queue') => $queue !== '' ? ($queues[$queue] ?? $queue) : '',
+                    t('queue_logs.col_event') => $event_filter,
+                    t('queue_logs.col_agent') => $agent_filter,
+                    t('export.f_search') => $search_query,
+                ])), $format, 'queue-log');
+            }
+
+            $current_page = max(1, (int) ($_GET['page'] ?? 1));
+            $page_size = View::pageSize(50);
+            $result = QueueLogRepository::searchAndParse($from, $to, $event_filter, $agent_filter, $search_query, $agent_map, $view_mode, $current_page, $page_size, $queue);
+            $total_records = (int) ($result['total'] ?? count($result['logs']));
+            $total_pages = max(1, (int) ceil($total_records / $page_size));
+            if ($current_page > $total_pages) {
+                $current_page = $total_pages;
+            }
+            $user = getCurrentUser();
+            $can_listen_all = userHasRole('admin') || !empty($user['can_listen_recordings']);
+
+            $data += [
+                'can_listen_all' => $can_listen_all,
+                'user_ext' => (string) ($user['extension'] ?? ''),
+                'agent_map' => $agent_map,
+                'event_filter' => $event_filter,
+                'agent_filter' => $agent_filter,
+                'search_query' => $search_query,
+                'view_mode' => $view_mode,
+                'current_page' => $current_page,
+                'total_pages' => $total_pages,
+                'page_size' => $page_size,
+                'total_records' => $total_records,
+                'parsed_logs' => $result['logs'],
+            ];
+        } else {
+            switch ($tab) {
+                case 'overview':
+                    $data['dist'] = QueueStats::distribution($calls);
+                    $data['buckets'] = QueueStats::waitBuckets($calls);
+                    break;
+                case 'queues':
+                    $data['by_queue'] = QueueStats::byQueue($calls, $sl);
+                    break;
+                case 'agents':
+                    $notes = QueueReportRepository::notes($from, $to);
+                    $data['by_agent'] = QueueStats::byAgent($calls, QueueReportRepository::ringMisses($from, $to, $queue !== '' ? [$queue] : []),
+                        QueueReportRepository::pauses($from, $to), $notes['per_agent']);
+                    break;
+                case 'lost':
+                    $data['lost'] = $lost;
+                    break;
+                case 'repeat':
+                    $data['repeat'] = QueueStats::repeatCallers($calls);
+                    break;
+                case 'notes':
+                    $data['notes'] = QueueReportRepository::notes($from, $to);
+                    break;
+            }
+
+            if ($format !== null) {
+                // The export is the whole report, whatever report tab is open.
+                $notes = QueueReportRepository::notes($from, $to);
+                $data['dist'] = QueueStats::distribution($calls);
+                $data['buckets'] = QueueStats::waitBuckets($calls);
+                $data['by_queue'] = QueueStats::byQueue($calls, $sl);
+                $data['by_agent'] = QueueStats::byAgent($calls, QueueReportRepository::ringMisses($from, $to, $queue !== '' ? [$queue] : []),
+                    QueueReportRepository::pauses($from, $to), $notes['per_agent']);
+                $data['lost'] = $lost;
+                $data['repeat'] = QueueStats::repeatCallers($calls);
+                $data['notes'] = $notes;
+                ReportExport::send(static::exportDoc($data), $format, 'queue-report');
+            }
         }
 
         static::renderPage('queue_reports/index', $data, ['title' => t('queue_reports.title')]);
@@ -96,6 +171,8 @@ class QueueReportController extends BaseController
                 return [$today - 6 * 86400, $today + 86399, $range, $startDate, $endDate];
             case 'month':
                 return [$today - 29 * 86400, $today + 86399, $range, $startDate, $endDate];
+            case 'quarter':
+                return [$today - 89 * 86400, $today + 86399, $range, $startDate, $endDate];
             case 'custom':
                 $s = strtotime($startDate);
                 $e = strtotime($endDate);
@@ -214,6 +291,40 @@ class QueueReportController extends BaseController
                 [t('queue_reports.kpi_unresolved'), (string) ($d['unresolved'] ?? 0), t('queue_reports.kpi_unresolved_sub')],
             ],
             'sections' => $sections,
+        ];
+    }
+
+    protected static function exportLogsDoc(array $r, string $mode, int $from, int $to, array $filters): array
+    {
+        if ($mode === 'raw') {
+            $columns = [[t('queue_logs.col_date'), 'datetime'], [t('queue_logs.col_event'), 'text'], [t('queue_logs.col_queue'), 'text'],
+                [t('queue_logs.col_agent'), 'text'], [t('export.col_name'), 'text'], ['data1', 'text'], ['data2', 'text'], ['data3', 'text'], ['data4', 'text'], ['Call ID', 'text']];
+            $rows = array_map(fn($l) => [$l['timestamp'], $l['event'], $l['queue_name'], $l['agent_ext'], $l['agent_name'], $l['data1'], $l['data2'], $l['data3'], $l['data4'], $l['call_id']], $r['logs']);
+        } else {
+            $columns = [[t('queue_logs.col_date'), 'datetime'], [t('queue_logs.col_caller'), 'text'], [t('queue_logs.col_queue'), 'text'], [t('queue_logs.col_status'), 'text'],
+                [t('queue_logs.col_agent'), 'text'], [t('export.col_name'), 'text'], [t('queue_logs.col_hold_time'), 'dur'], [t('queue_logs.col_talk_time'), 'dur'],
+                [t('export.col_missed_rings'), 'int'], [t('export.col_recording'), 'text'], ['Call ID', 'text']];
+            $rows = array_map(fn($l) => [$l['start_ts'], $l['caller_num'], $l['queue_name'], $l['status_label'], $l['agent_ext'], $l['agent_name'], $l['hold_sec'], $l['talk_sec'],
+                $l['ring_no_answer_count'], !empty($l['has_recording']) ? t('common.yes') : '', $l['call_id']], $r['logs']);
+        }
+        return [
+            'title' => t('queue_logs.title'),
+            'period' => formatDate($from) . (date('Ymd', $from) !== date('Ymd', $to) ? ' – ' . formatDate($to) : ''),
+            'filters' => $filters,
+            'kpis' => [
+                [t('queue_logs.stat_entered'), (string) ($r['stat_total_enter'] ?? 0), ''],
+                [t('queue_logs.stat_connected'), (string) ($r['stat_connected'] ?? 0), ''],
+                [t('queue_logs.stat_abandoned'), (string) ($r['stat_abandon'] ?? 0), ''],
+                [t('queue_logs.stat_ring_no_answer'), (string) ($r['stat_ring_no_answer'] ?? 0), ''],
+                [t('queue_logs.stat_avg_wait'), ReportExport::format($r['avg_holdtime'] ?? 0, 'dur'), ''],
+                [t('export.avg_talk'), ReportExport::format($r['avg_talktime'] ?? 0, 'dur'), ''],
+            ],
+            'sections' => [[
+                'title' => t('queue_logs.title'),
+                'total' => (int) ($r['total'] ?? count($rows)),
+                'columns' => $columns,
+                'rows' => $rows,
+            ]],
         ];
     }
 }

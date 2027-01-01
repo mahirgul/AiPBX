@@ -262,7 +262,7 @@ function __syncFeatureCodesBody() {
                 $conf .= featureCodeRoleGateLines($allowed, "allowed_{$key}");
             }
             $conf .= " same => n,GotoIf(\$[\"\${TC_ID}\" = \"\"]?dnt_done)\n";
-            $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-\${TC_ID},s,1)}]?app-tc-toggle-\${TC_ID},s,1)\n";
+            $conf .= " same => n,GotoIf(\$[\${DIALPLAN_EXISTS(app-tc-toggle-run-\${TC_ID},s,1)}]?app-tc-toggle-run-\${TC_ID},s,1)\n";
             $conf .= " same => n(dnt_done),Playback(beep)\n";
             $conf .= " same => n,Hangup()\n\n";
             continue;
@@ -283,6 +283,30 @@ function __syncFeatureCodesBody() {
                 $conf .= " same => n,Playback(beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 $conf .= " same => n(dnd_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                break;
+
+            case 'dnd_on':
+                $conf .= featureCodeAuthExtLines('dnd_on_deny');
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php dnd_on \${FC_EXT} &)\n";
+                $conf .= " same => n,Answer()\n";
+                $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(dnd_on_deny),Answer()\n";
+                $conf .= " same => n,Playback(beep&beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                break;
+
+            case 'dnd_off':
+                $conf .= featureCodeAuthExtLines('dnd_off_deny');
+                $conf .= " same => n,System(/usr/local/bin/feature_code_action.php dnd_off \${FC_EXT} &)\n";
+                $conf .= " same => n,Answer()\n";
+                $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Wait(0.2)\n";
+                $conf .= " same => n,Playback(beep)\n";
+                $conf .= " same => n,Hangup()\n";
+                $conf .= " same => n(dnd_off_deny),Answer()\n";
                 $conf .= " same => n,Playback(beep&beep)\n";
                 $conf .= " same => n,Hangup()\n";
                 break;

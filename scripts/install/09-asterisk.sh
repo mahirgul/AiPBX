@@ -78,6 +78,9 @@ ODBCINI
 # read "user": the dialplan's UserEvent AiPBXInbound/AiPBXOutbound carry the numbers a call is
 # routed by to bin/call_events.php. A reload applies it; the daemon logs in again after it.
 cat > /etc/asterisk/manager.conf << MANAGER
+; Managed by AiPBX (rewritten on upgrade). Do not edit directly:
+; - Put safe [general] tuning options in PBX -> Advanced Configuration (pbx/user_manager.conf)
+; - Put custom AMI users and [general](+) listener overrides (e.g. bindaddr) in PBX -> Custom Configs (pbx/manager_custom.conf)
 [general]
 enabled = yes
 bindaddr = 127.0.0.1
@@ -417,6 +420,22 @@ if [[ -d /etc/needrestart ]]; then
 # Managed by AiPBX install.sh: never restart Asterisk automatically (drops calls).
 $nrconf{override_rc}{qr(^asterisk\.service$)} = 0;
 NR
+fi
+
+# Apply the Ed25519-signed Ubuntu 26.04 Asterisk PLC patch package (Debian #1151451 /
+# LP#2053070) on fresh installs or upgrades that already permit an Asterisk restart.
+# No-op on patched hosts, non-Ubuntu-26.04 hosts, or once Ubuntu ships an official SRU.
+if [[ -x /usr/local/sbin/aipbx-asterisk-plc ]] \
+    && (! is_upgrade || [[ "${AIPBX_ASTERISK_RESTART:-yes}" != no ]]); then
+    if APT_LOCK_WAIT="$APT_LOCK_WAIT" /usr/local/sbin/aipbx-asterisk-plc install --allow-calls; then
+        ok "Asterisk PLC package status: $(/usr/local/sbin/aipbx-asterisk-plc status 2>/dev/null || echo ok)"
+    else
+        warn "Ubuntu 26.04 Asterisk PLC fix could not be applied automatically. Manual install: sudo aipbx-asterisk-plc install"
+    fi
+fi
+if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
+    chown root:asterisk /etc/asterisk/cli_permissions.conf
+    chmod 0640 /etc/asterisk/cli_permissions.conf
 fi
 
 # A restart can fail although Asterisk comes up a moment later through the

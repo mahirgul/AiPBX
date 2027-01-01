@@ -16,10 +16,18 @@ class MeetingController extends BaseController
 
         $canEdit = hasModulePermission('meetings', 'edit');
         $canDelete = hasModulePermission('meetings', 'delete');
+        $userId = isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null;
+        $isAdmin = userHasRole('admin');
+        // Someone else's meeting is treated as missing: its PINs, guest link and invitations
+        // belong to its host (and to admins).
+        $mine = static function (int $meetingId) use ($userId, $isAdmin): ?array {
+            $m = $meetingId > 0 ? MeetingService::getMeeting($meetingId) : null;
+            return ($m && MeetingService::canManage($m, $userId, $isAdmin)) ? $m : null;
+        };
+        $notFound = ['success' => false, 'error' => t('meetings.err_not_found')];
 
         if (isset($_GET['ics'])) {
-            $meetingId = (int)$_GET['ics'];
-            $m = MeetingService::getMeeting($meetingId);
+            $m = $mine((int) $_GET['ics']);
             if ($m) {
                 $ics = MeetingService::generateIcs($m);
                 $safeRoom = (string) preg_replace('/[^0-9A-Za-z_-]/', '', (string) ($m['room_number'] ?? '')) ?: 'room';
@@ -32,37 +40,46 @@ class MeetingController extends BaseController
             }
         }
 
-        $userId = $_SESSION['user_id'] ?? null;
         $notices = static::handlePost([
-            'save_meeting' => function() use ($userId) {
+            'save_meeting' => function() use ($userId, $mine, $notFound) {
                 if (!static::verifyCsrf()) {
                     return ['success' => false, 'error' => t('common.invalid_csrf')];
                 }
                 static::requireModule('meetings', 'edit');
-                return MeetingService::saveMeeting($_POST, $userId ? (int)$userId : null);
+                $id = (int) ($_POST['id'] ?? 0);
+                if ($id > 0 && $mine($id) === null) {
+                    return $notFound;
+                }
+                return MeetingService::saveMeeting($_POST, $userId);
             },
-            'cancel_meeting' => function() use ($userId) {
+            'cancel_meeting' => function() use ($userId, $mine, $notFound) {
                 if (!static::verifyCsrf()) {
                     return ['success' => false, 'error' => t('common.invalid_csrf')];
                 }
                 static::requireModule('meetings', 'delete');
                 $meetingId = (int)($_POST['meeting_id'] ?? 0);
-                $ok = MeetingService::cancelMeeting($meetingId, $userId ? (int)$userId : null);
+                if ($mine($meetingId) === null) {
+                    return $notFound;
+                }
+                $ok = MeetingService::cancelMeeting($meetingId, $userId);
                 return $ok ? ['success' => true, 'message' => t('meetings.msg_cancelled')] : ['success' => false, 'error' => t('meetings.err_cancel_failed')];
             },
-            'add_invite' => function() {
+            'add_invite' => function() use ($mine, $notFound) {
                 if (!static::verifyCsrf()) {
                     return ['success' => false, 'error' => t('common.invalid_csrf')];
                 }
                 static::requireModule('meetings', 'edit');
                 $meetingId = (int)($_POST['meeting_id'] ?? 0);
+                if ($mine($meetingId) === null) {
+                    return $notFound;
+                }
                 $email = (string)($_POST['email'] ?? '');
                 $name = (string)($_POST['name'] ?? '');
                 return MeetingService::addInvite($meetingId, $email, $name);
             },
         ]);
 
-        $meetings = MeetingService::getMeetings();
+        $meetings = MeetingService::meetingsVisibleTo($userId, $isAdmin, userHasRole('read_only_admin'));
         $pageTitle = t('meetings.title');
 
         static::renderPage('meetings/index', [

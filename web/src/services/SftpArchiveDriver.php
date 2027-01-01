@@ -802,7 +802,9 @@ final class SftpArchiveDriver
         if (filter_var($bare, FILTER_VALIDATE_IP) !== false) {
             return self::isRestrictedIp($bare);
         }
-        return false;
+        // 0x7f000001 and the like: no address for PHP's resolvers, 127.0.0.1 for ssh.
+        require_once dirname(__DIR__) . '/core/ProxyTrust.php';
+        return ProxyTrust::isNonCanonicalIpv4($bare);
     }
 
     public static function isRestrictedIp(string $ip): bool
@@ -858,6 +860,10 @@ final class SftpArchiveDriver
             if (is_array($v4)) {
                 $ips = $v4;
             }
+        }
+        // A name with no address here is not checked, so it is not connected to either.
+        if ($ips === []) {
+            throw new RuntimeException('SFTP host name does not resolve.');
         }
         foreach ($ips as $addr) {
             if (self::isRestrictedIp($addr)) {

@@ -22,12 +22,14 @@ final class ReviewServiceChecksTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->spool . '/*/*/*') ?: [] as $f) {
-            unlink($f);
-        }
-        foreach (array_merge(glob($this->spool . '/*/*') ?: [], glob($this->spool . '/*') ?: [], [$this->spool]) as $d) {
-            if (is_dir($d)) {
-                rmdir($d);
+        if ($this->spool !== '' && str_starts_with($this->spool, sys_get_temp_dir() . '/aipbx-spool-')) {
+            foreach (glob($this->spool . '/*/*/*') ?: [] as $f) {
+                @unlink($f);
+            }
+            foreach (array_merge(glob($this->spool . '/*/*') ?: [], glob($this->spool . '/*') ?: [], [$this->spool]) as $d) {
+                if (is_dir($d)) {
+                    @rmdir($d);
+                }
             }
         }
         $db = getDB();

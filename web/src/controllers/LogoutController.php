@@ -19,6 +19,9 @@ class LogoutController extends BaseController
             require_once __DIR__ . '/../queue_helper.php';
             try {
                 $db = getDB();
+                // A call center agent's working time ends here.
+                require_once __DIR__ . '/../services/AgentShiftService.php';
+                AgentShiftService::end($db, (string) $ext);
                 $stmt = $db->query("SELECT queue_name FROM pbx_queues WHERE is_active = 1");
                 if ($stmt) {
                     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $qn) {
@@ -29,6 +32,8 @@ class LogoutController extends BaseController
                 if (empty(QueueHelper::staticQueuesOf($ext))) {
                     $stmt_pause = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
                     $stmt_pause->execute([$ext]);
+                    require_once __DIR__ . '/../services/LampService.php';
+                    LampService::refreshBreak((string) $ext);
                 }
             } catch (\Throwable $e) {
                 error_log("Logout queue cleanup failed: " . $e->getMessage());
@@ -66,6 +71,9 @@ class LogoutController extends BaseController
             error_log('Single Logout: ' . $e->getMessage()); // Signing out of AiPBX still works.
         }
 
+        if (class_exists('AuthReturnTo')) {
+            AuthReturnTo::clear();
+        }
         destroySessionAndCookie();
         static::redirect($providerLogout ?? '/login?signed_out=1');
     }

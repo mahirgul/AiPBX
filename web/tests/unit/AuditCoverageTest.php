@@ -72,4 +72,95 @@ final class AuditCoverageTest extends TestCase
         $this->assertSame(['audit-domain-test new role' => 'users'], $find('users'));
         $this->assertCount(2, $find(''));
     }
+
+    public function testAllActiveAuditDomainsAreFilterableAndTranslated(): void
+    {
+        $ctrlSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/controllers/AuditLogController.php');
+        preg_match('/\$audit_domains\s*=\s*array_merge\(PENDING_SYNC_DOMAIN_MAP,\s*\[(.*?)\]\);/s', $ctrlSrc, $m);
+        preg_match_all("/'([^']+)'\s*=>/", $m[1] ?? '', $dm);
+        $controllerDomains = array_unique(array_merge(array_keys(PENDING_SYNC_DOMAIN_MAP), $dm[1]));
+
+        $expectedDomains = [
+            'call_center', 'cc_board', 'my_phone', 'chat', 'pbx', 'asterisk',
+            'call_quality', 'settings', 'fail2ban', 'directory_sync', 'integrations',
+            'health', 'ha', 'backup', 'ai_models', 'ai_voicemail', 'ai_agents',
+            'ai_settings', 'ai-engineer', 'network', 'fax',
+        ];
+        foreach ($expectedDomains as $d) {
+            $this->assertContains($d, $controllerDomains, "Audit domain '{$d}' must appear in AuditLogController filter");
+        }
+
+        // Verify pending_sync domain keys exist in both en and tr
+        $en = require dirname(__DIR__, 2) . '/lang/en.php';
+        $tr = require dirname(__DIR__, 2) . '/lang/tr.php';
+        foreach (['voicemail', 'signaling', 'conferences', 'ring_groups', 'permissions', 'ai_engineer'] as $dom) {
+            $this->assertArrayHasKey('pending_sync.domain_' . $dom, $en);
+            $this->assertArrayHasKey('pending_sync.domain_' . $dom, $tr);
+        }
+    }
+
+    public function testFaxUnitToggleAndDeleteLogUnderFaxDomain(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/FaxSettingsService.php';
+        $db = getDB();
+        $db->exec("DELETE FROM sys_did_mappings WHERE did_extension = '88991'");
+        try {
+            $res = FaxSettingsService::saveAccount([
+                'csrf_token' => self::CSRF,
+                'department_name' => 'zzAuditFaxUnit',
+                'did_extension' => '88991',
+                'is_active' => 1,
+            ]);
+            $this->assertTrue($res['success'] ?? false, $res['error'] ?? '');
+            $id = (int) $db->query("SELECT id FROM sys_did_mappings WHERE did_extension = '88991'")->fetchColumn();
+            $this->assertGreaterThan(0, $id);
+
+            FaxSettingsService::toggleAccount(['csrf_token' => self::CSRF, 'did_id' => 'm' . $id]);
+            $toggleRow = $db->query("SELECT domain, entity_type, action FROM sys_audit_log WHERE domain = 'fax' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['domain' => 'fax', 'entity_type' => 'fax_unit', 'action' => 'update'], $toggleRow);
+
+            FaxSettingsService::deleteAccount(['csrf_token' => self::CSRF, 'did_id' => 'm' . $id]);
+            $delRow = $db->query("SELECT domain, entity_type, action FROM sys_audit_log WHERE domain = 'fax' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['domain' => 'fax', 'entity_type' => 'fax_unit', 'action' => 'delete'], $delRow);
+        } finally {
+            $db->exec("DELETE FROM sys_did_mappings WHERE did_extension = '88991'");
+        }
+    }
+
+    public function testToggleSystemUserWithoutExtensionWritesAuditLog(): void
+    {
+        $db = getDB();
+        $db->exec("DELETE FROM sys_users WHERE username = 'zz_audit_noext'");
+        try {
+            $db->exec("INSERT INTO sys_users (username, password_hash, full_name, email, role, is_active, is_device, token_epoch)
+                       VALUES ('zz_audit_noext', '', 'Audit NoExt User', 'noext@example.com', 'read_only_admin', 1, 0, 0)");
+            $id = (int) $db->lastInsertId();
+
+            $res = PBXHelper::toggleStatus('sys_users', $id, self::CSRF);
+            $this->assertTrue($res['success'] ?? false, $res['error'] ?? '');
+
+            $row = $db->query("SELECT domain, entity_type, entity_id, action FROM sys_audit_log WHERE domain = 'users' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['domain' => 'users', 'entity_type' => 'user', 'entity_id' => (string) $id, 'action' => 'update'], $row);
+        } finally {
+            $db->exec("DELETE FROM sys_users WHERE username = 'zz_audit_noext'");
+        }
+    }
+
+    public function testAiBindingSaveWritesAuditLogOnChange(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/services/ai/AiBindingService.php';
+        $db = getDB();
+        $db->exec("DELETE FROM ai_bindings WHERE feature = 'zz_audit_feature'");
+        try {
+            // Pre-seed an explicit binding and clear it via save() -> triggers change audit without requiring a live provider
+            $db->exec("INSERT INTO ai_bindings (feature, scope_ref, task, language, mode, model_ref_id, updated_at)
+                       VALUES ('zz_audit_feature', 'global', 'tts', 'default', 'explicit', 'local:piper-test', NOW())");
+
+            AiBindingService::save('zz_audit_feature', 'tts', '');
+            $row = $db->query("SELECT domain, entity_type, entity_id, action FROM sys_audit_log WHERE domain = 'ai_models' ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+            $this->assertSame(['domain' => 'ai_models', 'entity_type' => 'ai_binding', 'entity_id' => 'zz_audit_feature:tts', 'action' => 'update'], $row);
+        } finally {
+            $db->exec("DELETE FROM ai_bindings WHERE feature = 'zz_audit_feature'");
+        }
+    }
 }

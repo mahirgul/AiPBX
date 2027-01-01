@@ -29,7 +29,7 @@
         t('vmblast.col_members'),
         t('vmblast.col_announcement'),
         t('vmblast.col_mode'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($groups)): ?>
             <?php echo uiTableEmptyRow(6, t('vmblast.empty'), 'fa-inbox'); ?>
@@ -124,13 +124,15 @@
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('vmblast.announcement_label'); ?></label>
-                    <select name="announcement_id" id="modal_vmb_announcement" class="form-control">
-                        <option value="0"><?php echo t('vmblast.announcement_none'); ?></option>
-                        <?php foreach ($announcements as $ann): ?>
-                            <option value="<?php echo (int) $ann['id']; ?>"><?php echo htmlspecialchars($ann['title']); ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <label class="form-label" for="modal_vmb_announcement"><?php echo t('vmblast.announcement_label'); ?></label>
+                    <?php echo uiAudioPicker([
+                        'name' => 'announcement_id',
+                        'id' => 'modal_vmb_announcement',
+                        'announcements' => $announcements ?? [],
+                        'value_field' => 'id',
+                        'empty_option' => t('vmblast.announcement_none'),
+                        'empty_value' => '0',
+                    ]); ?>
                 </div>
 
                 <div class="u-grid-2 u-mt-10">

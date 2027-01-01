@@ -13,9 +13,14 @@ class SystemUpdateService
 {
     public const CHECK_FILE = '/var/lib/aipbx-system/update-check.json';
     public const STATUS_FILE = '/var/lib/aipbx-system/update-status.json';
+    public const CHANNEL_FILE = '/var/lib/aipbx-system/update-channel';
     public const APT_STATUS_FILE = '/var/lib/aipbx-system/apt-upgrade-status.json';
     public const POLICY_FILE = '/var/lib/aipbx-system/update-policy.json';
     public const AUTO_STATUS_FILE = '/var/lib/aipbx-system/auto-update-status.json';
+    public const REBOOT_REQUIRED_FILE = '/var/run/reboot-required';
+    public const REBOOT_PKGS_FILE = '/var/run/reboot-required.pkgs';
+    public const REBOOT_POLICY_FILE = '/var/lib/aipbx-system/reboot-policy.json';
+    public const REBOOT_STATUS_FILE = '/var/lib/aipbx-system/reboot-status.json';
     private const PAGE_TEST_FAILED = '/var/lib/aipbx-system/update-page-test-failed';
     public const LOG_FILE = '/var/log/aipbx/update.log';
     public const APT_LOG_FILE = '/var/log/aipbx/apt-upgrade.log';
@@ -24,6 +29,52 @@ class SystemUpdateService
     public static function currentVersion(): string
     {
         return AIPBX_VERSION;
+    }
+
+    /** Active release channel: 'stable' (default) or 'next' (nightly). */
+    public static function channel(?string $file = null): string
+    {
+        $path = $file ?? self::CHANNEL_FILE;
+        if (!is_file($path) || is_link($path) || !is_readable($path)) {
+            return 'stable';
+        }
+        $val = trim((string) @file_get_contents($path));
+        return $val === 'next' ? 'next' : 'stable';
+    }
+
+    /** Validate a requested update channel. */
+    public static function validateChannel(mixed $channel): ?string
+    {
+        if (!is_string($channel)) {
+            return null;
+        }
+        $c = trim($channel);
+        return ($c === 'stable' || $c === 'next') ? $c : null;
+    }
+
+    /** Switch the release channel ('stable' | 'next') via aipbx-priv and refresh check state. */
+    public static function setChannel(string $channel): array
+    {
+        $valid = self::validateChannel($channel);
+        if ($valid === null) {
+            return ['success' => false, 'error' => t('system_update.channel_invalid')];
+        }
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
+            return ['success' => false, 'error' => t('system_update.already_running')];
+        }
+        $res = PrivHelper::run(['update', 'channel', $valid]);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.channel_invalid')];
+        }
+        writeAuditLog(null, 'system', 'update_channel', 'Update channel changed to ' . $valid, 'update', $_SESSION['user_id'] ?? null);
+        $checkRes = self::check();
+        return [
+            'success' => true,
+            'channel' => $valid,
+            'message' => t('system_update.channel_saved'),
+            'check'   => $checkRes['check'] ?? self::lastCheck(),
+            'check_warning' => $checkRes['success'] ? '' : (string) ($checkRes['error'] ?? ''),
+        ];
     }
 
     /** Result of the last version check (daily cron or "Check for updates"). */
@@ -227,6 +278,174 @@ class SystemUpdateService
         return $st !== null && ($st['state'] ?? '') === 'running';
     }
 
+    /** Does the OS currently require a server reboot (/var/run/reboot-required)? */
+    public static function rebootRequired(?string $file = null): bool
+    {
+        $path = $file ?? self::REBOOT_REQUIRED_FILE;
+        return is_file($path) && !is_link($path);
+    }
+
+    /**
+     * Packages that triggered /var/run/reboot-required (bounded, sanitized list).
+     *
+     * @return list<string>
+     */
+    public static function rebootPackages(?string $file = null): array
+    {
+        $path = $file ?? self::REBOOT_PKGS_FILE;
+        if (!is_file($path) || is_link($path) || !is_readable($path)) {
+            return [];
+        }
+        $raw = (string) @file_get_contents($path, false, null, 0, 8192);
+        $pkgs = [];
+        foreach (preg_split('/\r?\n/', $raw) ?: [] as $line) {
+            $name = trim($line);
+            if ($name !== '' && preg_match('/^[A-Za-z0-9][A-Za-z0-9.+:~-]{0,127}$/D', $name) === 1) {
+                $pkgs[$name] = true;
+                if (count($pkgs) >= 10) {
+                    break;
+                }
+            }
+        }
+        return array_keys($pkgs);
+    }
+
+    /** @return array{mode:string,hour:int,minute:int,weekday:int,calls_policy:string} */
+    public static function defaultRebootPolicy(): array
+    {
+        return [
+            'mode'         => 'disabled',
+            'hour'         => 4,
+            'minute'       => 0,
+            'weekday'      => 0,
+            'calls_policy' => 'skip',
+        ];
+    }
+
+    /** @return array{mode:string,hour:int,minute:int,weekday:int,calls_policy:string} */
+    public static function rebootPolicy(?string $file = null): array
+    {
+        $data = self::readJson($file ?? self::REBOOT_POLICY_FILE);
+        return self::validateRebootPolicy(is_array($data) ? $data : []) ?? self::defaultRebootPolicy();
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array{mode:string,hour:int,minute:int,weekday:int,calls_policy:string}|null
+     */
+    public static function validateRebootPolicy(array $data): ?array
+    {
+        $mode = $data['mode'] ?? null;
+        if (!is_string($mode) || !in_array($mode, ['disabled', 'once', 'daily', 'weekly'], true)) {
+            return null;
+        }
+        $callsPolicy = $data['calls_policy'] ?? 'skip';
+        if (!is_string($callsPolicy) || !in_array($callsPolicy, ['skip', 'wait'], true)) {
+            return null;
+        }
+
+        if ((!isset($data['hour']) || !isset($data['minute'])) && isset($data['time'])) {
+            if (!is_string($data['time']) || preg_match('/^([01]?[0-9]|2[0-3]):([0-5][0-9])$/D', trim($data['time']), $m) !== 1) {
+                return null;
+            }
+            $data['hour'] = (int) $m[1];
+            $data['minute'] = (int) $m[2];
+        }
+
+        $limits = ['hour' => [0, 23], 'minute' => [0, 59], 'weekday' => [0, 6]];
+        $values = [];
+        foreach ($limits as $key => [$min, $max]) {
+            $value = $data[$key] ?? null;
+            if ((!is_int($value) && !is_string($value)) || preg_match('/^[0-9]{1,2}$/D', (string) $value) !== 1
+                || (int) $value < $min || (int) $value > $max) {
+                return null;
+            }
+            $values[$key] = (int) $value;
+        }
+
+        return [
+            'mode'         => $mode,
+            'hour'         => $values['hour'],
+            'minute'       => $values['minute'],
+            'weekday'      => $values['weekday'],
+            'calls_policy' => $callsPolicy,
+        ];
+    }
+
+    /**
+     * Save scheduled automatic reboot policy via aipbx-priv.
+     *
+     * @param array<string, mixed> $input
+     * @return array{success:bool,error?:string,message?:string,reboot_policy?:array<string,mixed>}
+     */
+    public static function saveRebootPolicy(array $input): array
+    {
+        $valid = self::validateRebootPolicy($input);
+        if ($valid === null) {
+            return ['success' => false, 'error' => t('system_update.reboot_policy_invalid')];
+        }
+        $args = [
+            'update',
+            'reboot-policy',
+            $valid['mode'],
+            (string) $valid['hour'],
+            (string) $valid['minute'],
+            (string) $valid['weekday'],
+            $valid['calls_policy'],
+        ];
+        $res = PrivHelper::run($args);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.reboot_policy_invalid')];
+        }
+        writeAuditLog(null, 'system', 'reboot_policy', 'Scheduled server reboot policy updated (' . $valid['mode'] . ')', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('system_update.reboot_policy_saved'), 'reboot_policy' => $valid];
+    }
+
+    /** Status of the last/active server reboot request (ignores stale pre-boot entries). */
+    public static function rebootStatus(?string $file = null, ?int $bootEpoch = null): ?array
+    {
+        $status = self::readJson($file ?? self::REBOOT_STATUS_FILE);
+        if ($status === null) {
+            return null;
+        }
+        $updatedAt = strtotime((string) ($status['updated_at'] ?? ''));
+        if ($bootEpoch === null && is_readable('/proc/uptime')) {
+            $upRaw = trim((string) @file_get_contents('/proc/uptime'));
+            $upSec = (int) floor((float) explode(' ', $upRaw)[0]);
+            if ($upSec > 0) {
+                $bootEpoch = time() - $upSec;
+            }
+        }
+        if ($updatedAt !== false && $bootEpoch !== null && $updatedAt < $bootEpoch) {
+            return null;
+        }
+        return $status;
+    }
+
+    /** Whether a scheduled or manual server reboot is currently waiting for calls or executing. */
+    public static function isRebootActive(?string $rebootStatusFile = null): bool
+    {
+        $st = self::rebootStatus($rebootStatusFile);
+        return is_array($st) && in_array((string) ($st['state'] ?? ''), ['waiting', 'rebooting'], true);
+    }
+
+    /** Trigger an immediate server reboot when /var/run/reboot-required is present. */
+    public static function rebootNow(?string $rebootFile = null): array
+    {
+        if (!self::rebootRequired($rebootFile)) {
+            return ['success' => false, 'error' => t('system_update.reboot_not_required')];
+        }
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
+            return ['success' => false, 'error' => t('system_update.already_running')];
+        }
+        $res = PrivHelper::run(['update', 'reboot']);
+        if (!$res['success']) {
+            return ['success' => false, 'error' => $res['output'] ?: t('system_update.reboot_failed')];
+        }
+        writeAuditLog(null, 'system', 'server_reboot', 'Server reboot initiated from System Update', 'update', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => t('system_update.reboot_started')];
+    }
+
     /** Last lines of the scheduled update log. */
     public static function autoLogTail(int $lines = 80): string
     {
@@ -278,7 +497,7 @@ class SystemUpdateService
     /** Starts the update in the background. */
     public static function start(string $calls = 'wait'): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $args = ['update', 'start'];
@@ -294,7 +513,7 @@ class SystemUpdateService
     /** Starts OS package upgrade (apt-get update && apt-get upgrade) in the background. */
     public static function startAptUpgrade(): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'apt-upgrade']);
@@ -308,7 +527,7 @@ class SystemUpdateService
     /** Starts configured scheduled updates immediately in the background. */
     public static function startAutoRun(): array
     {
-        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning()) {
+        if (self::isRunning() || self::isAptRunning() || self::isAutoRunning() || self::isRebootActive()) {
             return ['success' => false, 'error' => t('system_update.already_running')];
         }
         $res = PrivHelper::run(['update', 'auto-run']);

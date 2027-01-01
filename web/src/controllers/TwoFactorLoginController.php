@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../services/TwoFactorService.php';
+require_once __DIR__ . '/../core/AuthReturnTo.php';
 
 /**
  * Second sign-in step (/login-2fa): the TOTP code or a single-use recovery code after
@@ -60,6 +61,7 @@ class TwoFactorLoginController extends BaseController
             // code without limit. The same IP/user lockout as the web login.
             if ($action !== 'cancel' && checkBruteForceLockout($clientIp, $user['username'])) {
                 $clearPending();
+                AuthReturnTo::clear();
                 notify(t('login.too_many_attempts'), 'danger');
                 static::redirect('/login');
                 return;
@@ -68,6 +70,7 @@ class TwoFactorLoginController extends BaseController
                 $error = t('login.csrf_error');
             } elseif ($action === 'cancel') {
                 $clearPending();
+                AuthReturnTo::clear();
                 static::redirect('/login');
                 return;
             } else {
@@ -157,7 +160,7 @@ class TwoFactorLoginController extends BaseController
                         writeAuditLog('security', 'sys_users', (string)$user['id'], "User '{$user['username']}' signed in with 2FA.", 'two_factor_login', (int)$user['id']);
                     }
 
-                    static::redirect(roleHomePath($user['role']));
+                    static::redirect(AuthReturnTo::consume(roleHomePath($user['role']), $user));
                     return;
                 } else {
                     if (function_exists('logLoginAttempt')) {
@@ -168,6 +171,7 @@ class TwoFactorLoginController extends BaseController
                     $_SESSION['pending_2fa_failures'] = ($_SESSION['pending_2fa_failures'] ?? 0) + 1;
                     if ($_SESSION['pending_2fa_failures'] >= 5) {
                         $clearPending();
+                        AuthReturnTo::clear();
                         notify(t('login_2fa.too_many_failures'), 'danger');
                         static::redirect('/login');
                         return;

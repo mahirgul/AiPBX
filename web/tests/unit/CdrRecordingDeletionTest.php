@@ -112,4 +112,87 @@ final class CdrRecordingDeletionTest extends TestCase
         $this->assertFalse($deleted, 'Non-admin user must not delete a linkedid containing an answered sibling leg belonging to another extension');
         $this->assertSame(2, (int) $db->query("SELECT COUNT(*) FROM asteriskcdr WHERE linkedid = '{$linked}'")->fetchColumn());
     }
+
+    public function testUnwritableLocalRecordingLeavesJobImmediatelyDueWithoutBackoff(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('Root bypasses directory write permission checks');
+        }
+        if (!is_dir(MONITOR_STORAGE_PATH) || !is_writable(MONITOR_STORAGE_PATH)) {
+            $this->markTestSkipped('MONITOR_STORAGE_PATH not writable in test environment');
+        }
+        $db = getDB();
+        $subDir = rtrim(MONITOR_STORAGE_PATH, '/') . '/zz-del-ro-' . bin2hex(random_bytes(4));
+        mkdir($subDir, 0755);
+        $recPath = $subDir . '/call.wav';
+        file_put_contents($recPath, str_repeat('R', 128));
+        chmod($subDir, 0555);
+        clearstatcache(true, $subDir);
+        $linked = 'zz-del-ro-link';
+        $id = 0;
+
+        try {
+            $db->prepare("INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, duration, billsec, disposition, amaflags, accountcode, uniqueid, linkedid, userfield)
+                VALUES (NOW(), '\"100\" <100>', '100', '200', 'from-internal', 'PJSIP/100-01', 'PJSIP/200-01', 'Dial', '', 20, 15, 'ANSWERED', 3, '100', 'zz-del-ro-u1', ?, ?)")
+                ->execute([$linked, $recPath]);
+            $id = (int) $db->lastInsertId();
+
+            CdrRecordingDeletion::enqueue($db, $id, $linked, 1);
+            $this->assertFalse(CdrRecordingDeletion::process($db, $id));
+
+            $row = $db->query("SELECT attempts, next_attempt_at <= NOW() AS is_due FROM cdr_recording_deletions WHERE cdr_id = {$id}")->fetch(PDO::FETCH_ASSOC);
+            $this->assertIsArray($row);
+            $this->assertSame(0, (int) $row['attempts'], 'Unwritable local spool dir must not increment attempts');
+            $this->assertSame(1, (int) $row['is_due'], 'Job must remain immediately due for the privileged worker');
+            $this->assertFileExists($recPath);
+
+            // Once writable (simulating the root worker), the job finishes cleanly.
+            chmod($subDir, 0755);
+            clearstatcache(true, $subDir);
+            $this->assertTrue(CdrRecordingDeletion::process($db, $id));
+            $this->assertFileDoesNotExist($recPath);
+            $this->assertSame(0, (int) $db->query("SELECT COUNT(*) FROM cdr_recording_deletions WHERE cdr_id = {$id}")->fetchColumn());
+        } finally {
+            @chmod($subDir, 0755);
+            if (is_file($recPath)) {
+                @unlink($recPath);
+            }
+            if (is_dir($subDir)) {
+                @rmdir($subDir);
+            }
+            if ($id > 0) {
+                $db->exec("DELETE FROM cdr_recording_deletions WHERE cdr_id = {$id}");
+                $db->exec("DELETE FROM asteriskcdr WHERE id = {$id}");
+            }
+        }
+    }
+
+    public function testDeferAfterErrorRecordsLastErrorAndAdvancesNextAttempt(): void
+    {
+        $db = getDB();
+        $linked = 'zz-del-corrupt-json';
+        $db->prepare("INSERT INTO asteriskcdr (calldate, clid, src, dst, dcontext, channel, dstchannel, lastapp, lastdata, duration, billsec, disposition, amaflags, accountcode, uniqueid, linkedid, userfield)
+            VALUES (NOW(), '\"100\" <100>', '100', '200', 'from-internal', 'PJSIP/100-01', 'PJSIP/200-01', 'Dial', '', 10, 5, 'ANSWERED', 3, '100', 'zz-del-err-u1', ?, '')")
+            ->execute([$linked]);
+        $id = (int) $db->lastInsertId();
+
+        CdrRecordingDeletion::enqueue($db, $id, $linked, 1);
+        $db->prepare('UPDATE cdr_recording_deletions SET recordings = ? WHERE cdr_id = ?')
+            ->execute(['{not valid json', $id]);
+
+        $caught = null;
+        try {
+            CdrRecordingDeletion::process($db, $id);
+        } catch (Throwable $e) {
+            $caught = $e;
+            CdrRecordingDeletion::deferAfterError($db, $id, $e);
+        }
+
+        $this->assertInstanceOf(JsonException::class, $caught);
+        $row = $db->query("SELECT attempts, last_error, next_attempt_at > NOW() AS is_deferred FROM cdr_recording_deletions WHERE cdr_id = {$id}")->fetch(PDO::FETCH_ASSOC);
+        $this->assertIsArray($row);
+        $this->assertSame(1, (int) $row['attempts']);
+        $this->assertNotSame('', trim((string) $row['last_error']));
+        $this->assertSame(1, (int) $row['is_deferred'], 'Failed job must be deferred so the worker does not crash-loop');
+    }
 }

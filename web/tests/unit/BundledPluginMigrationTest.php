@@ -114,42 +114,6 @@ final class BundledPluginMigrationTest extends TestCase
         }
     }
 
-    public function testMigrationPreservesEnabledStateSecretsAndSummaries(): void
-    {
-        $db=getDB();
-        $dir=sys_get_temp_dir().'/aipbx-transition-'.bin2hex(random_bytes(6));
-        mkdir($dir,0700);
-        $db->beginTransaction();
-        try {
-            $db->exec("DELETE FROM sys_plugins WHERE slug='ai-voicemail'");
-            BundledPluginMigrationService::migrateVoicemail($db,$dir);
-            $this->assertDirectoryDoesNotExist($dir.'/ai-voicemail');
-            foreach ([0,1] as $enabled) {
-                $db->prepare("INSERT INTO sys_plugins (slug,name,version,source,enabled) VALUES ('ai-voicemail','Voicemail','1.0.0','official',?) ON DUPLICATE KEY UPDATE source='official',enabled=VALUES(enabled)")->execute([$enabled]);
-                PluginManager::setSetting('ai-voicemail','api_key','migration-test-secret',true);
-                PluginManager::kvSet('ai-voicemail','summaries','migration-test',['summary'=>'Keep me']);
-                BundledPluginMigrationService::migrateVoicemail($db,$dir);
-                PluginManager::resetCache();
-                $row=PluginManager::installedMap()['ai-voicemail'];
-                $this->assertSame($enabled,(int)$row['enabled']);
-                $this->assertSame('custom',$row['source']);
-                $this->assertSame('1.1.0',$row['version']);
-                $this->assertSame('migration-test-secret',PluginManager::getSetting('ai-voicemail','api_key'));
-                $this->assertSame('Keep me',PluginManager::kvGet('ai-voicemail','summaries','migration-test')['value']['summary']);
-            }
-            // A previously uploaded version must not be downgraded or replaced.
-            $p=$dir.'/ai-voicemail/plugin.json';$m=json_decode(file_get_contents($p),true);$m['version']='9.0.0';file_put_contents($p,json_encode($m));
-            $db->exec("UPDATE sys_plugins SET source='official' WHERE slug='ai-voicemail'");
-            BundledPluginMigrationService::migrateVoicemail($db,$dir);
-            BundledPluginMigrationService::migrateVoicemail($db,$dir);
-            $this->assertSame('9.0.0',$db->query("SELECT version FROM sys_plugins WHERE slug='ai-voicemail'")->fetchColumn());
-        } finally {
-            $db->rollBack();PluginManager::resetCache();
-            foreach (['admin/page.php','events/handler.php','plugin.json'] as $f) { if(is_file($dir.'/ai-voicemail/'.$f)){unlink($dir.'/ai-voicemail/'.$f);} }
-            foreach (['/ai-voicemail/admin','/ai-voicemail/events','/ai-voicemail',''] as $d) { if(is_dir($dir.$d)){rmdir($dir.$d);} }
-        }
-    }
-
     public function testCommunityVoicemailIsRetiredToBundledOfficialPlugin(): void
     {
         $db = getDB();

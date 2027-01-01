@@ -335,9 +335,15 @@ class OutboundNavigator:
         if not pcm:
             return ""
         try:
-            if str(cfg.get("stt_model") or "").startswith("cloud:") and cfg.get("stt_cloud"):
+            stt_model = str(cfg.get("stt_model") or "")
+            if stt_model.startswith("cloud:") and cfg.get("stt_cloud"):
                 pcm16k, _ = pcm16_from_wav(wav_bytes(pcm, SAMPLE_RATE))
                 return str(cloud_stt.transcribe(cfg["stt_cloud"], wav_bytes(pcm16k, 16000)) or "").strip()
+            if stt_model and not stt_model.startswith("cloud:") and getattr(self.calls, "manager", None) is not None:
+                lang = str(cfg.get("language") or "")
+                res = self.calls.manager.transcribe(stt_model, wav_bytes(pcm, SAMPLE_RATE), lang=lang)
+                text = res.get("text", "") if isinstance(res, dict) else str(res or "")
+                return str(text).strip()
         except Exception as e:
             log.debug("outbound transcribe failed: %s", e)
         return ""

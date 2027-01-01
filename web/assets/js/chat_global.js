@@ -92,6 +92,7 @@
                 try { evt = JSON.parse(line); } catch (_) { continue; }
                 st.listeners.forEach(fn => { try { fn(evt); } catch (_) {} });
                 if (evt.event === 'new_message' && evt.data) onMessage(evt.data);
+                else if (evt.event === 'external_message' && evt.data) onExternalMessage(evt.data);
                 else if (evt.event === 'messages_read' || evt.event === 'conversation_deleted') refreshUnreadSoon();
             }
         };
@@ -114,12 +115,13 @@
 
     // ---- new messages ------------------------------------------------------
     function preview(m) {
-        if (m.msg_type === 'text' || !m.msg_type) return String(m.message || '').slice(0, 120);
+        if (m.msg_type === 'text' || !m.msg_type || m.system_event === 'app_notice') return String(m.message || '').slice(0, 120);
         return __('js.chat_global.attachment') + (m.file_name ? ' ' + m.file_name : '');
     }
 
     function onMessage(m) {
-        if (!m || String(m.sender_ext) === st.ext || m.msg_type === 'system') {
+        // System messages stay quiet, except a notice from an app (PluginChat::notice).
+        if (!m || String(m.sender_ext) === st.ext || (m.msg_type === 'system' && m.system_event !== 'app_notice')) {
             refreshUnreadSoon();
             return;
         }
@@ -142,9 +144,36 @@
         }
     }
 
+    function onExternalMessage(d) {
+        if (!d) return;
+        const channel = String(d.channel || '').trim();
+        const threadId = String(d.thread_id || '').trim();
+        if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(channel)) return;
+        const viewingChannel = !document.hidden && window.location.pathname === '/apps/' + channel;
+        if (viewingChannel) return;
+        const who = String(d.title || channel);
+        const text = String(d.text || '').slice(0, 120);
+        if (window.notify) window.notify.info('💬 ' + __('js.chat_global.from', who) + (text ? ': ' + text : ''), 8000);
+        if (!onChatPage()) beep();
+        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+            try {
+                const safeTag = ('aipbx_ext_' + channel + '_' + threadId).replace(/[^A-Za-z0-9._:-]/g, '_');
+                const n = new Notification('💬 ' + __('js.chat_global.from', who), { body: text, icon: '/favicon.ico', tag: safeTag });
+                n.onclick = () => {
+                    window.focus();
+                    const href = '/apps/' + channel + (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(threadId) ? '?focus=' + encodeURIComponent(threadId) : '');
+                    if (typeof window.loadSPAPage === 'function') window.loadSPAPage(href, true);
+                    else window.location.href = href;
+                    n.close();
+                };
+            } catch (_) {}
+        }
+    }
+
     function openChat(m) {
         const conv = m && m.conversation_id ? st.convs.find(c => c.id === m.conversation_id) : null;
-        const isDirect = !conv || conv.type === 'direct';
+        const isAppNotice = !!(m && m.system_event === 'app_notice');
+        const isDirect = !isAppNotice && (!conv || conv.type === 'direct');
         // A page that can answer in place (the operator panel's mini chat) goes first for direct chats.
         if (isDirect && m && m.sender_ext && window.AiPBXChat && typeof window.AiPBXChat.openHandler === 'function'
             && window.AiPBXChat.openHandler(String(m.sender_ext))) return;

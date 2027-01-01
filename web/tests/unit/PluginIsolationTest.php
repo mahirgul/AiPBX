@@ -14,9 +14,12 @@ final class PluginIsolationTest extends TestCase
     private string $tmpRoot = '';
     /** @var list<resource> */
     private array $procs = [];
+    /** @var string|false */
+    private $prevCustomPluginsDir = false;
 
     protected function setUp(): void
     {
+        $this->prevCustomPluginsDir = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         $_SESSION['user_id'] = 1;
         $_SESSION['username'] = 'admin';
         $_SESSION['role'] = 'admin';
@@ -43,7 +46,11 @@ final class PluginIsolationTest extends TestCase
         $this->procs = [];
         PluginManager::$socketClient = null;
         PrivHelper::$fake = null;
-        putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        if ($this->prevCustomPluginsDir === false || $this->prevCustomPluginsDir === '') {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        } else {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $this->prevCustomPluginsDir);
+        }
         PluginManager::resetCache();
         try {
             $db = getDB();

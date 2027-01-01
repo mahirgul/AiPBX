@@ -48,8 +48,10 @@ final class CustomConfigServiceTest extends TestCase
         $bad2 = CustomConfigService::save('pjsip', "#exec /bin/sh\n", 'custom-cfg-csrf');
         $this->assertFalse($bad2['success']);
 
-        // The administrator's choice: AMI users and the like are allowed, the portal's own AMI login is not.
-        $this->assertNull(CustomConfigService::validateContent("[crm]\nsecret=x\nread=all\nwrite=all\n", 'manager'));
+        // The administrator's choice: AMI users and [general](+) bindaddr overrides are allowed, the portal's own AMI login is not.
+        $this->assertNull(CustomConfigService::validateContent("[general](+)\nbindaddr = 0.0.0.0\n\n[crm]\nsecret=x\nread=all\nwrite=all\n", 'manager'));
+        $this->assertSame('manager reload', CustomConfigService::FILES['manager']['reload']);
+        $this->assertSame('logger reload', CustomConfigService::FILES['logger']['reload']);
         $this->assertNull(CustomConfigService::validateContent("[general]\nmailcmd=/usr/sbin/sendmail -t\n", 'voicemail'));
         if (defined('AMI_USER') && AMI_USER !== '') {
             $this->assertNotNull(CustomConfigService::validateContent('[' . AMI_USER . "]\nsecret=x\n", 'manager'));

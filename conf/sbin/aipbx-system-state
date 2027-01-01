@@ -265,6 +265,9 @@ def backup_due(now, root=ROOT, previous_minute=None):
 
 
 UPDATE_POLICY = 'update-policy.json'
+UPDATE_CHANNEL = 'update-channel'
+REBOOT_POLICY = 'reboot-policy.json'
+REBOOT_STATUS = 'reboot-status.json'
 DEFAULT_UPDATE_POLICY = {
     'frequency': 'disabled',
     'hour': 3,
@@ -276,6 +279,13 @@ DEFAULT_UPDATE_POLICY = {
     'update_plugins': 0,
     'calls_policy': 'skip',
     'auto_reload': 1,
+}
+DEFAULT_REBOOT_POLICY = {
+    'mode': 'disabled',
+    'hour': 4,
+    'minute': 0,
+    'weekday': 0,
+    'calls_policy': 'skip',
 }
 
 
@@ -305,6 +315,92 @@ def save_update_policy(policy, gid, root=ROOT):
     with (root / 'private' / 'update-policy.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         atomic(path, json.dumps(policy).encode(), gid)
+
+
+def update_channel(value):
+    if value not in ('stable', 'next'):
+        raise ValueError('invalid update channel')
+    return value
+
+
+def save_update_channel(channel, gid, root=ROOT):
+    channel = update_channel(channel)
+    path = root / UPDATE_CHANNEL
+    with (root / 'private' / 'update-channel.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        atomic(path, f"{channel}\n".encode(), gid)
+
+
+def reboot_policy(args):
+    mode, hour, minute, weekday, calls_policy = args
+    if mode not in ('disabled', 'once', 'daily', 'weekly'):
+        raise ValueError('invalid reboot mode')
+    if calls_policy not in ('skip', 'wait'):
+        raise ValueError('invalid reboot calls policy')
+    fields = {
+        'hour': (hour, 0, 23),
+        'minute': (minute, 0, 59),
+        'weekday': (weekday, 0, 6),
+    }
+    policy = {'mode': mode, 'calls_policy': calls_policy}
+    for key, (value, lower, upper) in fields.items():
+        if not re.fullmatch(r'[0-9]{1,2}', value) or not lower <= int(value) <= upper:
+            raise ValueError('invalid reboot policy number')
+        policy[key] = int(value)
+    return policy
+
+
+def save_reboot_policy(policy, gid, root=ROOT):
+    path = root / REBOOT_POLICY
+    with (root / 'private' / 'reboot-policy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        atomic(path, json.dumps(policy).encode(), gid)
+
+
+def disarm_reboot_policy(gid, root=ROOT):
+    path = root / REBOOT_POLICY
+    with (root / 'private' / 'reboot-policy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            loaded = json.loads(path.read_text())
+            policy = {**DEFAULT_REBOOT_POLICY, **(loaded if isinstance(loaded, dict) else {})}
+        except (FileNotFoundError, ValueError):
+            policy = dict(DEFAULT_REBOOT_POLICY)
+        policy['mode'] = 'disabled'
+        atomic(path, json.dumps(policy).encode(), gid)
+
+
+def reboot_due(now, root=ROOT, previous_minute=None, reboot_required=None):
+    if reboot_required is None:
+        reboot_required = Path('/var/run/reboot-required').is_file()
+    if not reboot_required:
+        return False
+    try:
+        loaded = json.loads((root / REBOOT_POLICY).read_text())
+        policy = {**DEFAULT_REBOOT_POLICY, **(loaded if isinstance(loaded, dict) else {})}
+    except (FileNotFoundError, ValueError):
+        policy = dict(DEFAULT_REBOOT_POLICY)
+    mode = policy.get('mode', 'disabled')
+    if mode not in ('once', 'daily', 'weekly'):
+        return False
+    freq = 'daily' if mode == 'once' else mode
+    return _schedule_due({**policy, 'frequency': freq}, now, previous_minute)
+
+
+def save_reboot_status(args, gid, root=ROOT):
+    state_val, step, triggered_by = args
+    if state_val not in ('idle', 'waiting', 'rebooting', 'deferred', 'failed'):
+        raise ValueError('invalid reboot state')
+    if triggered_by not in ('manual', 'scheduled', 'none'):
+        raise ValueError('invalid reboot trigger')
+    clean_step = re.sub(r'[\x00-\x1f\x7f]', ' ', step).strip()[:200]
+    data = {
+        'state': state_val,
+        'step': clean_step,
+        'triggered_by': triggered_by,
+        'updated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+    }
+    atomic(root / REBOOT_STATUS, json.dumps(data, ensure_ascii=False).encode(), gid)
 
 
 def update_due(now, root=ROOT, previous_minute=None):
@@ -444,6 +540,26 @@ def main():
         policy = update_policy(args[1:])
         prepare()
         save_update_policy(policy, grp.getgrnam('www-data').gr_gid)
+    elif len(args) == 2 and args[0] == 'update-channel':
+        channel = update_channel(args[1])
+        prepare()
+        save_update_channel(channel, grp.getgrnam('www-data').gr_gid)
+    elif len(args) == 6 and args[0] == 'reboot-policy':
+        policy = reboot_policy(args[1:])
+        prepare()
+        save_reboot_policy(policy, grp.getgrnam('www-data').gr_gid)
+    elif args == ['reboot-disarm']:
+        prepare()
+        disarm_reboot_policy(grp.getgrnam('www-data').gr_gid)
+    elif (args == ['reboot-due']
+          or (len(args) == 2 and args[0] == 'reboot-due' and re.fullmatch(r'[0-9]{1,12}', args[1]))):
+        ref_ts = int(args[1]) if len(args) == 2 else int(time.time())
+        now = ref_ts // 60 * 60
+        due = reboot_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))
+        sys.exit(0 if due else 3)
+    elif len(args) == 4 and args[0] == 'reboot-status':
+        prepare()
+        save_reboot_status(args[1:], grp.getgrnam('www-data').gr_gid)
     elif args == ['update-due']:
         now = int(time.time()) // 60 * 60
         due = update_due(datetime.fromtimestamp(now), previous_minute=datetime.fromtimestamp(now - 60))

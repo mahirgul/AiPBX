@@ -325,17 +325,3 @@ function buildIvrDataStepsConf(PDO $db): string
     }
     return $conf;
 }
-
-function syncIvrDataSteps(): bool
-{
-    return withSyncLock('ivr_data_steps', '__syncIvrDataStepsBody');
-}
-
-function __syncIvrDataStepsBody(): bool
-{
-    $conf = buildIvrDataStepsConf(getDB());
-
-    return writeConfWithRollback('extensions_ivrdata.conf', $conf, function () {
-        AsteriskHelper::assertReloadsOk([AsteriskHelper::reloadDialplan()], t('sync.ctx_ivr_data'));
-    }, t('sync.ctx_ivr_data'));
-}

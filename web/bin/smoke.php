@@ -574,10 +574,10 @@ function check_conventions(): void
         }
     }
 
-    // 0c) No fixed inline styles in views: that is how every page came to differ. Allowed: display, which
-    //     scripts toggle, CSS custom-property declarations (--foo: val), and values PHP computes.
+    // 0c) No fixed inline styles in views, shared templates or layouts: that is how every page came to differ.
+    //     Allowed: display, which scripts toggle, CSS custom-property declarations (--foo: val), and values PHP computes.
     $n++;
-    foreach (glob(SMOKE_ROOT . '/templates/views/*/*.php') ?: [] as $f) {
+    foreach (glob(SMOKE_ROOT . '/templates/{views/*/,layouts/,}*.php', GLOB_BRACE) ?: [] as $f) {
         if (in_array(basename($f), ['lobby.php', 'try.php'], true) || basename(dirname($f)) === 'ui_kit') {
             continue;
         }

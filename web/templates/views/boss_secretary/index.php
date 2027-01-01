@@ -32,7 +32,7 @@ use PBX\Destinations\DestinationRegistry;
         t('boss_secretary.col_secretaries'),
         t('common.ring_strategy'),
         t('boss_secretary.col_timeout'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($groups)): ?>
                     <?php echo uiTableEmptyRow(7, t('boss_secretary.empty'), 'fa-user-tie'); ?>

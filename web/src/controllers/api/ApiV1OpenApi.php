@@ -38,6 +38,7 @@ final class ApiV1OpenApi
                 '/system/pending-sync'     => ['get' => ['summary' => 'List pending Asterisk configuration changes', 'tags' => ['System']]],
                 '/system/apply-sync'       => ['post' => ['summary' => 'Apply all pending Asterisk changes with automatic rollback', 'tags' => ['System']]],
                 '/system/audit-log'        => ['get' => ['summary' => 'List audit log records', 'tags' => ['System']]],
+                '/system/settings'         => ['get' => ['summary' => 'Read public system settings including cc_sla_threshold_seconds', 'tags' => ['System']], 'patch' => ['summary' => 'Update runtime system settings (e.g. cc_sla_threshold_seconds)', 'tags' => ['System']]],
                 '/users'                   => ['get' => ['summary' => 'List portal users', 'tags' => ['Users']], 'post' => ['summary' => 'Create user', 'tags' => ['Users']]],
                 '/users/{id}'              => ['get' => ['summary' => 'Get user', 'tags' => ['Users']], 'patch' => ['summary' => 'Update user', 'tags' => ['Users']], 'delete' => ['summary' => 'Delete user', 'tags' => ['Users']]],
                 '/roles'                   => ['get' => ['summary' => 'List roles and RBAC permissions', 'tags' => ['Users']]],

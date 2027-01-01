@@ -295,4 +295,72 @@ final class FaxAccountsTest extends TestCase
         $identity = FaxSettingsRepository::findActiveSenderIdentity('88801');
         $this->assertNotSame([], $identity, 'shared number with one active fax user must remain sendable');
     }
+
+    public function testPerUnitCoverPageSelectionAndSharedTemplates(): void
+    {
+        $prevMode = getSystemSetting('fax_cover_mode', 'off');
+        setSystemSetting('fax_cover_mode', 'off');
+        try {
+            // 1. Create shared cover template
+            $resTpl = FaxCoverService::saveSharedTemplate([
+                'csrf_token' => 'test',
+                'template_name' => 'zzAccountingCover',
+                'template_company' => 'Accounting Dept',
+                'template_notice' => 'Confidential Accounting',
+                'template_logo' => '1',
+            ]);
+            $this->assertTrue($resTpl['success'] ?? false, json_encode($resTpl));
+            $shared = array_values(array_filter(FaxCoverService::sharedTemplates(), static fn(array $t): bool => $t['name'] === 'zzAccountingCover'));
+            $this->assertCount(1, $shared);
+            $tplId = (int) $shared[0]['id'];
+
+            // 2. Assign shared template to a login-less fax unit (even while global mode is off)
+            $resUnit = $this->save([
+                'department_name' => 'zzUnitCoverTpl',
+                'did_extension' => '88801',
+                'fax_cover_choice' => 'tpl:' . $tplId,
+            ]);
+            $this->assertTrue($resUnit['success'] ?? false, json_encode($resUnit));
+
+            $policy = FaxCoverService::unitPolicyForSender('88801');
+            $this->assertSame('optional', $policy['mode'], 'unit with assigned cover template enables cover even when global is off');
+            $this->assertSame($tplId, $policy['template_id']);
+
+            $eff = FaxCoverService::effectiveSettingsFor([], 99999, 'fax_user', '88801');
+            $this->assertSame('Accounting Dept', $eff['company']);
+            $this->assertTrue($eff['logo']);
+            $this->assertTrue(FaxCoverService::wanted(['cover_enabled' => '1'], $eff));
+
+            // 3. Assign explicit 'required' and 'off' policies on fax user accounts
+            $resReq = $this->save([
+                'department_name' => 'zzUnitReq',
+                'did_extension' => '88802',
+                'username' => 'zzfaxreq',
+                'fax_cover_choice' => 'required',
+            ]);
+            $this->assertTrue($resReq['success'] ?? false, json_encode($resReq));
+            $reqPolicy = FaxCoverService::unitPolicyForSender('88802');
+            $this->assertSame('required', $reqPolicy['mode']);
+            $this->assertTrue(FaxCoverService::wanted([], FaxCoverService::effectiveSettingsFor([], 99999, 'fax_user', '88802')));
+
+            setSystemSetting('fax_cover_mode', 'required');
+            $resOff = $this->save([
+                'department_name' => 'zzUnitOff',
+                'did_extension' => '88803',
+                'username' => 'zzfaxoff',
+                'fax_cover_choice' => 'off',
+            ]);
+            $this->assertTrue($resOff['success'] ?? false, json_encode($resOff));
+            $offSettings = FaxCoverService::effectiveSettingsFor(['cover_enabled' => '1'], 99999, 'fax_user', '88803');
+            $this->assertSame('off', $offSettings['mode']);
+            $this->assertFalse(FaxCoverService::wanted(['cover_enabled' => '1'], $offSettings));
+
+            // 4. Deleting shared template cleans up unit reference safely
+            $del = FaxCoverService::deleteSharedTemplate(['csrf_token' => 'test', 'template_id' => $tplId]);
+            $this->assertTrue($del['success'] ?? false);
+            $this->assertNull(DBHelper::fetchColumn("SELECT fax_cover_template_id FROM sys_did_mappings WHERE did_extension = '88801'"));
+        } finally {
+            setSystemSetting('fax_cover_mode', $prevMode);
+        }
+    }
 }

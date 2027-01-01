@@ -11,10 +11,6 @@ require_once dirname(__DIR__) . '/services/TrunkService.php';
 require_once dirname(__DIR__) . '/services/AdvancedPjsipService.php';
 require_once __DIR__ . '/../sip_helper.php';
 
-function syncTrunk($trunk_id) {
-    return syncAllTrunks();
-}
-
 function syncAllTrunks() {
     return withSyncLock('trunks', '__syncAllTrunksBody');
 }

@@ -84,10 +84,6 @@ def _audio_stats(pcm: bytes) -> tuple[float, bool]:
     return rms, clipped
 
 
-def _rms(pcm: bytes) -> float:
-    return _audio_stats(pcm)[0]
-
-
 def pcm16_to_ulaw(pcm: bytes) -> bytes:
     """Converts 16-bit signed LE PCM bytes to 8-bit G.711 mu-law bytes."""
     n = len(pcm) // 2
@@ -226,16 +222,19 @@ _QWEN_VOICES = {
 _QWEN_VALID_VOICES = frozenset({"Chelsie", "Cherry", "Serena", "Ethan"})
 
 
-def _qwen_voice(voice_key: str) -> str:
+def _qwen_voice(voice_key: str, model: str = "") -> str:
     raw = str(voice_key or "").strip()
+    long_voice_model = "qwen-audio" in str(model or "").lower()   # qwen-audio-3.0/3.1 realtime: longanqian, ...
     if raw in _QWEN_VOICES:
-        return _QWEN_VOICES[raw]
+        return "longanqian" if long_voice_model else _QWEN_VOICES[raw]
     if raw in _QWEN_VALID_VOICES:
         return raw
     cap = raw.capitalize()
     if cap in _QWEN_VALID_VOICES:
         return cap
-    return "Chelsie"
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", raw):
+        return raw           # a voice name of a model with its own set (qwen-audio-3.0-realtime-plus)
+    return "longanqian" if long_voice_model else "Chelsie"
 
 
 def _gemini_supports_speech_lang(model: str) -> bool:
@@ -1353,7 +1352,7 @@ class RealtimeCall:
         provider = str(self.rc.get("provider") or "openai")
         is_qwen = provider == "qwen"
         use_pcm16 = _uses_pcm16_audio(self.rc)
-        voice = _qwen_voice(str(self.rc.get("voice") or "")) if is_qwen else str(self.rc.get("voice") or "alloy")
+        voice = _qwen_voice(str(self.rc.get("voice") or ""), str(self.rc.get("model") or "")) if is_qwen else str(self.rc.get("voice") or "alloy")
         cfg_vad = self.rc.get("vad") or {}
         vad = {
             "type": "server_vad",

@@ -24,7 +24,7 @@
             <div class="card-title"><i class="fas fa-volume-up u-primary"></i> <?php echo t('sounds.announcements_title'); ?></div>
             <div class="u-flex-gap">
                 <?php echo uiHelpButton('soundHelpBox'); ?>
-                <?php if (hasModulePermission('ai_tts', 'view')): ?>
+                <?php if (hasModulePermission('ai_tts', 'view') && PluginState::isEnabled('ai-tts')): ?>
                     <a href="/ai-tts" class="btn btn-secondary btn-sm">
                         <i class="fas fa-wand-magic-sparkles"></i> <?php echo t('sounds.btn_ai_tts'); ?>
                     </a>
@@ -116,7 +116,7 @@
             </div>
             <div class="u-flex-gap">
                 <?php echo uiHelpButton('mohHelpBox'); ?>
-                <?php if (hasModulePermission('ai_tts', 'view')): ?>
+                <?php if (hasModulePermission('ai_tts', 'view') && PluginState::isEnabled('ai-tts')): ?>
                     <a href="/ai-tts?tab=music" class="btn btn-secondary btn-sm">
                         <i class="fas fa-wand-magic-sparkles"></i> <?php echo t('sounds.btn_ai_moh'); ?>
                     </a>
@@ -140,30 +140,48 @@
             ['label' => t('sounds.col_mode'), 'class' => 'col-hide-mobile'],
             ['label' => t('sounds.col_sort'), 'class' => 'col-hide-mobile'],
             t('sounds.col_files'),
-            ['label' => '', 'class' => 'u-text-right'],
+            ['label' => t('common.actions'), 'class' => 'u-text-right'],
         ]); ?>
-                    <?php foreach ($moh_classes as $mc): ?>
+                    <?php foreach ($moh_classes as $mc):
+                        try {
+                            $mohTrackCount = count(SoundService::listMohTracks((string) $mc['name']));
+                        } catch (\Throwable $e) {
+                            $mohTrackCount = 0;
+                        }
+                        $mohCountTip = $mohTrackCount > 0 ? t('sounds.moh_view_tracks_tooltip') : t('sounds.moh_empty_class_tooltip');
+                    ?>
                         <tr>
-                            <td class="u-fw-700 u-primary">
-                                <i class="fas fa-compact-disc"></i> <?php echo htmlspecialchars($mc['name']); ?>
+                            <td class="u-fw-700 u-primary u-pointer" onclick="openMohTracksModal(<?php echo jsArg($mc['name']); ?>)">
+                                <i class="fas fa-compact-disc" aria-hidden="true"></i> <?php echo htmlspecialchars($mc['name']); ?>
                             </td>
-                            <td><code><?php echo htmlspecialchars($mc['directory']); ?></code></td>
-                            <td><span class="badge badge-info"><?php echo htmlspecialchars($mc['mode']); ?></span></td>
-                            <td><?php echo htmlspecialchars($mc['sort']); ?></td>
+                            <td class="col-hide-mobile"><code><?php echo htmlspecialchars($mc['directory']); ?></code></td>
+                            <td class="col-hide-mobile"><span class="badge badge-info"><?php echo htmlspecialchars($mc['mode']); ?></span></td>
+                            <td class="col-hide-mobile"><?php echo htmlspecialchars($mc['sort']); ?></td>
                             <td>
-                                <?php
-                                    $m_dir = $mc['directory'];
-                                    $files = is_dir($m_dir) ? glob($m_dir . '/*.{wav,mp3,gsm,alaw,ulaw}', GLOB_BRACE) : [];
-                                    echo count($files) . ' ' . t('sounds.track_count_suffix');
-                                ?>
+                                <button type="button"
+                                        class="btn btn-sm keep-label <?php echo $mohTrackCount > 0 ? 'btn-secondary' : 'btn-outline-warning'; ?>"
+                                        data-moh-count-btn="<?php echo h($mc['name']); ?>"
+                                        onclick="openMohTracksModal(<?php echo jsArg($mc['name']); ?>)"
+                                        data-tip="<?php echo h($mohCountTip); ?>"
+                                        aria-label="<?php echo h($mohCountTip); ?>">
+                                    <i class="fas <?php echo $mohTrackCount > 0 ? 'fa-music' : 'fa-exclamation-triangle'; ?>" aria-hidden="true"></i>
+                                    <span data-moh-count-text="<?php echo h($mc['name']); ?>"><?php echo $mohTrackCount . ' ' . h(t('sounds.track_count_suffix')); ?></span>
+                                </button>
                             </td>
                             <td class="u-text-right u-nowrap">
-                                <button class="btn btn-icon btn-secondary btn-sm" onclick="openMohUploadModal(<?php echo jsArg($mc['name']); ?>)" title="<?php echo t('sounds.upload_music_tooltip'); ?>">
-                                    <i class="fas fa-upload"></i>
-                                </button>
-                                <?php if ($mc['name'] !== 'default'): ?>
-                                    <?php echo uiDeleteForm($mc['id'], 'moh_id', 'delete_moh_class', sprintf(t('sounds.delete_moh_confirm'), $mc['name']), t('sounds.delete'), 'fa-trash-alt', [], 'display:inline; margin-left: 4px;'); ?>
-                                <?php endif; ?>
+                                <div class="table-actions-cell">
+                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="openMohTracksModal(<?php echo jsArg($mc['name']); ?>)" data-tip="<?php echo h(t('sounds.moh_view_tracks_tooltip')); ?>" aria-label="<?php echo h(t('sounds.moh_view_tracks_tooltip')); ?>">
+                                        <i class="fas fa-list-ul" aria-hidden="true"></i>
+                                    </button>
+                                    <?php if (hasModulePermission('sounds', 'edit')): ?>
+                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="openMohUploadModal(<?php echo jsArg($mc['name']); ?>)" data-tip="<?php echo h(t('sounds.upload_music_tooltip')); ?>" aria-label="<?php echo h(t('sounds.upload_music_tooltip')); ?>">
+                                            <i class="fas fa-upload" aria-hidden="true"></i>
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if ($mc['name'] !== 'default'): ?>
+                                        <?php echo uiDeleteForm($mc['id'], 'moh_id', 'delete_moh_class', sprintf(t('sounds.delete_moh_confirm'), $mc['name']), t('sounds.delete'), 'fa-trash-alt'); ?>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -541,6 +559,39 @@ window.SOUND_PACKS_PAGE = <?php echo json_encode($sound_packs + [
     </div>
 </div>
 
+<!-- MOH Class Audio Tracks Modal -->
+<div class="modal-overlay" id="mohTracksModal">
+    <div class="modal-card u-maxw-720 u-maxh-90vh u-overflow-y-auto">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-music u-primary" aria-hidden="true"></i> <span id="mohTracksModalTitle"><?php echo h(t('sounds.moh_tracks_modal_title')); ?></span></h3>
+            <div class="u-flex-gap">
+                <?php if (hasModulePermission('sounds', 'edit')): ?>
+                    <button type="button" class="btn btn-icon btn-primary btn-sm" id="mohTracksUploadBtn" onclick="openMohUploadFromTracksModal()" data-tip="<?php echo h(t('sounds.upload_music_tooltip')); ?>" aria-label="<?php echo h(t('sounds.upload_music_tooltip')); ?>">
+                        <i class="fas fa-upload" aria-hidden="true"></i>
+                    </button>
+                <?php endif; ?>
+                <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeMohTracksModal()" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+        <div class="modal-body">
+            <?php echo uiTableOpen([
+                t('sounds.moh_col_file'),
+                ['label' => t('sounds.moh_col_size'), 'class' => 'col-hide-mobile'],
+                ['label' => t('sounds.moh_col_duration'), 'class' => 'col-hide-mobile'],
+                ['label' => t('common.actions'), 'class' => 'u-text-right'],
+            ], ['body_id' => 'mohTracksTbody', 'search' => false]); ?>
+                <?php echo uiTableEmptyRow(4, t('sounds.moh_tracks_empty'), 'fa-music'); ?>
+            <?php echo uiTableClose(); ?>
+        </div>
+    </div>
+</div>
+
+<script>
+window.SOUNDS_MOH_CAN_DELETE = <?php echo json_encode(hasModulePermission('sounds', 'delete')); ?>;
+window.SOUNDS_MOH_TRACK_SUFFIX = <?php echo json_encode(t('sounds.track_count_suffix')); ?>;
+</script>
 <script src="<?php echo asset('/assets/js/wavesurfer.min.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/destinations_helper.js'); ?>"></script>
 <script src="<?php echo asset('/assets/js/sounds.js'); ?>"></script>

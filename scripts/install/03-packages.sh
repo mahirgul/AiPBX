@@ -48,6 +48,9 @@ PACKAGES=(
   lame
   sox
   libsox-fmt-all
+  # Audio transcoding for outbound messaging voice notes (WhatsApp/Telegram/Messenger)
+  # and CDR AI recording conversion.
+  ffmpeg
   rsync
   age
   rclone

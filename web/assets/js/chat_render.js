@@ -13,6 +13,7 @@ function renderConversationsList() {
     conversations.forEach(c => {
         const isSelected = currentConvId === c.id;
         const isGroup = c.type === 'group';
+        const isApp = isAppNoticeConversation(c);
         const item = document.createElement('div');
         item.className = isSelected ? 'chat-list-item is-selected' : 'chat-list-item';
         item.onclick = () => openConversation(c);
@@ -24,7 +25,7 @@ function renderConversationsList() {
             } else {
                 avatarHtml = `
                     <div class="u-w-40 u-h-40 u-r-50pc u-bg-linear-gradient-135deg-6366f1-8b5cf6 u-c-fff u-d-flex u-ai-center u-jc-center u-fs-16 u-flex-shrink-0">
-                        <i class="fas fa-users"></i>
+                        <i class="fas ${isApp ? 'fa-bell' : 'fa-users'}"></i>
                     </div>
                 `;
             }
@@ -39,14 +40,17 @@ function renderConversationsList() {
         }
 
         const titleText = isGroup ? (c.title || __('js.chat.group')) : (c.target_name || c.target_ext);
-        const subtitleText = c.last_message_text || (isGroup ? `${c.member_count || 0} ${__('js.chat.members')}` : __('js.chat.started'));
+        const localizedSys = c.last_system_event
+            ? formatChatSystemEvent(c.last_system_event, c.last_system_meta, c.last_message_text, '')
+            : '';
+        const subtitleText = localizedSys || c.last_message_text || (isGroup ? `${c.member_count || 0} ${__('js.chat.members')}` : __('js.chat.started'));
 
         item.innerHTML = `
             ${avatarHtml}
             <div class="u-flex-1 u-minw-0">
                 <div class="u-d-flex u-jc-space-between u-ai-baseline">
                     <span class="u-fs-13-5 u-fw-600 u-text-main u-nowrap u-of-hidden u-text-overflow-ellipsis u-d-flex u-ai-center u-gap-6">
-                        ${isGroup ? '<i class="fas fa-users u-fs-11 u-c-6366f1"></i> ' : ''}${escapeHtml(titleText)}
+                        ${isGroup ? `<i class="fas ${isApp ? 'fa-bell' : 'fa-users'} u-fs-11 u-c-6366f1"></i> ` : ''}${escapeHtml(titleText)}
                     </span>
                     <span class="u-fs-11 u-muted u-ml-6 u-flex-shrink-0">
                         ${c.last_message_at ? formatTime(c.last_message_at) : ''}
@@ -107,7 +111,8 @@ function appendMessageToUI(msg, replaceEl) {
         const sysRow = document.createElement('div');
         sysRow.id = `chat-msg-${msg.id}`;
         sysRow.className = 'chat-system-message';
-        sysRow.innerHTML = chatCallCardHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(msg.message)}`;
+        const sysText = formatChatSystemEvent(msg.system_event, msg.system_meta, msg.message, msg.sender_name || msg.sender_ext || '');
+        sysRow.innerHTML = chatCallCardHtml(msg) || appNoticeHtml(msg) || `<i class="fas fa-info-circle u-mr-4"></i> ${escapeHtml(sysText || msg.message)}`;
         scrollEl.appendChild(sysRow);
         markEndedChatCalls();
         return;
@@ -128,6 +133,12 @@ function appendMessageToUI(msg, replaceEl) {
             <div onclick="openSafeLightbox(this)" data-url="${escapeHtml(safeUrl)}" class="u-pointer">
                 <img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(__('js.chat.photo'))}" class="chat-photo">
             </div>
+            ${msg.message ? `<div class="u-mt-6 u-fs-13-5">${escapeHtml(msg.message)}</div>` : ''}
+        `;
+    } else if (msg.msg_type === 'audio') {
+        const safeUrl = sanitizeAttachmentUrl(msg.attachment_url);
+        contentHtml = `
+            <audio controls preload="metadata" src="${escapeHtml(safeUrl)}" class="chat-audio"></audio>
             ${msg.message ? `<div class="u-mt-6 u-fs-13-5">${escapeHtml(msg.message)}</div>` : ''}
         `;
     } else if (msg.msg_type === 'file') {
@@ -172,7 +183,8 @@ function appendMessageToUI(msg, replaceEl) {
             ${senderHeader}
             ${contentHtml}
             <div class="u-d-flex u-ai-center u-jc-flex-end u-gap-4 u-mt-4 u-fs-10-5 u-opacity-0-8">
-                ${isMe && !msg.is_deleted && msg.id && withinDeleteWindow ? `<button type="button" class="chat-msg-delete" title="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
+                ${chatMessageActionButtons(msg)}
+                ${isMe && !msg.is_deleted && msg.id && withinDeleteWindow ? `<button type="button" class="chat-msg-delete" data-tip="${escapeHtml(__('js.chat.delete_msg'))}" aria-label="${escapeHtml(__('js.chat.delete_msg'))}" onclick="deleteChatMessage(${Number(msg.id)})"><i class="fas fa-trash-alt"></i></button>` : ''}
                 <span>${formatTime(msg.created_at)}</span>
                 ${isMe && !msg.is_deleted ? `<span class="msg-tick" data-msg-id="${Number(msg.id)}">${tickHtml(msg.status || statusFromReceipts(msg.id))}</span>` : ''}
             </div>
@@ -189,6 +201,27 @@ function appendMessageToUI(msg, replaceEl) {
     }
 }
 
+
+// ---------------------------------------------------------------- plugin message actions
+// window.CHAT_MESSAGE_ACTIONS comes from the server (PluginManager::chatMessageActions()):
+// [{slug, label, icon, href}]. plugin_actions.js (shared with the operator panel's mini chat)
+// checks the list and builds the address: the plugin's own page with the message in the query
+// string. No plugin code runs here.
+function chatMessageActionButtons(msg) {
+    return window.PluginActions ? window.PluginActions.chatMessageButtons(msg, 'chat-msg-action') : '';
+}
+
+if (!window.__chatMessageActionsBound) {
+    window.__chatMessageActionsBound = true;
+    document.addEventListener('click', function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.chat-msg-action') : null;
+        if (!btn || !window.PluginActions) return;
+        ev.preventDefault();
+        const msg = typeof chatMessagesById !== 'undefined' ? chatMessagesById[Number(btn.getAttribute('data-item-id'))] : null;
+        const url = window.PluginActions.chatActionTarget(btn, msg, window.MY_EXT);
+        if (url) window.PluginActions.navigate(url);
+    });
+}
 
 function showMessageDeleted(msgId) {
     const el = document.getElementById(`chat-msg-${msgId}`);
@@ -274,8 +307,65 @@ function setGroupCallButtons(show) {
     if (video) video.style.display = show && typeof headerVideoAllowed === 'function' && headerVideoAllowed() ? 'inline-flex' : 'none';
 }
 
+// An app's notice conversation (PluginChat::notice): the user only reads there.
+function isAppNoticeConversation(conv) {
+    return !!conv && conv.type === 'group' && String(conv.direct_key || '').startsWith('app:');
+}
+
+// A notice from an app, with a link to the app's page when it has one (and to the item, with a
+// reference). The address is built here from a checked slug and reference, never taken from the message.
+function appNoticeHtml(msg) {
+    if (msg.system_event !== 'app_notice') return '';
+    const meta = chatCallMeta(msg);
+    const app = String(meta.app || '');
+    const focus = String(meta.focus || '');
+    let link = '';
+    if (meta.page === '1' && /^[a-z0-9][a-z0-9-]{1,47}$/.test(app)) {
+        const href = '/apps/' + app + (/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(focus) ? '?focus=' + encodeURIComponent(focus) : '');
+        link = ` <a href="${escapeHtml(href)}" class="u-fw-600 u-ml-6">${escapeHtml(__('js.chat.app_notice_open'))}</a>`;
+    }
+    return `<i class="fas fa-bell u-mr-4"></i> ${escapeHtml(msg.message)}${link}`;
+}
+
 function chatCallMeta(msg) {
     try { return JSON.parse(msg.system_meta || '{}') || {}; } catch (e) { return {}; }
+}
+
+// Localized rendering for group & call system events so each viewer sees their own UI language
+// (including legacy messages stored before client-side rendering).
+function formatChatSystemEvent(event, metaStr, fallbackText, fallbackActor) {
+    if (!event) return '';
+    let meta = {};
+    try { meta = JSON.parse(metaStr || '{}') || {}; } catch (_) { meta = {}; }
+    const actor = String(meta.actor_name || fallbackActor || meta.actor || '').trim();
+    const target = String(meta.target_name || meta.target || '').trim();
+    const value = String(meta.value || '').trim();
+    switch (event) {
+        case 'group_created':
+            if (actor && value) return __('js.chat.sys_group_created', actor, value);
+            break;
+        case 'member_added':
+            if (actor && target) return __('js.chat.sys_member_added', actor, target);
+            break;
+        case 'member_removed':
+            if (actor && target) return __('js.chat.sys_member_removed', actor, target);
+            break;
+        case 'member_left':
+            if (actor) return __('js.chat.sys_member_left', actor);
+            break;
+        case 'group_updated':
+            if (actor) return __('js.chat.sys_group_updated', actor);
+            break;
+        case 'call_started':
+            if (actor) return __(meta.video === '1' ? 'js.chat.call_started_video' : 'js.chat.call_started_voice', actor);
+            break;
+        case 'call_ended': {
+            const secs = parseInt(meta.duration, 10) || 0;
+            const dur = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+            return __('js.chat.call_ended', dur);
+        }
+    }
+    return String(fallbackText || '');
 }
 
 // The "call started" / "call ended" card of a system message, '' for any other.

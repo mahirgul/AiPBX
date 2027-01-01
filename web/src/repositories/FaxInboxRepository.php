@@ -72,8 +72,9 @@ class FaxInboxRepository extends BaseRepository
 
         if ($search !== '') {
             $where .= " AND (caller_id LIKE ? OR did_extension LIKE ?)";
-            $params[] = "%$search%";
-            $params[] = "%$search%";
+            $like = '%' . addcslashes($search, '%_\\') . '%'; // % and _ are searched as typed
+            $params[] = $like;
+            $params[] = $like;
         }
 
         if ($dateFrom !== '') {

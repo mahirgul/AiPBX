@@ -6,18 +6,37 @@ require_once __DIR__ . '/PushProviderInterface.php';
 require_once __DIR__ . '/NullPushProvider.php';
 require_once __DIR__ . '/FcmPushProvider.php';
 require_once __DIR__ . '/ApnsPushProvider.php';
+require_once __DIR__ . '/RelayPushProvider.php';
 require_once __DIR__ . '/WebPushProvider.php';
 require_once __DIR__ . '/CompositePushProvider.php';
 require_once __DIR__ . '/../../../config.php';
 
 /**
- * Picks the push provider from the settings: FCM (Android) and/or APNs (iOS),
- * combined when both are on, NullPushProvider otherwise. isEnabled() tells the
- * dialplan whether to wake mobile devices before ringing them.
+ * Picks the push provider from the settings: Android (AiPBX Relay or Direct
+ * FCM), iOS (AiPBX Relay or Direct APNs), and Web Push (VAPID), combined when
+ * multiple channels are on, NullPushProvider otherwise.
  */
 class PushService
 {
     private static ?PushProviderInterface $providerInstance = null;
+
+    /**
+     * Resolve effective iOS APNs mode ('relay' | 'direct' | 'none'), honoring
+     * legacy rows where push_apns_enabled=1 existed before push_apns_mode.
+     */
+    public static function resolvedApnsMode(): string
+    {
+        $enabled = (string)getSystemSetting('push_apns_enabled', '0') === '1';
+        $mode = trim((string)getSystemSetting('push_apns_mode', ''));
+        if (!$enabled) {
+            return 'none';
+        }
+        if (in_array($mode, ['relay', 'direct', 'none'], true)) {
+            return $mode;
+        }
+        $hasKey = trim((string)getSystemSetting('push_apns_key', '')) !== '';
+        return $hasKey ? 'direct' : 'relay';
+    }
 
     /**
      * Get active push provider according to system settings.
@@ -33,14 +52,22 @@ class PushService
             return self::$providerInstance;
         }
 
-        // Android (FCM), iOS (APNs), and Browser/PWA (Web Push) are independent channels.
+        // Android (Relay or Direct FCM), iOS (Relay or Direct APNs), and Browser/PWA (Web Push) are independent channels.
         $providers = [];
-        if ((string)getSystemSetting('push_provider', 'none') === 'fcm') {
+        $androidProvider = (string)getSystemSetting('push_provider', 'none');
+        if ($androidProvider === 'relay') {
+            $providers[] = new RelayPushProvider('fcm');
+        } elseif ($androidProvider === 'fcm') {
             $providers[] = new FcmPushProvider();
         }
-        if ((string)getSystemSetting('push_apns_enabled', '0') === '1') {
+
+        $apnsMode = self::resolvedApnsMode();
+        if ($apnsMode === 'relay') {
+            $providers[] = new RelayPushProvider('apns');
+        } elseif ($apnsMode === 'direct') {
             $providers[] = new ApnsPushProvider();
         }
+
         if ((string)getSystemSetting('push_web_enabled', '0') === '1') {
             $providers[] = new WebPushProvider();
         }
@@ -56,7 +83,7 @@ class PushService
     }
 
     /**
-     * The push layer is on and at least one channel (FCM or APNs) is selected.
+     * The push layer is on and at least one channel (Android, iOS, or Web Push) is selected.
      * The dialplan uses it to decide whether to wake mobile devices.
      */
     public static function isEnabled(): bool
@@ -64,9 +91,9 @@ class PushService
         if ((string)getSystemSetting('push_enabled', '0') !== '1') {
             return false;
         }
-        // Only FCM sends to Android; any other stored value is "none".
-        return (string)getSystemSetting('push_provider', 'none') === 'fcm'
-            || (string)getSystemSetting('push_apns_enabled', '0') === '1'
+        $androidProvider = (string)getSystemSetting('push_provider', 'none');
+        return in_array($androidProvider, ['relay', 'fcm'], true)
+            || self::resolvedApnsMode() !== 'none'
             || (string)getSystemSetting('push_web_enabled', '0') === '1';
     }
 

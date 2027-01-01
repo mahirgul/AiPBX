@@ -93,13 +93,16 @@ final class GrandstreamAccounts
     /** P-value base of account 2 and up. */
     private static function base(string $model, int $n): ?int
     {
+        if ($model === 'grandstream-dp755' && $n >= 17 && $n <= 20) {
+            return 30900 + 100 * ($n - 17);
+        }
         if ($n > 16) {
             return null;
         }
         if ($n > 6) {
             return 50600 + 100 * ($n - 7);
         }
-        return $n > 4 && preg_match('/^grandstream-(gxv|wp856$)/', $model) ? 1700 + 100 * ($n - 5) : 200 + 100 * $n;
+        return $n > 4 && preg_match('/^grandstream-(gxv|wp856$|dp755$)/', $model) ? 1700 + 100 * ($n - 5) : 200 + 100 * $n;
     }
 
     private static function hasPickupPrefix(string $model): bool

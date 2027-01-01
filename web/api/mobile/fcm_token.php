@@ -172,6 +172,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id = $db->lastInsertId();
     }
 
+    // Deduplicate stale reinstall rows of the same hardware model for this user
+    // (skip generic OS labels like "iPhone" so two iPhones on one extension stay separate).
+    $normName = strtolower(trim($deviceName));
+    $genericNames = ['', 'iphone', 'ipad', 'android', 'ios', 'mobile'];
+    if (!in_array($normName, $genericNames, true)) {
+        $dedupStmt = $db->prepare(
+            "UPDATE sys_mobile_devices
+             SET is_active = 0, voip_token = NULL, updated_at = NOW()
+             WHERE user_id = ?
+               AND platform = ?
+               AND device_name = ?
+               AND id <> ?
+               AND is_active = 1
+               AND (
+                   push_type = 'none'
+                   OR updated_at < (NOW() - INTERVAL 7 DAY)
+                   OR (? <> '' AND COALESCE(app_version, '') <> ? AND updated_at < (NOW() - INTERVAL 1 DAY))
+               )"
+        );
+        $dedupStmt->execute([$userId, $platform, $deviceName, (int) $id, $appVersion, $appVersion]);
+    }
+
+    // Prune expired device registrations (mobile tokens expire after 30 days; 45-day grace window).
+    $db->prepare(
+        "UPDATE sys_mobile_devices
+         SET is_active = 0, voip_token = NULL
+         WHERE user_id = ?
+           AND id <> ?
+           AND is_active = 1
+           AND updated_at < (NOW() - INTERVAL 45 DAY)"
+    )->execute([$userId, (int) $id]);
+
     $syncPushDialplanIfTransitioned($db, $beforePush, $userId);
 
     mobileJson([
@@ -209,10 +241,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
     ]);
 }
 
-// GET - list the user's active devices
+// GET - list the user's active devices (excluding expired >45d rows)
 $stmt = $db->prepare("SELECT id, extension, device_id, device_name, platform, app_version, is_active, created_at, updated_at 
                       FROM sys_mobile_devices 
-                      WHERE user_id = ? AND is_active = 1 
+                      WHERE user_id = ? AND is_active = 1 AND updated_at >= (NOW() - INTERVAL 45 DAY)
                       ORDER BY updated_at DESC");
 $stmt->execute([$userId]);
 $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);

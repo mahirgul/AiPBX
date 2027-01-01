@@ -89,10 +89,6 @@ func (s *Server) allowUserAction(action, key string, ratePerSec float64, burst i
 	return b.allow(time.Now())
 }
 
-func setSameHostCORS(w http.ResponseWriter, r *http.Request) {
-	setSameHostCORSForDomain(w, r, "")
-}
-
 func setSameHostCORSForDomain(w http.ResponseWriter, r *http.Request, portalDomain string) {
 	w.Header().Set("Vary", "Origin")
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
@@ -1084,11 +1080,12 @@ func (s *Server) HandleCreateGroup(w http.ResponseWriter, r *http.Request, user 
 
 		if ext != user.Extension {
 			pushTitle := conv.Title
-			pushBody := fmt.Sprintf("%s sizi \"%s\" grubuna ekledi", user.FullName, conv.Title)
+			pushBody := fmt.Sprintf("%s added you to \"%s\"", user.FullName, conv.Title)
 			TriggerFcmPush(ext, pushTitle, pushBody, "group_created", map[string]string{
 				"conversation_id":   strconv.Itoa(conv.ID),
 				"conversation_type": "group",
 				"group_title":       conv.Title,
+				"sender_name":       user.FullName,
 			})
 		}
 	}
@@ -1299,11 +1296,12 @@ func (s *Server) HandleAddGroupMembers(w http.ResponseWriter, r *http.Request, u
 		title = conv.Title
 	}
 	for _, ext := range added {
-		pushBody := fmt.Sprintf("%s sizi \"%s\" grubuna ekledi", user.FullName, title)
+		pushBody := fmt.Sprintf("%s added you to \"%s\"", user.FullName, title)
 		TriggerFcmPush(ext, title, pushBody, "group_member_added", map[string]string{
 			"conversation_id":   strconv.Itoa(body.ConversationID),
 			"conversation_type": "group",
 			"group_title":       title,
+			"sender_name":       user.FullName,
 		})
 	}
 

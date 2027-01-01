@@ -11,12 +11,12 @@ Versions up to 1.9.1 ran the PyTorch package from the Hugging Face cache
 gets the ONNX files automatically, and the old cache is removed.
 """
 import gc
-import hashlib
 import os
 import shutil
 from pathlib import Path
 
 from . import hf
+from .fsutil import sha256_file as _sha256
 
 RELEASE = "https://github.com/mahirgul/AiPBX/releases/download/models-ema-lightning-1/"
 FILES = {
@@ -34,14 +34,6 @@ LICENSE_FILES = {
 }
 WARMUP_TEXT = "Merhaba."
 LEGACY_REPO_DIR = "hf/hub/models--canberkkkkkk--ema-lightning"
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 class EmaLightningBackend:

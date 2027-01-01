@@ -248,4 +248,68 @@ final class MsTeamsTest extends TestCase
         $this->assertArrayHasKey('Integrations', $groups);
         $this->assertSame('integrations', $groups['Integrations']);
     }
+
+    public function testWebhookValidatorAndIsolatedRunnerStayInStrictSsrfParity(): void
+    {
+        require_once dirname(__DIR__, 3) . '/plugins/ms-teams/service/runner.php';
+
+        $dnsMap = [
+            'webhook.office.com' => ['52.114.77.34', '2603:1036:302:4000::2'],
+            'rebind.example.com' => ['52.114.77.34', '169.254.169.254'],
+            'nx.example.com' => [],
+        ];
+        $resolver = static fn(string $host): array => $dnsMap[$host] ?? [];
+
+        OutboundUrlGuard::$resolver = $resolver;
+        try {
+            $cases = [
+                ['https://8.8.8.8/webhook', true, []],
+                ['https://[2606:4700:4700::1111]/webhook', true, []],
+                ['https://[::ffff:8.8.8.8]/webhook', true, []],
+                ['https://Webhook.Office.com:8443/hook', true, ['webhook.office.com:8443:52.114.77.34,[2603:1036:302:4000::2]']],
+                ['https://webhook.office.com./hook', true, ['webhook.office.com.:443:52.114.77.34,[2603:1036:302:4000::2]']],
+                ['http://webhook.office.com/hook', false, []],
+                ['https://webhook.office.com:0/hook', false, []],
+                ['https://webhook.office.com:70000/hook', false, []],
+                ['https://user:pass@webhook.office.com/hook', false, []],
+                ['https://localhost/hook', false, []],
+                ['https://localhost.localdomain/hook', false, []],
+                ['https://localhost.localdomain./hook', false, []],
+                ['https://metadata.google.internal/hook', false, []],
+                ['https://metadata.google.internal./hook', false, []],
+                ['https://metadata.goog/hook', false, []],
+                ['https://instance-data.ec2.internal/hook', false, []],
+                ['https://0x7f000001/hook', false, []],
+                ['https://2130706433/hook', false, []],
+                ['https://127.0.0.1/hook', false, []],
+                ['https://10.0.0.5/hook', false, []],
+                ['https://100.64.0.1/hook', false, []],
+                ['https://100.100.100.200/hook', false, []],
+                ['https://169.254.169.254/hook', false, []],
+                ['https://[::1]/hook', false, []],
+                ['https://[::ffff:127.0.0.1]/hook', false, []],
+                ['https://[fd00:ec2::254]/hook', false, []],
+                ['https://[fe80::1]/hook', false, []],
+                ['https://[64:ff9b::7f00:1]/hook', false, []],
+                ['https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/hook', false, []],
+                ['https://[2002:7f00:0001::1]/hook', false, []],
+                ['https://rebind.example.com/hook', false, []],
+                ['https://nx.example.com/hook', false, []],
+            ];
+
+            foreach ($cases as [$url, $expectedOk, $expectedResolve]) {
+                $hostResolve = [];
+                $runnerResolve = [];
+                $hostOk = MsTeamsService::validatePublicWebhookUrl($url, $hostResolve, true);
+                $runnerOk = msTeamsRunnerValidatePublicUrl($url, $runnerResolve, $resolver);
+
+                $this->assertSame($expectedOk, $hostOk, "MsTeamsService mismatch for {$url}");
+                $this->assertSame($expectedOk, $runnerOk, "ms-teams runner mismatch for {$url}");
+                $this->assertSame($expectedResolve, $hostResolve, "MsTeamsService CURLOPT_RESOLVE mismatch for {$url}");
+                $this->assertSame($expectedResolve, $runnerResolve, "ms-teams runner CURLOPT_RESOLVE mismatch for {$url}");
+            }
+        } finally {
+            OutboundUrlGuard::$resolver = null;
+        }
+    }
 }

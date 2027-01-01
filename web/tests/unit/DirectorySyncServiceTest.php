@@ -107,6 +107,92 @@ final class DirectorySyncServiceTest extends TestCase
         $this->assertContains('last_admin_protected', array_column($plan['warnings'], 'code'));
     }
 
+    /**
+     * Two directories (two AD domains in trust, say) each have an "mrossi", and they are two
+     * people. Syncing the second directory used to adopt the first one's user by name or address,
+     * after which the two directories overwrote each other's name, address, role and extension.
+     */
+    public function testTwoDirectoriesNeverTakeOverEachOthersUsers(): void
+    {
+        $a = DirectorySyncService::saveSource($this->entraSource('Domain A', '33333333-3333-3333-3333-333333333333'), 1);
+        $b = DirectorySyncService::saveSource($this->entraSource('Domain B', '44444444-4444-4444-4444-444444444444'), 1);
+        $this->assertTrue($a['ok']);
+        $this->assertTrue($b['ok']);
+
+        $domainA = $this->fixedProvider([
+            ['external_id' => 'a-1', 'username' => 'dirtest_mrossi', 'email' => 'mario.rossi@a.example.com', 'full_name' => 'Mario Rossi', 'enabled' => true, 'extension' => '7411', 'groups' => []],
+            ['external_id' => 'a-2', 'username' => 'dirtest_lbianchi', 'email' => 'dirtest_shared@example.com', 'full_name' => 'Luca Bianchi', 'enabled' => true, 'extension' => '', 'groups' => []],
+        ]);
+        $domainB = $this->fixedProvider([
+            ['external_id' => 'b-1', 'username' => 'dirtest_mrossi', 'email' => 'marco.rossi@b.example.com', 'full_name' => 'Marco Rossi', 'enabled' => true, 'extension' => '7412', 'groups' => []],
+            ['external_id' => 'b-2', 'username' => 'dirtest_bianchil', 'email' => 'dirtest_shared@example.com', 'full_name' => 'L. Bianchi', 'enabled' => true, 'extension' => '', 'groups' => []],
+        ]);
+
+        $this->assertTrue(DirectorySyncService::runSync((int)$a['id'], false, $domainA, 1)['ok']);
+        $mario = DBHelper::fetchOne("SELECT * FROM sys_users WHERE username = 'dirtest_mrossi'");
+        $this->assertNotFalse($mario);
+
+        $runB = DirectorySyncService::runSync((int)$b['id'], false, $domainB, 1);
+        $this->assertTrue($runB['ok']);
+        $this->assertSame(1, $runB['summary']['created'], 'Marco gets his own account');
+        $this->assertSame(0, $runB['summary']['updated'], 'nothing of domain A is changed');
+
+        $marioAfter = DBHelper::fetchOne('SELECT full_name, email, extension FROM sys_users WHERE id = ?', [(int)$mario['id']]);
+        $this->assertSame(['full_name' => 'Mario Rossi', 'email' => 'mario.rossi@a.example.com', 'extension' => '7411'], $marioAfter);
+        $marco = DBHelper::fetchOne("SELECT full_name, email, extension FROM sys_users WHERE username = 'dirtest_mrossi_1'");
+        $this->assertSame(['full_name' => 'Marco Rossi', 'email' => 'marco.rossi@b.example.com', 'extension' => '7412'], $marco);
+
+        // The same address in both directories: domain B's entry is left out and reported.
+        $codes = array_column($runB['warnings'], 'code', 'external_id');
+        $this->assertSame('linked_other_source', $codes['b-2'] ?? null);
+        $this->assertFalse((bool)DBHelper::fetchColumn("SELECT id FROM sys_users WHERE username = 'dirtest_bianchil'"));
+
+        // Every user is linked to one directory only.
+        $this->assertSame(0, (int)DBHelper::fetchColumn('SELECT COUNT(*) FROM (SELECT user_id FROM sys_directory_links GROUP BY user_id HAVING COUNT(*) > 1) d'));
+
+        // Syncing domain A again changes nothing of domain B's user either.
+        $runA2 = DirectorySyncService::runSync((int)$a['id'], false, $domainA, 1);
+        $this->assertSame(0, $runA2['summary']['updated']);
+        $this->assertSame(0, $runA2['summary']['created']);
+        $this->assertSame('Marco Rossi', DBHelper::fetchColumn("SELECT full_name FROM sys_users WHERE username = 'dirtest_mrossi_1'"));
+    }
+
+    /** @return array<string, mixed> */
+    private function entraSource(string $name, string $tenant): array
+    {
+        return [
+            'name' => $name,
+            'provider' => 'entra',
+            'tenant_id' => $tenant,
+            'client_id' => '22222222-2222-2222-2222-222222222222',
+            'secret' => 'test-secret',
+            'default_role' => 'user',
+            'sync_extensions' => 1,
+            'deactivate_missing' => 1,
+            'interval_minutes' => 60,
+            'is_active' => 1,
+        ];
+    }
+
+    /** @param list<array<string, mixed>> $users */
+    private function fixedProvider(array $users): DirectoryProviderInterface
+    {
+        return new class ($users) implements DirectoryProviderInterface {
+            /** @param list<array<string, mixed>> $users */
+            public function __construct(private array $users)
+            {
+            }
+            public function fetchUsers(array $config, string $secret): array
+            {
+                return $this->users;
+            }
+            public function testConnection(array $config, string $secret): array
+            {
+                return ['ok' => true, 'message' => 'ok'];
+            }
+        };
+    }
+
     public function testSaveSourceEncryptsSecretAndRunSyncProvisionsSoftDeactivatesAndQueuesPendingSync(): void
     {
         $save = DirectorySyncService::saveSource([

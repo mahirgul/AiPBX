@@ -89,7 +89,20 @@ else
     printf '  [SKIP] sibling mobile repos not found next to %s\n' "$ROOT"
 fi
 
-step "5. Plugin isolation, schema & upgrade-path checks (AiPBX-plugins)"
+step "5. Plugin isolation, manifest, RBAC/audit contract & upgrade-path checks"
+if python3 "$ROOT/scripts/check_plugins.py" >/dev/null; then
+    ok "bundled official plugins passed check_plugins.py"
+else
+    err "bundled official plugins failed check_plugins.py"
+fi
+COMMUNITY_PLUGINS_DIR="$PROJECTS_DIR/AiPBX-plugins/plugins/community"
+if [ -d "$COMMUNITY_PLUGINS_DIR" ]; then
+    if python3 "$ROOT/scripts/check_plugins.py" --plugins-dir "$COMMUNITY_PLUGINS_DIR" >/dev/null; then
+        ok "AiPBX-plugins community plugins passed check_plugins.py (manifest + core RBAC/audit contracts)"
+    else
+        err "AiPBX-plugins community plugins failed check_plugins.py"
+    fi
+fi
 PLUGINS_TEST="$PROJECTS_DIR/AiPBX-plugins/scripts/tests/plugin-isolation-runners.php"
 PLUGINS_UPGRADE_TEST="$PROJECTS_DIR/AiPBX-plugins/scripts/tests/plugin-upgrade-paths.php"
 if [ -f "$PLUGINS_TEST" ]; then

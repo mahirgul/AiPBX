@@ -545,6 +545,39 @@ function normalizeLoginThrottleKey($username): string {
     return mb_substr(trim((string) $username), 0, 100, 'UTF-8');
 }
 
+/**
+ * Keys of the sign-in flows without a username (QR, passkey, SSO recovery, Google on the app):
+ * only the per-IP limit applies to them. Counting them as a username let anyone lock every
+ * user's QR or passkey sign-in, from a few addresses, by typing the key as a username.
+ */
+const LOGIN_FLOW_THROTTLE_KEYS = ['qr_login', 'passkey_login', 'sso_recovery', 'google_mobile', 'google_nonce'];
+
+/**
+ * What the per-account limit counts for a typed login: the text itself plus the username,
+ * extension and e-mail of the account it resolves to (findLoginUser()), so that trying the
+ * three aliases adds up on one counter instead of three.
+ *
+ * @return list<string>
+ */
+function loginThrottleAliases(string $normUser): array
+{
+    $aliases = [$normUser];
+    try {
+        $u = findLoginUser($normUser, 'username, extension, email');
+        if (is_array($u)) {
+            foreach (['username', 'extension', 'email'] as $col) {
+                $alias = normalizeLoginThrottleKey($u[$col] ?? '');
+                if ($alias !== '') {
+                    $aliases[] = $alias;
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        // No users table yet (installer): the typed text alone.
+    }
+    return array_values(array_unique($aliases));
+}
+
 function checkBruteForceLockout($ip, $username) {
     $db = getDB();
     $normUser = normalizeLoginThrottleKey($username);
@@ -561,12 +594,22 @@ function checkBruteForceLockout($ip, $username) {
     // 5 wrong attempts in a row, without any authentication (the same risk
     // applies to a shared IP behind a campus NAT) — so a much higher threshold
     // is used (found in the 2026-08-21 audit).
-    if ($normUser === '') {
+    if ($normUser === '' || in_array(mb_strtolower($normUser, 'UTF-8'), LOGIN_FLOW_THROTTLE_KEYS, true)) {
         return false;
     }
-    $stmt = $db->prepare("SELECT COUNT(*) FROM sys_login_logs WHERE username = ? AND status = 'FAILED' AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
-    $stmt->execute([$normUser]);
-    return $stmt->fetchColumn() >= 20;
+    $aliases = loginThrottleAliases($normUser);
+    $in = implode(',', array_fill(0, count($aliases), '?'));
+    $stmt = $db->prepare("SELECT COUNT(*) FROM sys_login_logs WHERE username IN ({$in}) AND status = 'FAILED' AND created_at > DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
+    $stmt->execute($aliases);
+    if ($stmt->fetchColumn() < 20) {
+        return false;
+    }
+    // Failures from elsewhere do not lock the account out of a place it signed in from in the
+    // last 30 days (that address keeps its own limit of 5 above): an attacker can no longer keep
+    // a known user, an administrator included, out of the PBX indefinitely.
+    $stmt = $db->prepare("SELECT 1 FROM sys_login_logs WHERE ip_address = ? AND status = 'SUCCESS' AND username IN ({$in}) AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) LIMIT 1");
+    $stmt->execute(array_merge([$ip], $aliases));
+    return $stmt->fetchColumn() === false;
 }
 
 function logLoginAttempt($ip, $username, $status) {
@@ -735,7 +778,15 @@ function dialplanText($str): string {
 function sanitizeDestType($type) {
     $valid = ['queue', 'ivr', 'ivr_data', 'time_condition', 'extension', 'fax', 'announcement', 'hangup', 'ring_group', 'conference', 'paging', 'voicemail', 'voicemail_blast', 'outbound_route', 'ai_app', 'builtin_ai_agent', 'call_modifier'];
     $type = trim((string)$type);
-    return in_array($type, $valid, true) ? $type : 'hangup';
+    if (in_array($type, $valid, true)) {
+        return $type;
+    }
+    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $type) === 1
+        && class_exists('PortalHooks', false)
+        && PortalHooks::query('destinations.is_registered', $type) === true) {
+        return $type;
+    }
+    return 'hangup';
 }
 
 /**
@@ -757,8 +808,9 @@ function isMobileUserAgent(): bool {
     return (bool) preg_match('/(android|iphone|ipad|ipod|mobile|phone|silk|blackberry|opera mini|windows phone)/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
 }
 
-// The Android app on Google Play (login page, My Phone, mobile sign-in links).
+// The Android app on Google Play and iOS app on the Apple App Store (login page, My Phone, mobile sign-in links).
 const ANDROID_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX';
+const IOS_APP_STORE_URL = 'https://apps.apple.com/app/aipbx/id6852439546';
 // Language of a visitor with no preference yet (login page, new users).
 const DEFAULT_UI_LANGUAGE = 'en';
 

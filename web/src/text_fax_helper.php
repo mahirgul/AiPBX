@@ -143,7 +143,7 @@ class TextFaxHelper {
      */
     public static function htmlToPdf(string $safeHtml, string $outputPath): void {
         $tempDir = '/var/lib/aipbx/mpdf';
-        if (!is_dir($tempDir) && !@mkdir($tempDir, 0700, true)) {
+        if ((!is_dir($tempDir) && !@mkdir($tempDir, 0700, true)) || !is_writable($tempDir)) {
             $uid = function_exists('posix_geteuid') ? posix_geteuid() : (int) getmyuid();
             $tempDir = sys_get_temp_dir() . '/aipbx_mpdf_' . $uid;
             if (!is_dir($tempDir)) {

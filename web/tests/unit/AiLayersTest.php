@@ -34,6 +34,7 @@ final class AiLayersTest extends TestCase
         'AgentInstructions' => 2,
         'LocalTts' => 2,
         'OpenAiCompatTts' => 2,
+        'QwenTts' => 2,
         // L3: Cloud provider HTTP client
         'AiProviderClient' => 3,
         // L4: Cloud AI facade
@@ -51,8 +52,9 @@ final class AiLayersTest extends TestCase
         'AiAccountTester' => 7,
         'CdrAiService' => 7,
         'VoicemailAiService' => 7,
-        // L8: Reminders & wake-up scheduler
+        // L8: Reminders, finished-call request ingestion & wake-up scheduler
         'ReminderService' => 8,
+        'AiRequestIngestService' => 8,
         // L9: PBX tool catalog & executor
         'PbxToolRegistry' => 9,
         // L10: Built-in AI agent orchestrator

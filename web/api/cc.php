@@ -18,12 +18,12 @@ $action = (string) ($_GET['action'] ?? $_POST['action'] ?? '');
 // pickup_call/save_call_note need admin/cc_agent/cc_manager.
 // (This role was designed as a "viewer"; being able to see the queue
 // monitoring/board pages must not mean those pages can START calls.)
-$READ_ONLY_SAFE_ACTIONS = ['live_ticket', 'agent_state', 'get_callbacks', 'get_status', 'break_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'recent_contacts', 'get_call_note', 'get_pending_note'];
+$READ_ONLY_SAFE_ACTIONS = ['live_ticket', 'agent_state', 'get_callbacks', 'get_status', 'break_status', 'get_queues', 'get_live_calls', 'get_supervisor_agents', 'get_board_stats', 'my_cdrs', 'recent_contacts', 'get_call_note', 'get_pending_note', 'own_devices'];
 $allowed_roles = ['admin', 'cc_agent', 'cc_manager'];
 if (in_array($action, $READ_ONLY_SAFE_ACTIONS, true)) {
     $allowed_roles[] = 'read_only_admin';
 }
-$ownPhoneCallActions = ['originate', 'hangup', 'transfer', 'hold'];
+$ownPhoneCallActions = ['originate', 'own_devices', 'hangup', 'transfer', 'hold'];
 $phoneAgentActions = ['get_queues', 'get_status', 'break_status', 'toggle_queue', 'login', 'logout', 'auto_login', 'pause', 'unpause'];
 if ($action === 'live_ticket') {
     requireApiLogin();
@@ -126,6 +126,7 @@ $ACTION_FILES = [
     'get_callbacks'         => 'agent_state.php',
     'originate_callback'    => 'calls.php',
     'originate'             => 'calls.php',
+    'own_devices'           => 'calls.php',
     'hangup'                => 'calls.php',
     'transfer'              => 'calls.php',
     'hold'                  => 'calls.php',
@@ -142,6 +143,7 @@ $ACTION_FILES = [
     'get_supervisor_agents' => 'queues.php',
     'get_live_calls'        => 'agent_state.php',
     'get_board_stats'       => 'board.php',
+    'set_sla_threshold'     => 'board.php',
     'my_cdrs'               => 'cdrs.php',
     'recent_contacts'       => 'cdrs.php',
     'get_call_note'         => 'notes.php',

@@ -1,7 +1,9 @@
 <?php
 $has_service_account = !empty($settings['push_fcm_service_account']);
 $has_apns_key = !empty($settings['push_apns_key']);
-$apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
+$android_provider = (string)($settings['push_provider'] ?? 'relay');
+$apns_mode = (string)($settings['push_apns_mode'] ?? 'relay');
+$using_relay = ($android_provider === 'relay' || $apns_mode === 'relay');
 ?>
 
 <link rel="stylesheet" href="<?php echo asset('/assets/css/pages/push_settings.css'); ?>">
@@ -39,102 +41,105 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
             <div class="form-group">
                 <label class="form-label u-fw-600"><?php echo t('push.push_layer'); ?></label>
                 <select name="push_enabled" class="form-control" id="pushEnabledSelect" onchange="togglePushFields()">
-                    <option value="1" <?php echo ($settings['push_enabled'] === '1') ? 'selected' : ''; ?>><?php echo t('push.push_on'); ?></option>
-                    <option value="0" <?php echo ($settings['push_enabled'] === '0') ? 'selected' : ''; ?>><?php echo t('push.push_off'); ?></option>
+                    <option value="1" <?php echo (($settings['push_enabled'] ?? '1') === '1') ? 'selected' : ''; ?>><?php echo t('push.push_on'); ?></option>
+                    <option value="0" <?php echo (($settings['push_enabled'] ?? '1') === '0') ? 'selected' : ''; ?>><?php echo t('push.push_off'); ?></option>
                 </select>
                 <small class="u-hint"><?php echo t('push.push_off_hint'); ?></small>
             </div>
 
             <div class="form-group">
-                <label class="form-label u-fw-600"><?php echo t('push.provider'); ?></label>
-                <select name="push_provider" class="form-control" id="pushProviderSelect" onchange="togglePushFields()">
-                    <option value="none" <?php echo ($settings['push_provider'] === 'none') ? 'selected' : ''; ?>><?php echo t('push.provider_none'); ?></option>
-                    <option value="fcm" <?php echo ($settings['push_provider'] === 'fcm') ? 'selected' : ''; ?>>Google Firebase Cloud Messaging (FCM HTTP v1)</option>
-                </select>
-                <small class="u-hint"><?php echo t('push.provider_hint'); ?></small>
+                <label class="form-label u-fw-600"><?php echo t('push.wake_wait'); ?></label>
+                <input type="number" name="push_wait_seconds" class="form-control" min="3" max="30" value="<?php echo htmlspecialchars($settings['push_wait_seconds'] ?? '15'); ?>">
+                <small class="u-hint"><?php echo t('push.wake_wait_hint'); ?></small>
             </div>
         </div>
 
-        <div id="fcmConfigSection" class="ui-surface-box u-p-20 u-mb-20"
-            data-text-sa-loaded="<?php echo htmlspecialchars(t('push.json_sa_loaded')); ?>"
-            data-text-gs-loaded="<?php echo htmlspecialchars(t('push.json_gs_loaded')); ?>"
-            data-text-gs-pkg-warn="<?php echo htmlspecialchars(t('push.json_gs_pkg_warn')); ?>"
-            data-text-json-invalid="<?php echo htmlspecialchars(t('push.json_invalid')); ?>"
-            style="<?php echo ($settings['push_provider'] === 'fcm') ? '' : 'display: none;'; ?>">
-            <div class="u-flex-between u-wrap u-gap-12 u-mb-16">
-                <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
-                    <i class="fab fa-google"></i> <?php echo t('push.fcm_title'); ?>
-                </h4>
-                <?php if (hasModulePermission('push_settings', 'edit')): ?>
-                    <div class="u-d-flex u-ai-center u-gap-8">
-                        <button type="button" class="btn btn-secondary btn-sm" id="btnLoadFcmJson">
-                            <i class="fas fa-upload"></i> <?php echo htmlspecialchars(t('push.load_sa_json')); ?>
-                        </button>
-                        <input type="file" id="fcmJsonFile" accept=".json,application/json" multiple hidden>
-                    </div>
-                <?php endif; ?>
+        <div class="ui-surface-box u-p-20 u-mb-20">
+            <h4 class="u-mt-0 u-mb-16 u-primary u-d-flex u-ai-center u-gap-8">
+                <i class="fab fa-android"></i> <?php echo t('push.provider'); ?>
+            </h4>
+            <div class="form-group u-mb-0">
+                <select name="push_provider" class="form-control" id="pushProviderSelect" onchange="togglePushFields()">
+                    <option value="relay" <?php echo ($android_provider === 'relay') ? 'selected' : ''; ?>><?php echo t('push.provider_relay'); ?></option>
+                    <option value="fcm" <?php echo ($android_provider === 'fcm') ? 'selected' : ''; ?>>Google Firebase Cloud Messaging (FCM HTTP v1)</option>
+                    <option value="none" <?php echo ($android_provider === 'none') ? 'selected' : ''; ?>><?php echo t('push.provider_none'); ?></option>
+                </select>
+                <small class="u-hint"><?php echo t('push.provider_hint'); ?></small>
             </div>
-            <div id="fcmJsonImportNotice" class="u-mb-16" hidden></div>
 
-            <div class="u-d-grid u-gtc-1fr-1fr u-gap-16 u-mb-16">
-                <div class="form-group">
+            <div id="fcmConfigSection" class="u-mt-16"
+                data-text-sa-loaded="<?php echo htmlspecialchars(t('push.json_sa_loaded')); ?>"
+                data-text-gs-loaded="<?php echo htmlspecialchars(t('push.json_gs_loaded')); ?>"
+                data-text-gs-pkg-warn="<?php echo htmlspecialchars(t('push.json_gs_pkg_warn')); ?>"
+                data-text-json-invalid="<?php echo htmlspecialchars(t('push.json_invalid')); ?>"
+                style="<?php echo ($android_provider === 'fcm') ? '' : 'display: none;'; ?>">
+                <div class="u-flex-between u-wrap u-gap-12 u-mb-16">
+                    <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
+                        <i class="fab fa-google"></i> <?php echo t('push.fcm_title'); ?>
+                    </h4>
+                    <?php if (hasModulePermission('push_settings', 'edit')): ?>
+                        <div class="u-d-flex u-ai-center u-gap-8">
+                            <button type="button" class="btn btn-secondary btn-sm" id="btnLoadFcmJson">
+                                <i class="fas fa-upload"></i> <?php echo htmlspecialchars(t('push.load_sa_json')); ?>
+                            </button>
+                            <input type="file" id="fcmJsonFile" accept=".json,application/json" multiple hidden>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <div id="fcmJsonImportNotice" class="u-mb-16" hidden></div>
+
+                <div class="form-group u-mb-16">
                     <label class="form-label"><?php echo t('push.fcm_project'); ?> <span class="u-danger">*</span></label>
                     <input type="text" name="push_fcm_project_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_project_id'] ?? ''); ?>" placeholder="<?php echo t('push.fcm_project_ph'); ?>">
                     <small class="u-hint"><?php echo t('push.fcm_project_hint'); ?></small>
                 </div>
 
-                <div class="form-group">
-                    <label class="form-label"><?php echo t('push.wake_wait'); ?></label>
-                    <input type="number" name="push_wait_seconds" class="form-control" min="3" max="30" value="<?php echo htmlspecialchars($settings['push_wait_seconds'] ?? '8'); ?>">
-                    <small class="u-hint"><?php echo t('push.wake_wait_hint'); ?></small>
+                <div class="form-group u-mb-16">
+                    <div class="u-flex-between u-wrap u-gap-8 u-mb-4">
+                        <label class="form-label u-m-0" for="pushFcmSaTextarea"><?php echo t('push.sa_json'); ?> <span class="u-danger">*</span></label>
+                        <div class="u-d-flex u-ai-center u-gap-8">
+                            <?php if ($has_service_account): ?>
+                                <span class="badge u-bg-28a745 u-c-fff u-fs-11 u-p-4-8 u-r-4">
+                                    <i class="fas fa-check-circle"></i> <?php echo t('push.sa_set'); ?>
+                                </span>
+                            <?php else: ?>
+                                <span class="badge u-bg-ffc107 u-c-212529 u-fs-11 u-p-4-8 u-r-4">
+                                    <i class="fas fa-exclamation-circle"></i> <?php echo t('push.sa_not_set'); ?>
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                    <textarea id="pushFcmSaTextarea" name="push_fcm_service_account" class="form-control u-mono u-fs-12" rows="5" placeholder="<?php echo htmlspecialchars($has_service_account ? t('push.sa_ph_set') : t('push.sa_ph_new')); ?>"></textarea>
+                    <small class="u-hint"><?php echo t('push.sa_hidden'); ?></small>
                 </div>
-            </div>
 
-            <div class="form-group u-mb-16">
-                <div class="u-flex-between u-wrap u-gap-8 u-mb-4">
-                    <label class="form-label u-m-0" for="pushFcmSaTextarea"><?php echo t('push.sa_json'); ?> <span class="u-danger">*</span></label>
-                    <div class="u-d-flex u-ai-center u-gap-8">
-                        <?php if ($has_service_account): ?>
-                            <span class="badge u-bg-28a745 u-c-fff u-fs-11 u-p-4-8 u-r-4">
-                                <i class="fas fa-check-circle"></i> <?php echo t('push.sa_set'); ?>
-                            </span>
-                        <?php else: ?>
-                            <span class="badge u-bg-ffc107 u-c-212529 u-fs-11 u-p-4-8 u-r-4">
-                                <i class="fas fa-exclamation-circle"></i> <?php echo t('push.sa_not_set'); ?>
-                            </span>
-                        <?php endif; ?>
+                <div class="ui-divider-dashed">
+                    <h5 class="u-m-0 u-mb-8 u-fs-13 u-muted u-uppercase u-letter-spacing-0-5">
+                        <i class="fas fa-mobile-alt"></i> <?php echo t('push.client_params'); ?>
+                    </h5>
+                    <p class="u-fs-12 u-muted u-mb-12">
+                        <?php echo t('push.client_params_desc'); ?>
+                    </p>
+                    <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
+                        <div class="form-group">
+                            <label class="form-label u-fs-12"><?php echo t('push.app_id'); ?></label>
+                            <input type="text" name="push_fcm_app_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_app_id'] ?? ''); ?>" placeholder="1:123456789:android:abcdef">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label u-fs-12"><?php echo t('push.api_key'); ?></label>
+                            <input type="text" name="push_fcm_api_key" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_api_key'] ?? ''); ?>" placeholder="AIzaSy...">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label u-fs-12"><?php echo t('push.sender_id'); ?></label>
+                            <input type="text" name="push_fcm_sender_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_sender_id'] ?? ''); ?>" placeholder="<?php echo t('push.sender_id_ph'); ?>">
+                        </div>
                     </div>
+                    <?php if (($settings['push_enabled'] ?? '0') === '1' && $android_provider === 'fcm' && (empty($settings['push_fcm_app_id']) || empty($settings['push_fcm_api_key']))): ?>
+                        <div id="fcmClientMissingWarn" class="alert alert-warning u-mt-12 u-mb-0">
+                            <i class="fas fa-exclamation-triangle"></i> <?php echo htmlspecialchars(t('push.client_params_missing_warn')); ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
-                <textarea id="pushFcmSaTextarea" name="push_fcm_service_account" class="form-control u-mono u-fs-12" rows="5" placeholder="<?php echo htmlspecialchars($has_service_account ? t('push.sa_ph_set') : t('push.sa_ph_new')); ?>"></textarea>
-                <small class="u-hint"><?php echo t('push.sa_hidden'); ?></small>
-            </div>
-
-            <div class="ui-divider-dashed">
-                <h5 class="u-m-0 u-mb-8 u-fs-13 u-muted u-uppercase u-letter-spacing-0-5">
-                    <i class="fas fa-mobile-alt"></i> <?php echo t('push.client_params'); ?>
-                </h5>
-                <p class="u-fs-12 u-muted u-mb-12">
-                    <?php echo t('push.client_params_desc'); ?>
-                </p>
-                <div class="u-d-grid u-gtc-1fr-1fr-1fr u-gap-16">
-                    <div class="form-group">
-                        <label class="form-label u-fs-12"><?php echo t('push.app_id'); ?></label>
-                        <input type="text" name="push_fcm_app_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_app_id'] ?? ''); ?>" placeholder="1:123456789:android:abcdef">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label u-fs-12"><?php echo t('push.api_key'); ?></label>
-                        <input type="text" name="push_fcm_api_key" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_api_key'] ?? ''); ?>" placeholder="AIzaSy...">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label u-fs-12"><?php echo t('push.sender_id'); ?></label>
-                        <input type="text" name="push_fcm_sender_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_fcm_sender_id'] ?? ''); ?>" placeholder="<?php echo t('push.sender_id_ph'); ?>">
-                    </div>
-                </div>
-                <?php if (($settings['push_enabled'] ?? '0') === '1' && ($settings['push_provider'] ?? 'none') === 'fcm' && (empty($settings['push_fcm_app_id']) || empty($settings['push_fcm_api_key']))): ?>
-                    <div id="fcmClientMissingWarn" class="alert alert-warning u-mt-12 u-mb-0">
-                        <i class="fas fa-exclamation-triangle"></i> <?php echo htmlspecialchars(t('push.client_params_missing_warn')); ?>
-                    </div>
-                <?php endif; ?>
             </div>
         </div>
 
@@ -145,14 +150,15 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
 
             <div class="form-group u-mb-16">
                 <label class="form-label u-fw-600"><?php echo t('push.apns_enabled'); ?></label>
-                <select name="push_apns_enabled" class="form-control" id="pushApnsEnabledSelect" onchange="togglePushFields()">
-                    <option value="0" <?php echo $apns_on ? '' : 'selected'; ?>><?php echo t('push.apns_off'); ?></option>
-                    <option value="1" <?php echo $apns_on ? 'selected' : ''; ?>><?php echo t('push.apns_on'); ?></option>
+                <select name="push_apns_mode" class="form-control" id="pushApnsModeSelect" onchange="togglePushFields()">
+                    <option value="relay" <?php echo ($apns_mode === 'relay') ? 'selected' : ''; ?>><?php echo t('push.apns_mode_relay'); ?></option>
+                    <option value="direct" <?php echo ($apns_mode === 'direct') ? 'selected' : ''; ?>><?php echo t('push.apns_mode_direct'); ?></option>
+                    <option value="none" <?php echo ($apns_mode === 'none') ? 'selected' : ''; ?>><?php echo t('push.apns_off'); ?></option>
                 </select>
                 <small class="u-hint"><?php echo t('push.apns_hint'); ?></small>
             </div>
 
-            <div id="apnsConfigSection" style="<?php echo $apns_on ? '' : 'display: none;'; ?>">
+            <div id="apnsConfigSection" style="<?php echo ($apns_mode === 'direct') ? '' : 'display: none;'; ?>">
                 <div class="u-d-grid u-gtc-1fr-1fr u-gap-16 u-mb-16">
                     <div class="form-group">
                         <label class="form-label"><?php echo t('push.apns_key_id'); ?> <span class="u-danger">*</span></label>
@@ -164,7 +170,7 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                     </div>
                     <div class="form-group">
                         <label class="form-label"><?php echo t('push.apns_bundle_id'); ?></label>
-                        <input type="text" name="push_apns_bundle_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_apns_bundle_id'] ?? 'com.mhrgl.AiPBX'); ?>" placeholder="com.mhrgl.AiPBX">
+                        <input type="text" name="push_apns_bundle_id" class="form-control" value="<?php echo htmlspecialchars($settings['push_apns_bundle_id'] ?? 'mhrgl.AiPBX.bid'); ?>" placeholder="mhrgl.AiPBX.bid">
                         <small class="u-hint"><?php echo t('push.apns_bundle_hint'); ?></small>
                     </div>
                     <div class="form-group">
@@ -192,6 +198,22 @@ $apns_on = ($settings['push_apns_enabled'] ?? '0') === '1';
                     <textarea name="push_apns_key" class="form-control u-mono u-fs-12" rows="4" placeholder="<?php echo htmlspecialchars($has_apns_key ? t('push.apns_key_ph_set') : t('push.apns_key_ph_new')); ?>"></textarea>
                     <small class="u-hint"><?php echo t('push.apns_key_hint'); ?></small>
                 </div>
+            </div>
+        </div>
+
+        <div id="relayConfigSection" class="ui-surface-box u-p-20 u-mb-20" style="<?php echo $using_relay ? '' : 'display: none;'; ?>">
+            <div class="u-flex-between u-wrap u-gap-8 u-mb-12">
+                <h4 class="u-m-0 u-primary u-d-flex u-ai-center u-gap-8">
+                    <i class="fas fa-cloud"></i> <?php echo t('push.relay_title'); ?>
+                </h4>
+                <span class="badge u-bg-28a745 u-c-fff u-fs-11 u-p-4-8 u-r-4">
+                    <i class="fas fa-shield-alt"></i> <?php echo t('push.relay_active_badge'); ?>
+                </span>
+            </div>
+            <div class="form-group u-mb-0">
+                <label class="form-label"><?php echo t('push.relay_url'); ?></label>
+                <input type="url" name="push_relay_url" class="form-control" value="<?php echo htmlspecialchars($settings['push_relay_url'] ?? 'https://push.aipbx.bid'); ?>" placeholder="https://push.aipbx.bid">
+                <small class="u-hint"><?php echo t('push.relay_url_hint'); ?></small>
             </div>
         </div>
 

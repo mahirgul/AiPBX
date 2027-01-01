@@ -224,6 +224,15 @@ class LocalAiService
         return array_values(array_filter(self::models(), fn($m) => ($m['kind'] ?? '') === 'tts' && ($m['state'] ?? '') === 'ready'));
     }
 
+    /**
+     * Running speech-to-text models (TinyASR local STT).
+     * @return list<array<string, mixed>>
+     */
+    public static function readySttModels(): array
+    {
+        return array_values(array_filter(self::models(), fn($m) => ($m['kind'] ?? '') === 'stt' && ($m['state'] ?? '') === 'ready'));
+    }
+
     /** "tr" → "tr-TR"; tags that already carry a region stay as they are. */
     public static function languageTag(string $lang): string
     {
@@ -297,6 +306,31 @@ class LocalAiService
         $d = self::callJson('POST', '/v1/models/add', ['engine' => 'piper', 'key' => $key, 'accept_license' => true], 60);
         self::$modelsCache = null;
         writeAuditLog('ai_models', 'model', $key, 'Piper voice ' . $key . ' added (licence accepted)', 'install', $_SESSION['user_id'] ?? null);
+        return (string) ($d['id'] ?? '');
+    }
+
+    /**
+     * Every TinyASR speech-to-text bundle of the pinned Hugging Face repository (cached by the service for a day).
+     * @return list<array<string, mixed>>
+     */
+    public static function tinyasrCatalog(): array
+    {
+        $d = self::callJson('GET', '/v1/catalog/tinyasr', null, 30);
+        return array_values(array_filter((array) ($d['models'] ?? []), 'is_array'));
+    }
+
+    /** Adds a TinyASR language bundle (GPL-3.0-or-later licence accepted) and starts its download. */
+    public static function addTinyasrModel(string $key, bool $acceptLicense): string
+    {
+        if (!preg_match('/^[a-z]{2,3}(?:-[a-z]{2,3}){0,7}$/D', $key)) {
+            throw new LocalAiException(t('ai_models.err_model'));
+        }
+        if (!$acceptLicense) {
+            throw new LocalAiException(t('ai_models.err_license'));
+        }
+        $d = self::callJson('POST', '/v1/models/add', ['engine' => 'tinyasr', 'key' => $key, 'accept_license' => true], 60);
+        self::$modelsCache = null;
+        writeAuditLog('ai_models', 'model', $key, 'TinyASR model ' . $key . ' added (licence accepted)', 'install', $_SESSION['user_id'] ?? null);
         return (string) ($d['id'] ?? '');
     }
 
@@ -400,6 +434,55 @@ class LocalAiService
     }
 
     /**
+     * Transcribes WAV audio locally through `aipbx-ai` (`POST /v1/stt`) without leaving the PBX.
+     *
+     * @param list<string> $keyterms
+     * @return array{text: string, language: string, audio_seconds: float, elapsed_ms: int, realtime_factor: float}
+     */
+    public static function stt(string $model, string $wav, string $lang = '', array $keyterms = [], int $beam = 4): array
+    {
+        self::requireId($model);
+        if (strlen($wav) < 44 || !str_starts_with($wav, 'RIFF') || substr($wav, 8, 4) !== 'WAVE') {
+            throw new LocalAiException('Invalid WAV audio input.');
+        }
+        if (strlen($wav) > 25165824) {
+            throw new LocalAiException('Audio file exceeds 24 MiB limit.');
+        }
+        $query = 'model=' . rawurlencode($model) . '&beam=' . max(1, min(8, $beam));
+        $cleanLang = preg_replace('/[^A-Za-z0-9_-]/', '', trim($lang)) ?? '';
+        if ($cleanLang !== '') {
+            $query .= '&lang=' . rawurlencode(substr($cleanLang, 0, 16));
+        }
+        foreach (array_slice($keyterms, 0, 32) as $kt) {
+            $kt = trim((string) $kt);
+            if ($kt !== '') {
+                $query .= '&keyterm=' . rawurlencode(mb_substr($kt, 0, 64));
+            }
+        }
+        $headers = [
+            'Authorization' => 'Bearer ' . self::token(),
+            'Content-Type' => 'audio/wav',
+        ];
+        try {
+            $r = TtsHttp::request('POST', self::BASE_URL . '/v1/stt?' . $query, $headers, $wav, 180, ['127.0.0.1:8790:127.0.0.1']);
+        } catch (TtsException $e) {
+            throw new LocalAiException(t('ai_models.err_no_service'));
+        }
+        $data = json_decode($r['body'], true);
+        if ($r['status'] >= 400 || !is_array($data)) {
+            $err = is_array($data) && is_string($data['error'] ?? null) ? $data['error'] : 'HTTP ' . $r['status'];
+            throw new LocalAiException(mb_substr($err, 0, 300));
+        }
+        return [
+            'text' => trim((string) ($data['text'] ?? '')),
+            'language' => (string) ($data['language'] ?? $cleanLang),
+            'audio_seconds' => round((float) ($data['audio_seconds'] ?? 0), 3),
+            'elapsed_ms' => (int) ($data['elapsed_ms'] ?? 0),
+            'realtime_factor' => round((float) ($data['realtime_factor'] ?? 0), 2),
+        ];
+    }
+
+    /**
      * Makes the service hold exactly these voice-requests settings
      * (id => config): PUT the wanted ones, DELETE the others.
      * @param array<int, array> $wanted
@@ -427,27 +510,6 @@ class LocalAiService
         if ($failed) {
             throw new LocalAiException(implode('; ', $failed));
         }
-    }
-
-    /**
-     * Enables or disables draining on the local AI live-call service:
-     * when draining, new calls are refused while active calls finish naturally.
-     *
-     * @return array<string, mixed>
-     */
-    public static function drainCalls(bool $drain = true): array
-    {
-        return self::callJson('POST', '/v1/calls/drain', ['drain' => $drain], 3);
-    }
-
-    /** The caller's recording of a voice-requests call ('' when the service no longer has it). */
-    public static function callAudio(string $uuid): string
-    {
-        if (!preg_match('/^[0-9a-f-]{36}$/', $uuid)) {
-            return '';
-        }
-        $r = self::call('GET', '/v1/calls/' . $uuid . '/audio', null, 10);
-        return $r['status'] === 200 && str_starts_with($r['body'], 'RIFF') ? $r['body'] : '';
     }
 
     /** WAV → MP3 (what Cloud TTS keeps and plays), with lame. */

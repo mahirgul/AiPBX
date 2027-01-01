@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/DialplanRecording.php';
+require_once __DIR__ . '/../services/AudioSelectionHelper.php';
 /**
  * PBX Destination & Call Center Fallback Dialplan Builder
  *
@@ -9,21 +10,72 @@ require_once __DIR__ . '/DialplanRecording.php';
  */
 
 /**
- * Behaviour after a queue timeout/failure (cc_fallback_action)
+ * Behaviour after a queue timeout/failure.
+ *
+ * Supported actions (aligned 1:1 with QueueService::FALLBACK_ACTIONS):
+ *   - 'hangup'       : hang up immediately
+ *   - 'forward'      : forward to numeric extension `$target`
+ *   - 'announcement' : play selected announcement(s) from `$announcements` then hang up
+ *                      (when multiple and `$random === false`, plays all sequentially;
+ *                       when multiple and `$random === true`, picks one at random via `${RAND(1,N)}`)
+ *   - 'closed_msg'   : legacy alias for 'announcement' (falls back to `custom/closed` if list empty)
+ *
+ * @param mixed $announcements JSON array string, PHP array, or comma-separated audio paths
+ * @return list<string>
  */
-function buildCallCenterFallbackLines($action = 'hangup', $target = '') {
-    $target = preg_replace('/[^0-9]/', '', $target ?? '');
+function buildCallCenterFallbackLines($action = 'hangup', $target = '', $announcements = null, bool $random = false) {
+    $action = trim((string) ($action ?? 'hangup'));
+    $target = preg_replace('/[^0-9]/', '', (string) ($target ?? ''));
 
     if ($action === 'forward' && $target !== '') {
         $dest_lines = buildDestinationLines('extension', $target);
         return array_values(array_filter(explode("\n", $dest_lines), fn($l) => trim($l) !== ''));
     }
-    if ($action === 'closed_msg') {
-        return [
-            " same => n,Playback(custom/closed)",
-            " same => n,Hangup()"
-        ];
+
+    if ($action === 'announcement' || $action === 'closed_msg') {
+        $files = AudioSelectionHelper::sanitizeForDialplan($announcements);
+        if ($files === [] && $action === 'closed_msg') {
+            $files = ['custom/closed'];
+        }
+        if ($files === []) {
+            return [" same => n,Hangup()"];
+        }
+        if (count($files) === 1) {
+            return [
+                " same => n,Playback({$files[0]})",
+                " same => n,Hangup()",
+            ];
+        }
+        if (!$random) {
+            $lines = [];
+            foreach ($files as $file) {
+                $lines[] = " same => n,Playback({$file})";
+            }
+            $lines[] = " same => n,Hangup()";
+            return $lines;
+        }
+
+        // Multiple announcements with random order: pick one announcement at random via ${RAND(1,N)}.
+        static $fallback_rand_seq = 0;
+        $seq = ++$fallback_rand_seq;
+        $count = count($files);
+        $endLabel = "qfb_{$seq}_end";
+        $lines = [" same => n,Set(AIPBX_FB_IDX=\${RAND(1,{$count})})"];
+        for ($i = 1; $i < $count; $i++) {
+            $lines[] = " same => n,GotoIf(\$[\"\${AIPBX_FB_IDX}\" = \"{$i}\"]?qfb_{$seq}_{$i})";
+        }
+        $lines[] = " same => n,Goto(qfb_{$seq}_{$count})";
+        foreach ($files as $idx => $file) {
+            $n = $idx + 1;
+            $lines[] = " same => n(qfb_{$seq}_{$n}),Playback({$file})";
+            if ($n < $count) {
+                $lines[] = " same => n,Goto({$endLabel})";
+            }
+        }
+        $lines[] = " same => n({$endLabel}),Hangup()";
+        return $lines;
     }
+
     return [" same => n,Hangup()"];
 }
 
@@ -193,7 +245,12 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
                 $lines[] = " same => n,Hangup()";
                 $lines[] = " same => n({$nos}),NoOp(Queue {$q_name}: not answered)";
             }
-            $lines = array_merge($lines, buildCallCenterFallbackLines($q['fallback_action'] ?? 'hangup', $q['fallback_target'] ?? ''));
+            $lines = array_merge($lines, buildCallCenterFallbackLines(
+                $q['fallback_action'] ?? 'hangup',
+                $q['fallback_target'] ?? '',
+                $q['fallback_announcements_json'] ?? null,
+                !empty($q['fallback_random'])
+            ));
             break;
 
         case 'ivr':
@@ -338,6 +395,29 @@ function buildDestinationLines($dest_type, $dest_id, $orig_did = '', $depth = 0)
 
         case 'hangup':
         default:
+            if ($dest_type !== 'hangup' && $dest_type !== '') {
+                try {
+                    if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+                        $regFile = dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
+                        if (is_file($regFile)) {
+                            require_once $regFile;
+                        }
+                    }
+                    if (class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+                        $pluginMod = \PBX\Destinations\DestinationRegistry::getModule((string) $dest_type);
+                        if ($pluginMod instanceof \PBX\Destinations\PBXPluginDestinationInterface) {
+                            $pluginLines = trim($pluginMod->buildDialplanLines((string) $dest_id, (string) $orig_did, (int) $depth));
+                            if ($pluginLines !== '') {
+                                return $pluginLines;
+                            }
+                            $lines[] = " same => n,Hangup()";
+                            break;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    error_log('DialplanDestinationBuilder plugin dest error: ' . $e->getMessage());
+                }
+            }
             $ha_stmt = $db->prepare("SELECT ha.action_type, anc.audio_file FROM pbx_hangup_actions ha LEFT JOIN pbx_announcements anc ON ha.announcement_id = anc.id WHERE ha.action_key = ? AND ha.is_active = 1 AND (anc.id IS NULL OR anc.is_active = 1)");
             $ha_stmt->execute([$dest_id]);
             $ha_row = $ha_stmt->fetch(PDO::FETCH_ASSOC);

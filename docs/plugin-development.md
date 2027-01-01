@@ -109,6 +109,21 @@ statements; it is not a general plugin migration engine.
 ### Automatic Settings Form & Encryption
 - You do **not** need to write HTML forms for your plugin's settings: `settings_schema` is automatically rendered on `/plugins/<slug>`.
 - Supported field types: `text`, `number`, `password`, `boolean` (`checkbox`), `select` (`"options": {"k": "Label"}`), and `textarea`.
+- **Conditional fields (`show_when`).** A field can be shown only for some values of another field of the same schema. This keeps one form readable when a plugin has several modes:
+
+  ```json
+  { "key": "connector", "type": "select", "options": { "glpi": "GLPI", "zammad": "Zammad", "custom": "Custom HTTP" } },
+  { "key": "app_token", "type": "password", "secret": true, "show_when": { "connector": "glpi" } },
+  { "key": "base_url", "type": "text", "show_when": { "connector": ["glpi", "zammad"] } },
+  { "key": "group", "type": "text", "show_when": { "connector": "zammad", "enabled": true } }
+  ```
+
+  - Each key of `show_when` names another field. Its value is one value or a list of values (text, numbers or `true`/`false`). Several keys must all match.
+  - Checkboxes compare as `"1"` / `"0"`; `true` and `false` are accepted for them. Other fields compare as their trimmed text.
+  - A field is hidden as well when a field it depends on is hidden (`A → B → C`).
+  - Hiding changes only what is shown: a hidden field stays in the form, is posted and keeps its saved value. The page hides fields for the saved values when it loads and updates them as the administrator changes values.
+  - A field cannot depend on itself, on an unknown field or on a secret / password field (whether a field is shown would reveal something about the secret). Conditions that form a cycle are not allowed either. A `show_when` that breaks these rules is ignored and the field is always shown: `PluginSettingsVisibility::errors($schema)` lists the reasons.
+  - Older AiPBX versions ignore `show_when` and show every field, so a plugin can use it without raising `requires_aipbx`.
 - Any field with `"secret": true` is automatically encrypted at rest using `SecretBox` (AES-256-GCM / Sodium) in `sys_plugin_settings` and masked in the UI.
 - When `"scopes"` are declared, `PluginManager::enable()` automatically issues a dedicated loopback Bearer API key (`_worker_api_token`) and revokes it when the plugin is disabled or uninstalled.
 
@@ -198,9 +213,10 @@ connection by its id and never sees its host, user or password. Declare the scop
 - **`public/handler.php`** (`"public_endpoints": true`): returns `function (string $subPath, array $settings)`
   for `/api/plugins/<slug>/<subPath>`. **There is no sign-in on this URL**; check the caller yourself.
   Plain HTTP is accepted only from `127.0.0.1` (Asterisk `CURL()`), everyone else is redirected to HTTPS.
-- **`admin/action.php`**: returns `function (string $slug, array $settings): array`, run on every request
-  to `/plugins/<slug>` before the page is drawn. Check CSRF (`verifyCSRFToken($_POST['csrf_token'])`) for
-  your own forms; return `['message' => ...]`, `['error' => ...]` or `[]`.
+- **`admin/action.php`**: returns `function (string $slug, array $settings): array`, run on CSRF-verified
+  `POST` requests to `/plugins/<slug>` when the plugin is enabled, before the page is drawn. Check your own
+  action parameters (and keep `verifyCSRFToken($_POST['csrf_token'])` defensively); return `['message' => ...]`,
+  `['error' => ...]` or `[]`.
 - **`user_page`** (AiPBX 1.71+): a page for signed-in users, not only administrators, at `/apps/<slug>`,
   with a line in the sidebar under the dashboard group. Declare it in `hooks`:
   `"user_page": {"label": "Messages", "label_i18n": {"tr": "Mesajlar"}, "icon": "fas fa-comment-sms"}`.
@@ -210,12 +226,97 @@ connection by its id and never sees its host, user or password. Declare the scop
   CSRF token and runs `user/action.php`, `function (string $slug, array $settings, array $user): array`;
   return `['message' => ...]` or `['error' => ...]` for a form, or `['json' => [...]]` to answer a script.
   Check what the user may touch yourself: the page is open to every signed-in user `visible.php` lets in.
+  `"group": "call_center"` puts the line under *Call Center* instead of the apps group (AiPBX 1.81+).
+- **`user_page.chat_message_action`** (AiPBX 1.87+): a button on every chat message that opens the
+  plugin's user page with the message filled in, e.g. "Open ticket":
+  `"user_page": {"label": "Support", "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+  The button shows on the chat page and in the mini chat of *Call Center → Operator*. The core's
+  `plugin_actions.js` builds the address `/apps/<slug>?title=…&description=…&source=chat&reference=chat-msg-<id>`
+  (plus `&author=<name> (<extension>)` when someone else wrote the message): the title is the first line
+  (at most 120 characters), the description the text (at most 2000 characters, less when the address
+  would pass 6000 characters). No plugin code runs on these pages and no address comes from the
+  manifest. Treat every parameter as untrusted input: check lengths and escape what you show.
+  Label: `user_page.chat_action` in `lang/<code>.json`, then `label_i18n`, then `label`. Older cores
+  ignore the key, so a plugin can declare it and still install on them.
+- **`user_page.call_action`** (AiPBX 1.87+): a button on calls in *Call Center → Operator* that opens the
+  plugin's user page with the call filled in, e.g. "Open ticket":
+  `"user_page": {"label": "Support", "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+  The button shows on the call in progress (the web phone's answered call) and on each recent call.
+  `plugin_actions.js` builds `/apps/<slug>?source=call&reference=call-<call id>&number=…&name=…&direction=in|out&queue=…&started_at=…&duration=…&call_id=…`:
+  `number` and `name` are the other party, `call_id` is the Asterisk unique id of a recent call
+  (the call in progress has none yet: its reference is `call-live-<start time in ms>`),
+  `started_at` is `YYYY-MM-DD HH:MM[:SS]`, `duration` (recent calls) is in seconds. Values that do
+  not look right are left out, the name is cut to 120 characters. Treat every parameter as
+  untrusted input: the caller chooses the name. Label: `user_page.call_action`, then `label_i18n`,
+  then `label`.
 - **Alerts in the bell** (AiPBX 1.50.8+): `NoticeService::raise($key, 'warn'|'fail', $title, $message, $link, $slug)`
   opens or updates one problem, `NoticeService::resolve($key)` ends it. Raise the same key on every pass
   while the problem lasts and resolve it when it is gone; the bell shows it to administrators until then,
   and the health check *Other alerts* e-mails it to the health recipients.
   Prefix keys with your slug, pass your slug as the last argument (a disabled plugin's alerts are hidden),
   and check `class_exists('NoticeService')` for older AiPBX versions.
+- **Chat & push notices** (AiPBX 1.87+): `PluginChat::notice($slug, $extension, $text, $focus = '')` tells one
+  user something, e.g. "Your ticket #42 was answered". Declare `"scopes": ["chat.notice"]`.
+  - **Where it lands.** General plugins get their own read-only conversation per user in Chat, opened by the first notice and titled with the user page label (else the plugin's name). External messaging inbox plugins (those shipping `user/mobile_inbox.php` and passing a `$focus` thread ref) do **not** create a chat group: they emit a direct `external_message` live WebSocket event and mobile/web push notification deep-linking straight to the inbox thread.
+  - **Reading only.** Nobody can write or call in a general notice conversation. The notice is unread until seen, and it is pushed to the mobile app.
+  - **Opting out.** For general notice conversations, a user who leaves the conversation gets no more notices from that plugin (`notice()` then returns `false`), as it does for an unknown or inactive extension, too many notices, or the chat service not running.
+  - **Text.** Plain text, at most 250 characters.
+  - **Link.** With a user page, the notice has an *Open* link to `/apps/<slug>`. A `$focus` reference (letters, digits, `.`, `_`, `:`, `-`, at most 64) makes it `/apps/<slug>?focus=<ref>`. The core builds that address, so a plugin cannot send the user elsewhere.
+  - **Limits.** The chat service accepts 20 notices at once per plugin and user, then one every 30 seconds. Send what changed, not every poll.
+  - **Calling it.** `PluginChat::notice()` throws when the plugin is disabled or did not declare the scope. Check `class_exists('PluginChat')` for older AiPBX versions.
+- **`user_page.operator_summary`** (AiPBX 1.87+): a card on *Call Center → Operator* with the user's items
+  to handle, e.g. open tickets:
+  `"user_page": {"label": "Support", "operator_summary": {"label": "Open tickets", "icon": "fas fa-ticket-alt"}}`.
+  `user/summary.php` returns `function (string $slug, array $settings, array $user): array` with
+  `['count' => 12, 'items' => [['title' => …, 'subtitle' => …, 'badge' => …, 'focus' => 'ref'], …]]`.
+  The page asks for it at `/apps/<slug>?summary=1` (signed in, the same `visible.php` check) every
+  minute while it is visible, keeps at most 10 items, cuts the texts (120/120/40 characters) and
+  draws them as plain text. Each item links to `/apps/<slug>?focus=<ref>` (`ref`: letters, digits,
+  `.`, `_`, `:`, `-`, at most 64): the core builds the link, so a plugin cannot send the user
+  elsewhere. Every operator's page asks once a minute, so keep `summary.php` fast: read what the
+  plugin stored and refresh remote data in `worker/tick.php`, never call a remote service from it.
+  Label: `user_page.operator_summary`, then `label_i18n`, then `label`. The card joins the
+  page's layout settings (show, hide, order) like the built-in ones.
+- **`hooks.ai_provider` — Zero-Code Cloud LLM Provider Plugin** (AiPBX 1.87+): community plugins can
+  register an OpenAI-compatible Cloud AI language model provider directly from `plugin.json` with
+  zero PHP or Python code. When enabled, the provider appears in **AI → Cloud services → Add** and
+  is synced automatically to `/var/lib/aipbx/plugin-ai-providers.json` so `aipbx-ai` picks it up
+  without restarting:
+
+  ```json
+  "hooks": {
+    "ai_provider": {
+      "id": "example_router",
+      "title": "Example Router",
+      "url": "https://example-router.com/dashboard/keys",
+      "free": false,
+      "caps": ["llm"],
+      "llm": {
+        "endpoint": "https://api.example-router.com/v1/chat/completions",
+        "model": "google/gemini-3.5-flash-lite",
+        "headers": { "X-Title": "AiPBX" },
+        "model_list": "https://api.example-router.com/v1/models"
+      },
+      "models": {
+        "llm": ["google/gemini-3.5-flash-lite"]
+      },
+      "test": {
+        "url": "https://api.example-router.com/v1/balance",
+        "display_field": "available_usd",
+        "display_prefix": "$",
+        "display_decimals": 2
+      }
+    }
+  }
+  ```
+
+  - **Security rules** (enforced by `scripts/check_plugins.py`, `PluginArchiveInstaller`, `PluginManager`,
+    and `ai/aipbx_ai/providers.py`): `id` must match `^[a-z][a-z_]{1,17}$` and cannot collide with any
+    built-in provider; all URLs must be public `https://` hostnames on port 443 (no HTTP, no IP
+    literals, no loopback/LAN/metadata hosts, no credentials or fragments); `llm.endpoint` must end
+    with `/chat/completions`; `llm.headers` allows at most 5 safe custom headers (`HTTP-Referer` or
+    `X-*`, excluding `X-Forwarded-*`, `X-Real-*`, `X-Api-Key`, `X-Auth*`, `Proxy-*`); `test` is
+    optional (if omitted, **Test** runs a short chat check through the AI Gateway).
 
 ---
 

@@ -84,6 +84,35 @@ function internalNumberSanitize($raw): string
 }
 
 /**
+ * Plugin destination modules that expose optional internal dial numbers.
+ *
+ * @return list<\PBX\Destinations\PBXPluginDestinationInterface>
+ */
+function pluginInternalNumberModules(): array
+{
+    try {
+        if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+            $regFile = dirname(__DIR__) . '/modules/destinations/DestinationRegistry.php';
+            if (is_file($regFile)) {
+                require_once $regFile;
+            }
+        }
+        if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+            return [];
+        }
+        $mods = [];
+        foreach (\PBX\Destinations\DestinationRegistry::getPluginModules() as $mod) {
+            if ($mod->getInternalNumberSourceKey() !== '') {
+                $mods[] = $mod;
+            }
+        }
+        return $mods;
+    } catch (\Throwable $e) {
+        return [];
+    }
+}
+
+/**
  * Returns ALL active entities with a number in one list.
  * Sorted by number — so the diff of the generated conf file stays stable.
  */
@@ -107,6 +136,27 @@ function internalNumberEntries(): array
                 'label'     => (string) $row['label'],
                 'row_id'    => (int) $row['id'],
             ];
+        }
+    }
+
+    foreach (pluginInternalNumberModules() as $mod) {
+        $srcKey = $mod->getInternalNumberSourceKey();
+        $destType = $mod->getKey();
+        try {
+            foreach ($mod->getInternalNumbers() as $row) {
+                $num = internalNumberSanitize($row['number']);
+                if ($num === '') continue;
+                $out[] = [
+                    'number'    => $num,
+                    'source'    => $srcKey,
+                    'dest_type' => $destType,
+                    'dest_id'   => $row['dest_id'],
+                    'label'     => $row['label'],
+                    'row_id'    => $row['id'],
+                ];
+            }
+        } catch (\Throwable $e) {
+            error_log("plugin internal numbers ({$srcKey}): " . $e->getMessage());
         }
     }
 
@@ -169,6 +219,26 @@ function internalNumberOwner(string $number, ?string $skipSource = null, int $sk
         $st->execute($params);
         if ($label = $st->fetchColumn()) {
             return t('internal_number.src_' . $key, $src['ui']) . ": " . $label;
+        }
+    }
+
+    foreach (pluginInternalNumberModules() as $mod) {
+        $srcKey = $mod->getInternalNumberSourceKey();
+        $uiLabel = $mod->getInternalNumberUiLabel();
+        try {
+            foreach ($mod->getAllInternalNumbers() as $row) {
+                $rowNum = internalNumberSanitize($row['number']);
+                if ($rowNum === '' || $rowNum !== $number) {
+                    continue;
+                }
+                if ($srcKey === $skipSource && $skipId > 0 && $row['id'] === $skipId) {
+                    continue;
+                }
+                $label = trim($row['label']) ?: $rowNum;
+                return $uiLabel . ': ' . $label;
+            }
+        } catch (\Throwable $e) {
+            // Fault-isolated per plugin.
         }
     }
 
@@ -311,6 +381,27 @@ function internalNumberOwners(array $numbers, ?string $skipSource = null, int $s
             if (!isset($owners[$num]) && $row['label'] !== null && $row['label'] !== '') {
                 $owners[$num] = t('internal_number.src_' . $key, $src['ui']) . ': ' . $row['label'];
             }
+        }
+    }
+
+    // 4b. Plugin destination internal numbers
+    foreach (pluginInternalNumberModules() as $mod) {
+        $srcKey = $mod->getInternalNumberSourceKey();
+        $uiLabel = $mod->getInternalNumberUiLabel();
+        try {
+            foreach ($mod->getAllInternalNumbers() as $row) {
+                $num = internalNumberSanitize($row['number']);
+                if ($num === '' || !isset($clean[$num]) || isset($owners[$num])) {
+                    continue;
+                }
+                if ($srcKey === $skipSource && $skipId > 0 && $row['id'] === $skipId) {
+                    continue;
+                }
+                $label = trim($row['label']) ?: $num;
+                $owners[$num] = $uiLabel . ': ' . $label;
+            }
+        } catch (\Throwable $e) {
+            // Fault-isolated per plugin.
         }
     }
 

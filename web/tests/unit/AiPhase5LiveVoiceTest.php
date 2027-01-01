@@ -66,8 +66,10 @@ final class AiPhase5LiveVoiceTest extends TestCase
         // An explicit local voice stays local; cloud blocked by the caller means nothing, not a local voice.
         $this->assertSame('ema-lightning', AiAppService::resolveTaskBinding(0, 'tts', 'local:ema-lightning', 'tr', true));
         $this->assertSame('', AiAppService::resolveTaskBinding(0, 'tts', 'cloud:openai', 'tr', false));
-        // Local speech to text and language models no longer exist.
+        // Removed legacy local STT (whisper/vosk) and local LLMs resolve to nothing; TinyASR local STT works even with cloud blocked.
         $this->assertSame('', AiAppService::resolveTaskBinding(0, 'stt', 'local:whisper-small-tr', 'tr', true));
+        $this->assertSame('tinyasr-tr-az', AiAppService::resolveTaskBinding(0, 'stt', 'local:tinyasr-tr-az', 'tr', false));
+        $this->assertSame('', AiAppService::resolveTaskBinding(0, 'llm', 'local:e5-small', 'tr', true));
         // Defaults and per-language engines are gone: they resolve to nothing.
         $this->assertSame('', AiAppService::resolveTaskBinding(0, 'tts', 'local_default', 'tr', true));
         $this->assertSame('', AiAppService::resolveTaskBinding(0, 'tts', 'engine:tr', 'tr', true));

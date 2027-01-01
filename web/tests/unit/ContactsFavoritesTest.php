@@ -47,7 +47,11 @@ final class ContactsFavoritesTest extends TestCase
         $this->assertSame('busy', AsteriskHelper::resolveUserPresence($snapshot, '3002', false));
         $this->assertSame('ringing', AsteriskHelper::resolveUserPresence($snapshot, '3003', false));
         $this->assertSame('offline', AsteriskHelper::resolveUserPresence($snapshot, '3999', false));
+        $this->assertSame('standby', AsteriskHelper::resolveUserPresence($snapshot, '3999', false, true));
+        $this->assertSame('dnd', AsteriskHelper::resolveUserPresence($snapshot, '3999', true, true));
+        $this->assertSame('available', AsteriskHelper::resolveUserPresence($snapshot, '3001', false, true));
         $this->assertSame('unknown', AsteriskHelper::resolveUserPresence([], '3001', false));
+        $this->assertSame('unknown', AsteriskHelper::resolveUserPresence([], '3001', false, true));
     }
 
     public function testToggleFavoriteAndDirectoryFiltering(): void

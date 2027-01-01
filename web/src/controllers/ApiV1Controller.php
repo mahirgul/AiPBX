@@ -215,6 +215,7 @@ final class ApiV1Controller
 
         if ($sub === 'settings' && $method === 'GET') {
             ApiRequestContext::requireScope('system:read');
+            require_once dirname(__DIR__) . '/services/QueueStats.php';
             $allowedKeys = [
                 'site_title', 'brand_title', 'brand_sub', 'site_logo_type',
                 'site_logo_icon', 'site_logo_image', 'site_logo_image_dark',
@@ -227,6 +228,7 @@ final class ApiV1Controller
                 'pjsip_external_dial_timeout', 'rtp_start', 'rtp_end',
                 'udptl_start', 'udptl_end', 'udptl_checksums',
                 'google_oauth_enabled', 'teams_enabled', 'teams_domain',
+                'cc_sla_threshold_seconds',
             ];
             $placeholders = implode(',', array_fill(0, count($allowedKeys), '?'));
             $rows = DBHelper::fetchAll(
@@ -239,7 +241,35 @@ final class ApiV1Controller
             foreach ($rows as $r) {
                 $settings[$r['setting_key']] = $r['setting_value'];
             }
+            $settings['cc_sla_threshold_seconds'] = (string) QueueStats::slaThreshold();
             ApiResponse::success($settings);
+        }
+
+        if ($sub === 'settings' && in_array($method, ['PATCH', 'PUT'], true)) {
+            ApiRequestContext::requireScope('system:write');
+            require_once dirname(__DIR__) . '/services/QueueStats.php';
+            $body = ApiRequestContext::jsonBody();
+            $updated = [];
+            if (array_key_exists('cc_sla_threshold_seconds', $body)) {
+                $val = filter_var($body['cc_sla_threshold_seconds'], FILTER_VALIDATE_INT);
+                if ($val === false) {
+                    ApiResponse::error(
+                        'VALIDATION_ERROR',
+                        sprintf('cc_sla_threshold_seconds must be an integer between %d and %d.', QueueStats::SLA_MIN_SECONDS, QueueStats::SLA_MAX_SECONDS),
+                        422
+                    );
+                }
+                try {
+                    $saved = QueueStats::saveSlaThreshold((int) $val);
+                } catch (\InvalidArgumentException $e) {
+                    ApiResponse::error('VALIDATION_ERROR', $e->getMessage(), 422);
+                }
+                $updated['cc_sla_threshold_seconds'] = (string) $saved;
+            }
+            if ($updated === []) {
+                ApiResponse::error('VALIDATION_ERROR', 'No supported writable settings provided (supported: cc_sla_threshold_seconds).', 422);
+            }
+            ApiResponse::success($updated);
         }
 
         ApiResponse::error('NOT_FOUND', "Unknown system endpoint: /api/v1/system/{$sub}", 404);
@@ -758,82 +788,4 @@ final class ApiV1Controller
         ApiResponse::error('METHOD_NOT_ALLOWED', 'Unsupported method for /api/v1/web-widgets', 405);
     }
 
-    /**
-     * Execute a loopback `/api/v1/*` request on behalf of an enabled plugin.
-     *
-     * @param array<string, mixed> $body
-     * @return array{status_code: int, response: array<string, mixed>}
-     */
-    public static function invokeLoopback(string $method, string $path, array $body, string $pluginSlug): array
-    {
-        if (!PluginManager::isEnabled($pluginSlug)) {
-            return [
-                'status_code' => 403,
-                'response'    => ['success' => false, 'error' => "Plugin '{$pluginSlug}' is disabled."],
-            ];
-        }
-
-        $token = PluginManager::getSetting($pluginSlug, '_worker_api_token', '');
-        if ($token === '') {
-            $pluginMeta = PluginManager::getPlugin($pluginSlug);
-            $declaredScopes = is_array($pluginMeta['scopes'] ?? null) && !empty($pluginMeta['scopes'])
-                ? $pluginMeta['scopes']
-                : ['pbx:read'];
-            $token = ApiTokenService::issuePluginToken($pluginSlug, (string)($pluginMeta['name'] ?? $pluginSlug), $declaredScopes);
-            PluginManager::setSetting($pluginSlug, '_worker_api_token', $token, true);
-        }
-
-        $normPath = str_starts_with($path, '/') ? $path : '/' . $path;
-        if (!str_starts_with($normPath, '/api/v1/') || str_contains($normPath, '..') || preg_match('/[\x00-\x1F\x7F]/', $normPath) === 1) {
-            return [
-                'status_code' => 400,
-                'response'    => ['success' => false, 'error' => 'Invalid loopback API path.'],
-            ];
-        }
-
-        $url = 'https://127.0.0.1' . $normPath;
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return ['status_code' => 500, 'response' => ['success' => false, 'error' => 'cURL init failed']];
-        }
-
-        $headers = [
-            'Authorization: Bearer ' . $token,
-            'Accept: application/json',
-        ];
-        $raw = '';
-        $maxBytes = 2 * 1024 * 1024;
-        $opts = [
-            CURLOPT_CUSTOMREQUEST  => strtoupper($method),
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_PROXY          => '',
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
-            CURLOPT_TIMEOUT        => 15,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_WRITEFUNCTION  => static function ($curl, string $chunk) use (&$raw, $maxBytes): int {
-                if (strlen($raw) + strlen($chunk) > $maxBytes) {
-                    return 0;
-                }
-                $raw .= $chunk;
-                return strlen($chunk);
-            },
-        ];
-        if (!in_array(strtoupper($method), ['GET', 'HEAD'], true) && !empty($body)) {
-            $headers[] = 'Content-Type: application/json';
-            $opts[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_UNICODE);
-        }
-        $opts[CURLOPT_HTTPHEADER] = $headers;
-        curl_setopt_array($ch, $opts);
-
-        $ok = curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $decoded = ($ok !== false && $raw !== '') ? json_decode($raw, true) : null;
-        return [
-            'status_code' => $code > 0 ? $code : 500,
-            'response'    => is_array($decoded) ? $decoded : ['raw' => (string)$raw],
-        ];
-    }
 }

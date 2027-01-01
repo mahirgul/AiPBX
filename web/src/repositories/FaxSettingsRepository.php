@@ -4,29 +4,6 @@ class FaxSettingsRepository extends BaseRepository
 {
     protected static string $table = 'sys_did_mappings';
 
-    public static function allMappingsWithUser(): array
-    {
-        return static::db()->query(
-            "SELECT m.id, m.department_name, m.notification_email, m.did_extension, m.assigned_user_id, m.is_active, u.extension AS fax_user_extension, u.full_name AS fax_user_name
-             FROM sys_did_mappings m LEFT JOIN sys_users u ON u.id = m.assigned_user_id
-             ORDER BY m.department_name ASC"
-        )->fetchAll();
-    }
-
-    /**
-     * The is_active=1 filter was added (2026-08-31, when FaxSendController
-     * started using it in the admin's "send on behalf of which unit" dropdown
-     * too) — sending on behalf of an inactive fax unit must not be possible.
-     * Nothing changes for the DID-unit mapping page (the main consumer of this
-     * method): all records were active anyway so far.
-     */
-    public static function faxUsersForDropdown(): array
-    {
-        return static::db()->query(
-            "SELECT id, extension, full_name FROM sys_users WHERE extension_type = 'fax' AND extension IS NOT NULL AND extension != '' AND is_active = 1 ORDER BY extension ASC"
-        )->fetchAll();
-    }
-
     /**
      * What the admin can send from: every active fax number (dedicated fax accounts,
      * shared numbers, and login-less fax units).
@@ -81,7 +58,8 @@ class FaxSettingsRepository extends BaseRepository
         $db = static::db();
         $stmt = $db->prepare(
             "SELECT u.full_name, u.extension, u.cid_external, u.permission_group_id, u.outbound_group,
-                    m.department_name
+                    u.fax_cover_mode AS user_cover_mode, u.fax_cover_template_id AS user_cover_template_id,
+                    m.department_name, m.fax_cover_mode AS mapping_cover_mode, m.fax_cover_template_id AS mapping_cover_template_id
              FROM sys_users u
              LEFT JOIN pbx_fax_number_users f ON f.user_id = u.id
              LEFT JOIN sys_did_mappings m
@@ -97,6 +75,17 @@ class FaxSettingsRepository extends BaseRepository
         $stmt->execute([$number, $number, $number]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (is_array($row)) {
+            $uMode = (string) ($row['user_cover_mode'] ?? 'inherit');
+            $uTpl = !empty($row['user_cover_template_id']) ? (int) $row['user_cover_template_id'] : null;
+            $mMode = (string) ($row['mapping_cover_mode'] ?? 'inherit');
+            $mTpl = !empty($row['mapping_cover_template_id']) ? (int) $row['mapping_cover_template_id'] : null;
+            if ($uTpl !== null || $uMode !== 'inherit') {
+                $row['fax_cover_mode'] = $uMode;
+                $row['fax_cover_template_id'] = $uTpl;
+            } else {
+                $row['fax_cover_mode'] = $mMode;
+                $row['fax_cover_template_id'] = $mTpl;
+            }
             // cid_external belongs to the account's login number; a secondary or shared number sends as itself.
             if ((string) ($row['extension'] ?? '') !== $number) {
                 $row['cid_external'] = '';
@@ -109,7 +98,8 @@ class FaxSettingsRepository extends BaseRepository
 
         $unitStmt = $db->prepare(
             "SELECT department_name AS full_name, did_extension AS extension, '' AS cid_external,
-                    NULL AS permission_group_id, NULL AS outbound_group
+                    NULL AS permission_group_id, NULL AS outbound_group,
+                    fax_cover_mode, fax_cover_template_id
              FROM sys_did_mappings
              WHERE did_extension = ? AND is_active = 1
              LIMIT 1"

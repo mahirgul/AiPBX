@@ -1,4 +1,4 @@
 {
-  "name": "Local TTS",
-  "description": "Local text-to-speech voices and small call detectors that run on this server."
+  "name": "Local AI",
+  "description": "Local text-to-speech voices (EMA, TinyVoca, Piper, Kokoro), local speech-to-text (TinyASR), and call detectors that run on this server."
 }

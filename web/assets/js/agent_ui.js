@@ -8,6 +8,7 @@ var agentVisibilityBound;
 var agentCdrPage = 1;
 var agentCdrTotalPages = 1;
 var ccAgentLayout = null;
+var agentCdrById = {}; // id -> recent call shown, for plugin call actions
 
 function renderAgentCallbacks(data) {
     const body = document.getElementById('callbacks-tbody');
@@ -43,6 +44,10 @@ function callCallback(id, button) {
 
 function renderAgentQueues(data, container) {
     let html = '';
+    // Queue titles for the call in progress (operator_panel.js: plugin call actions).
+    const titles = {};
+    data.queues.forEach(q => { if (q && q.queue_name) titles[String(q.queue_name)] = String(q.title || q.queue_name); });
+    window.CC_QUEUE_TITLES = titles;
 
     data.queues.forEach(q => {
         if (!q.assigned) return; // Only show queues assigned to this agent
@@ -215,6 +220,7 @@ function loadCdrs(page) {
             }
 
             let html = '';
+            agentCdrById = {};
             data.cdrs.forEach(cdr => {
                 const isAnswered = cdr.status === 'ANSWERED';
                 const statusBadge = isAnswered
@@ -238,11 +244,18 @@ function loadCdrs(page) {
                 if (cdr.call_id) {
                     noteBtn = `<button class="btn btn-secondary btn-xs" onclick="openNoteModal('${escapeJsAttr(cdr.call_id)}')" title="${__('js.agent.note_title')}"><i class="fas fa-sticky-note"></i></button>`;
                 }
+                // Plugin actions on the call ("Open ticket"), built by plugin_actions.js.
+                const call = agentCdrCall(cdr);
+                const callBtns = window.PluginActions && cdr.id ? window.PluginActions.callButtons(call, 'btn btn-secondary btn-xs cc-call-action', Number(cdr.id)) : '';
+                if (callBtns) {
+                    agentCdrById[Number(cdr.id)] = call;
+                    noteBtn = callBtns + ' ' + noteBtn;
+                }
 
                 html += `
                     <tr>
                         <td class="u-fs-12">${escapeHtml(cdr.start_time)}</td>
-                        <td class="u-fw-700 u-text-main">${escapeHtml(cdr.caller_num)}</td>
+                        <td class="u-fw-700 u-text-main">${agentCdrPartyHtml(cdr)}</td>
                         <td>${escapeHtml(cdr.duration)} ${__('js.common.sec')}</td>
                         <td>${statusBadge}</td>
                         <td class="u-text-right">${audioBtn}</td>
@@ -255,6 +268,44 @@ function loadCdrs(page) {
         .catch(e => {
             tbody.innerHTML = '<tr><td colspan="6" class="u-text-center u-muted u-p-20">' + __('js.agent.cdr_load_failed') + '</td></tr>';
         });
+}
+
+/**
+ * The other party of a recent call: the colleague's or phone book name above the number when
+ * there is one (my_cdrs gives peer / peer_name), with an arrow for calls this extension made.
+ */
+function agentCdrPartyHtml(cdr) {
+    const number = String(cdr.peer || cdr.caller_num || '');
+    const name = String(cdr.peer_name || '').trim();
+    const arrow = cdr.direction === 'out'
+        ? `<i class="fas fa-arrow-up u-muted u-fs-10" data-tip="${escapeHtml(__('js.agent.outgoing'))}" aria-label="${escapeHtml(__('js.agent.outgoing'))}"></i> `
+        : '';
+    if (name === '' || name === number) return arrow + escapeHtml(number);
+    return `${arrow}${escapeHtml(name)}<div class="u-fs-11 u-muted u-fw-400">${escapeHtml(number)}</div>`;
+}
+
+/** A recent call as plugin call actions read it: the other party, direction, queue, time and id. */
+function agentCdrCall(cdr) {
+    return {
+        number: String(cdr.peer || cdr.caller_num || ''),
+        name: String(cdr.peer_name || ''),
+        direction: cdr.direction === 'out' ? 'out' : 'in',
+        queue: String(cdr.queue_title || ''),
+        started_at: String(cdr.start_time || ''),
+        duration: Number(cdr.duration),
+        call_id: String(cdr.call_id || ''),
+    };
+}
+
+if (!window.__ccCallActionsBound) {
+    window.__ccCallActionsBound = true;
+    document.addEventListener('click', function (ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.cc-call-action') : null;
+        if (!btn || !window.PluginActions) return;
+        ev.preventDefault();
+        const url = window.PluginActions.callActionTarget(btn, agentCdrById[Number(btn.getAttribute('data-item-id'))]);
+        if (url) window.PluginActions.navigate(url);
+    });
 }
 
 function playAudio(url) {
@@ -339,7 +390,9 @@ function ensureCcAgentLayout() {
             colsWrapId: 'cc-layout-cols',
             listId: 'cc-order-list',
             defaultCols: 2,
-            defaultOrder: ['queues', 'favorites', 'recent_contacts', 'recent_chats', 'live_monitor', 'callbacks', 'recent_calls'],
+            // Plugins' summary cards (data-plugin-card) follow the built-in ones, so the layout keeps them.
+            defaultOrder: ['queues', 'favorites', 'recent_contacts', 'recent_chats', 'live_monitor', 'callbacks', 'recent_calls']
+                .concat(Array.from(document.querySelectorAll('#cc-agent-cards [data-plugin-card]')).map(el => el.dataset.cardId).filter(Boolean)),
             defaultSpans: { queues: 2, favorites: 1, recent_contacts: 1, recent_chats: 1, live_monitor: 2, callbacks: 2, recent_calls: 2 },
             onSave: () => {
                 if (typeof refreshAgentState === 'function') refreshAgentState();

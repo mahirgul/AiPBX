@@ -274,6 +274,7 @@ final class HealthServiceCoverageTest extends TestCase
     {
         // Test runDue with mail disabled (mail = false): no mail is sent, purely evaluates checks
         $results = HealthService::runDue(false, false);
+        $this->assertIsArray($results);
 
         // Verify structure of results: key => [status, message]
         foreach ($results as $res) {

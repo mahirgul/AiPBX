@@ -644,6 +644,67 @@ type ldapSettings struct {
 	Enabled   bool
 	Password  string
 	Anonymous bool
+	// The phone networks of Phone provisioning (provision_allowed_networks); see clientAllowed.
+	Networks              []netip.Prefix
+	HasConfiguredNetworks bool
+}
+
+func ldapNetworksEqual(a, b ldapSettings) bool {
+	if a.HasConfiguredNetworks != b.HasConfiguredNetworks || len(a.Networks) != len(b.Networks) {
+		return false
+	}
+	for i := range a.Networks {
+		if a.Networks[i] != b.Networks[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// parseLdapNetworks reads provision_allowed_networks as PhoneProvisionService::parseNetworks()
+// does: CIDRs or single addresses, separated by spaces, commas or new lines; invalid entries
+// are skipped.
+func parseLdapNetworks(text string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, entry := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if p, err := netip.ParsePrefix(entry); err == nil {
+			out = append(out, p.Masked())
+		} else if a, err := netip.ParseAddr(entry); err == nil {
+			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+		}
+	}
+	return out
+}
+
+// clientAllowed says who may talk to the phonebook. This host always may. With phone
+// networks set in Phone provisioning only those may; without, only private, CGNAT, ULA and
+// link-local addresses: the phonebook password never crosses the internet in clear (389)
+// and the directory is not readable from outside even when port 389 is open.
+func clientAllowed(s ldapSettings, ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	if s.HasConfiguredNetworks {
+		for _, p := range s.Networks {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(s.Networks) > 0 {
+		for _, p := range s.Networks {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	return ip.IsPrivate() || ip.IsLinkLocalUnicast() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
 }
 
 func loadLdapSettings(d *sql.DB, envKey string) ldapSettings {
@@ -651,7 +712,7 @@ func loadLdapSettings(d *sql.DB, envKey string) ldapSettings {
 	ctx, cancel := context.WithTimeout(context.Background(), ldapSearchTimeout)
 	defer cancel()
 	rows, err := d.QueryContext(ctx, `SELECT setting_key, setting_value FROM v_chat_settings WHERE setting_key IN
-		('ldap_server_enabled', 'ldap_server_password', 'ldap_server_anonymous')`)
+		('ldap_server_enabled', 'ldap_server_password', 'ldap_server_anonymous', 'provision_allowed_networks')`)
 	if err != nil {
 		return s
 	}
@@ -668,6 +729,9 @@ func loadLdapSettings(d *sql.DB, envKey string) ldapSettings {
 			s.Anonymous = v == "1"
 		case "ldap_server_password":
 			s.Password = openSecretWithContext(v, "sys_settings:ldap_server_password", settingsKey(envKey))
+		case "provision_allowed_networks":
+			s.HasConfiguredNetworks = strings.TrimSpace(v) != ""
+			s.Networks = parseLdapNetworks(v)
 		}
 	}
 	return s
@@ -733,10 +797,14 @@ func (l *LdapDirectory) currentWithGen() (ldapSettings, uint64, bool) {
 	return l.settings, l.authGen, !l.stopped
 }
 
-func (l *LdapDirectory) invalidateAuth() {
-	l.mu.Lock()
+func (l *LdapDirectory) invalidateAuthLocked() {
 	l.authGen++
 	l.bound = map[string]bool{}
+}
+
+func (l *LdapDirectory) invalidateAuth() {
+	l.mu.Lock()
+	l.invalidateAuthLocked()
 	l.mu.Unlock()
 }
 
@@ -860,6 +928,13 @@ func (l *LdapDirectory) handleConn(conn net.Conn, listenerName string, startTLSC
 		_ = conn.Close()
 		<-l.connSem
 	}()
+
+	// Clients outside the phone networks are closed before reading anything (see clientAllowed).
+	if addr, err := netip.ParseAddr(remoteIP); err != nil {
+		return
+	} else if settings, _, _ := l.currentWithGen(); !clientAllowed(settings, addr) {
+		return
+	}
 
 	connTLS := isTLS
 	bound := false
@@ -1259,8 +1334,7 @@ func (l *LdapDirectory) start() {
 func (l *LdapDirectory) stop() {
 	l.mu.Lock()
 	l.stopped = true
-	l.authGen++
-	l.bound = map[string]bool{}
+	l.invalidateAuthLocked()
 	l.bindFailures = map[string]ldapBindFailureState{}
 	listeners := l.listeners
 	l.listeners = nil
@@ -1299,15 +1373,27 @@ func RunLdapDirectory(ctx context.Context, d *sql.DB, envKey string) {
 	}
 	syncState := func() {
 		s := loadLdapSettings(d, envKey)
+		var revokedConns []net.Conn
 		l.mu.Lock()
 		prev := l.settings
 		l.settings = s
 		running := len(l.listeners) > 0
-		if s.Password != prev.Password || (!s.Anonymous && prev.Anonymous) {
-			l.authGen++
-			l.bound = map[string]bool{}
+		networksChanged := !ldapNetworksEqual(prev, s)
+		if s.Password != prev.Password || (!s.Anonymous && prev.Anonymous) || networksChanged {
+			l.invalidateAuthLocked()
+		}
+		if networksChanged && len(l.conns) > 0 {
+			for c := range l.conns {
+				addr, err := netip.ParseAddr(remoteIPKey(c.RemoteAddr()))
+				if err != nil || !clientAllowed(s, addr) {
+					revokedConns = append(revokedConns, c)
+				}
+			}
 		}
 		l.mu.Unlock()
+		for _, c := range revokedConns {
+			_ = c.Close()
+		}
 		switch {
 		case s.Enabled && !running:
 			l.start()

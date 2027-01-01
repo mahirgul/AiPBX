@@ -24,6 +24,265 @@
     let lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
     const spaCleanups = new Set();
 
+    const AUTH_EXCLUDED_PATHS = new Set([
+        '/',
+        '/index.php',
+        '/login',
+        '/login-2fa',
+        '/logout',
+        '/force-reset',
+        '/reset-password',
+        '/forgot-password',
+        '/mobile-login',
+        '/set-language',
+        '/accept-license',
+    ]);
+    const AUTH_PAGE_PATHS = new Set([
+        '/login',
+        '/login-2fa',
+        '/logout',
+        '/force-reset',
+        '/reset-password',
+        '/forgot-password',
+        '/mobile-login',
+    ]);
+    const AUTH_EXCLUDED_PREFIXES = [
+        '/auth/',
+        '/api/',
+        '/chat/api/',
+        '/provision',
+        '/widget-api',
+        '/meet',
+        '/assets/',
+        '/.well-known/',
+    ];
+    const STRIPPED_RETURN_PARAMS = new Set([
+        'spa',
+        'return_to',
+        'timeout',
+        'signed_out',
+        'recovery',
+        'logout',
+    ]);
+    const MAX_RETURN_TO_LEN = 512;
+    const SESSION_POLL_MS = 60000;
+    const SESSION_MIN_GAP_MS = 15000;
+
+    let sessionRedirecting = false;
+    let pendingSessionExpired = null;
+    let sessionPollTimer = null;
+    let sessionCheckInFlight = false;
+    let lastSessionCheckAt = 0;
+
+    function normalizePath(rawPath) {
+        if (typeof rawPath !== 'string' || rawPath === '') return '';
+        if (/[\x00-\x1f\x7f\\]/.test(rawPath) || rawPath.indexOf('..') !== -1 || rawPath.indexOf('//') !== -1) {
+            return '';
+        }
+        if (rawPath[0] !== '/') return '';
+        const trimmed = rawPath.replace(/\/+$/, '');
+        return trimmed === '' ? '/' : trimmed;
+    }
+
+    function isAuthPagePath(rawPath) {
+        const p = normalizePath(rawPath);
+        if (!p) return false;
+        return AUTH_PAGE_PATHS.has(p) || p === '/auth' || p.startsWith('/auth/');
+    }
+
+    function extractSafeReturnTo(loc) {
+        if (!loc) return '';
+        const path = normalizePath(loc.pathname || '');
+        if (!path || path.toLowerCase().endsWith('.php') || AUTH_EXCLUDED_PATHS.has(path)) {
+            return '';
+        }
+        for (let i = 0; i < AUTH_EXCLUDED_PREFIXES.length; i++) {
+            const pref = AUTH_EXCLUDED_PREFIXES[i];
+            if (path === pref.replace(/\/+$/, '') || path.startsWith(pref)) {
+                return '';
+            }
+        }
+        const rawSearch = typeof loc.search === 'string' ? loc.search : '';
+        let cleanQuery = '';
+        if (rawSearch && rawSearch[0] === '?') {
+            if (/[\x00-\x1f\x7f\\]/.test(rawSearch)) return '';
+            const parts = rawSearch.slice(1).split('&');
+            const kept = [];
+            for (let i = 0; i < parts.length; i++) {
+                const part = parts[i];
+                if (!part) continue;
+                const eqIdx = part.indexOf('=');
+                const rawKey = eqIdx === -1 ? part : part.slice(0, eqIdx);
+                let decodedKey = rawKey;
+                try { decodedKey = decodeURIComponent(rawKey); } catch (_) {}
+                if (STRIPPED_RETURN_PARAMS.has(decodedKey.toLowerCase())) continue;
+                kept.push(part);
+            }
+            cleanQuery = kept.join('&');
+        }
+        const full = cleanQuery ? (path + '?' + cleanQuery) : path;
+        return full.length <= MAX_RETURN_TO_LEN ? full : '';
+    }
+
+    function buildExpiredLoginUrl(loc, timedOut) {
+        const params = [];
+        if (timedOut) params.push('timeout=1');
+        const safeReturn = extractSafeReturnTo(loc);
+        if (safeReturn) params.push('return_to=' + encodeURIComponent(safeReturn));
+        return params.length ? ('/login?' + params.join('&')) : '/login';
+    }
+
+    function enrichLoginRedirectUrl(rawUrl) {
+        if (!isSameOriginNavUrl(rawUrl)) return rawUrl;
+        try {
+            const orig = currentOrigin() || 'http://localhost';
+            const parsed = new URL(rawUrl, orig);
+            if (normalizePath(parsed.pathname) !== '/login') {
+                return rawUrl;
+            }
+            if (/(?:^|[?&])return_to=/.test(parsed.search || '')) {
+                return rawUrl;
+            }
+            const timedOut = /(?:^|[?&])timeout=1(?:&|$)/.test(parsed.search || '');
+            return buildExpiredLoginUrl(window.location, timedOut);
+        } catch (_) {
+            return rawUrl;
+        }
+    }
+
+    function handleSessionExpired(timedOut) {
+        const curPath = (window.location && window.location.pathname) ? window.location.pathname : '';
+        if (isAuthPagePath(curPath) || sessionRedirecting) {
+            return false;
+        }
+        if (hasActiveCall()) {
+            pendingSessionExpired = { timedOut: !!timedOut };
+            scheduleSessionCheck(5000);
+            return false;
+        }
+        sessionRedirecting = true;
+        pendingSessionExpired = null;
+        if (sessionPollTimer) {
+            clearTimeout(sessionPollTimer);
+            sessionPollTimer = null;
+        }
+        const target = buildExpiredLoginUrl(window.location, !!timedOut);
+        window.location.href = target;
+        return true;
+    }
+
+    function scheduleSessionCheck(delayMs) {
+        if (sessionRedirecting || typeof setTimeout !== 'function') return;
+        if (sessionPollTimer) clearTimeout(sessionPollTimer);
+        sessionPollTimer = setTimeout(function() {
+            sessionPollTimer = null;
+            if (document.visibilityState === 'hidden') {
+                scheduleSessionCheck(SESSION_POLL_MS);
+                return;
+            }
+            checkSessionStatus(false);
+        }, delayMs);
+    }
+
+    function checkSessionStatus(force) {
+        const curPath = (window.location && window.location.pathname) ? window.location.pathname : '';
+        if (sessionRedirecting || isAuthPagePath(curPath) || typeof fetch !== 'function') {
+            return Promise.resolve(null);
+        }
+        if (pendingSessionExpired && !hasActiveCall()) {
+            handleSessionExpired(pendingSessionExpired.timedOut);
+            return Promise.resolve(false);
+        }
+        if (sessionCheckInFlight) {
+            return Promise.resolve(null);
+        }
+        const now = Date.now();
+        if (!force && lastSessionCheckAt > 0 && (now - lastSessionCheckAt) < SESSION_MIN_GAP_MS) {
+            return Promise.resolve(null);
+        }
+        sessionCheckInFlight = true;
+        lastSessionCheckAt = now;
+
+        return fetch('/api/session_status.php', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Accept': 'application/json' },
+        })
+        .then(function(res) {
+            if (res.status === 401) {
+                handleSessionExpired(true);
+                return false;
+            }
+            if (!res.ok) {
+                scheduleSessionCheck(SESSION_POLL_MS);
+                return null;
+            }
+            return res.json().then(function(data) {
+                if (data && data.authenticated === true) {
+                    pendingSessionExpired = null;
+                    const expSec = Number(data.expires_in);
+                    const nextMs = (Number.isFinite(expSec) && expSec >= 0)
+                        ? Math.min(SESSION_POLL_MS, Math.max(5000, expSec * 1000 + 1500))
+                        : SESSION_POLL_MS;
+                    scheduleSessionCheck(nextMs);
+                    return true;
+                }
+                scheduleSessionCheck(SESSION_POLL_MS);
+                return null;
+            }).catch(function() {
+                scheduleSessionCheck(SESSION_POLL_MS);
+                return null;
+            });
+        })
+        .catch(function() {
+            scheduleSessionCheck(SESSION_POLL_MS);
+            return null;
+        })
+        .finally(function() {
+            sessionCheckInFlight = false;
+        });
+    }
+
+    function initSessionWatcher() {
+        const curPath = (window.location && window.location.pathname) ? window.location.pathname : '';
+        if (isAuthPagePath(curPath) || !document.querySelector('.content-area')) {
+            return;
+        }
+        scheduleSessionCheck(SESSION_POLL_MS);
+        if (typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', function() {
+                if (document.visibilityState === 'visible') {
+                    checkSessionStatus(false);
+                }
+            });
+        }
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('focus', function() {
+                checkSessionStatus(false);
+            });
+        }
+    }
+
+    window.handleSessionExpired = handleSessionExpired;
+    window._buildExpiredLoginUrl = buildExpiredLoginUrl;
+    window._spaCheckSessionStatus = checkSessionStatus;
+    window._spaSyncCurrentUrl = function(rawUrl) {
+        try {
+            const parsed = new URL(rawUrl, currentOrigin() || 'http://localhost');
+            lastPathAndSearch = parsed.pathname + parsed.search;
+        } catch (_) {}
+    };
+    window._spaResetSessionStateForTest = function() {
+        sessionRedirecting = false;
+        pendingSessionExpired = null;
+        lastSessionCheckAt = 0;
+        sessionCheckInFlight = false;
+        if (sessionPollTimer) {
+            clearTimeout(sessionPollTimer);
+            sessionPollTimer = null;
+        }
+    };
+
     window.registerSpaCleanup = function(fn) {
         if (typeof fn !== 'function') return function() {};
         spaCleanups.add(fn);
@@ -124,6 +383,7 @@
         createProgressBar();
         window.loadSPAPage = loadSPAPage;
         lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
+        initSessionWatcher();
 
         // Intercept programmatic form.submit() calls so onchange="this.form.submit()" triggers SPA
         if (!HTMLFormElement.prototype._spaSubmitWrapped) {
@@ -374,6 +634,55 @@
         });
     }
 
+    function ensurePageStylesheets(newContent) {
+        if (!document.head || !newContent || typeof newContent.querySelectorAll !== 'function') {
+            return null;
+        }
+        const links = Array.from(newContent.querySelectorAll('link[rel="stylesheet"][href]'));
+        if (links.length === 0) {
+            return null;
+        }
+        const orig = currentOrigin() || 'http://localhost';
+        const existing = new Set();
+        document.head.querySelectorAll('link[rel="stylesheet"][href]').forEach((el) => {
+            try {
+                existing.add(new URL(el.getAttribute('href'), orig).href);
+            } catch (_) {}
+        });
+        const pending = [];
+        links.forEach((lnk) => {
+            const rawHref = lnk.getAttribute('href') || '';
+            let absHref = '';
+            try {
+                absHref = new URL(rawHref, orig).href;
+            } catch (_) {
+                return;
+            }
+            if (existing.has(absHref)) {
+                lnk.remove();
+                return;
+            }
+            existing.add(absHref);
+            const headLink = document.createElement('link');
+            headLink.rel = 'stylesheet';
+            headLink.href = rawHref;
+            pending.push(new Promise((resolve) => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    resolve();
+                };
+                headLink.addEventListener('load', finish, { once: true });
+                headLink.addEventListener('error', finish, { once: true });
+                setTimeout(finish, 150);
+            }));
+            document.head.appendChild(headLink);
+            lnk.remove();
+        });
+        return pending.length > 0 ? Promise.all(pending) : null;
+    }
+
     function renderSPAPage(html, url, pushHistory, mySeq) {
         const seq = typeof mySeq === 'number' ? mySeq : requestSeq;
         const contentArea = document.querySelector('.content-area');
@@ -399,7 +708,7 @@
         const newContent = doc.querySelector('.content-area');
         if (!newContent) {
             completeProgress();
-            hardNavigateOrKeepCall(url);
+            hardNavigateOrKeepCall(enrichLoginRedirectUrl(url));
             return;
         }
         
@@ -411,65 +720,82 @@
             document.title = doc.title;
         }
 
-        // Atomic DOM Swap
-        requestAnimationFrame(() => {
-            if (seq !== requestSeq) return;
-            runSpaCleanups(url);
-            contentArea.innerHTML = newContent.innerHTML;
-
-            if (pushHistory && isSameOriginNavUrl(url)) {
-                window.history.pushState({ url: url }, '', url);
-            }
-            try {
-                const parsedUrl = new URL(url, window.location.origin);
-                lastPathAndSearch = parsedUrl.pathname + parsedUrl.search;
-            } catch (_) {
-                lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
-            }
-
-            // Apply pending tab restore, UI polish, and DataTable enhancement synchronously
-            // before first paint so SPA page/tab transitions never flash raw/wrong-tab DOM.
-            if (window._pendingTabRestore && window._pendingTabRestore.path === window.location.pathname) {
-                const targetTab = window._pendingTabRestore.tab;
-                window._pendingTabRestore = null;
-                const escTab = (window.CSS && CSS.escape) ? CSS.escape(targetTab) : targetTab;
-                const tabBtn = contentArea.querySelector('button.ui-tab[data-tab="' + escTab + '"]');
-                if (tabBtn && !tabBtn.classList.contains('active')) {
-                    tabBtn.click();
-                }
-            }
-            if (typeof window.applySystemUiPolish === 'function') {
-                window.applySystemUiPolish(contentArea);
-            }
-            if (typeof window.enhanceAllDataTables === 'function') {
-                window.enhanceAllDataTables();
-            }
-
-            completeProgress();
-            window.scrollTo({ top: 0, behavior: 'instant' });
-
-            setTimeout(() => {
+        const commitSwap = () => {
+            // Atomic DOM Swap
+            requestAnimationFrame(() => {
                 if (seq !== requestSeq) return;
-                updateActiveSidebarNav(url);
-                updatePendingSyncBadge(pageData);
-                // The user's own extension changed and was applied: the web phone moves to it.
-                if (pageData && pageData.getAttribute('data-pending-sync-count') === '0' && typeof headerPhoneFollowExtension === 'function') {
-                    headerPhoneFollowExtension(pageData.getAttribute('data-user-ext') || '');
+                const prevPathname = (window.location && window.location.pathname) ? window.location.pathname : '';
+                let nextPathname = prevPathname;
+                try {
+                    nextPathname = new URL(url, currentOrigin() || 'http://localhost').pathname;
+                } catch (_) {}
+
+                runSpaCleanups(url);
+                contentArea.innerHTML = newContent.innerHTML;
+
+                if (pushHistory && isSameOriginNavUrl(url)) {
+                    window.history.pushState({ url: url }, '', url);
                 }
-                if (pageData && pageData.getAttribute('data-auto-apply') === '1' && typeof executeDirectPendingSync === 'function') {
-                    executeDirectPendingSync(null, true);
-                }
-                if (pageData && pageData.getAttribute('data-menu-changed') === '1') {
-                    refreshSidebarMenu(url);
+                try {
+                    const parsedUrl = new URL(url, window.location.origin);
+                    lastPathAndSearch = parsedUrl.pathname + parsedUrl.search;
+                } catch (_) {
+                    lastPathAndSearch = (window.location.pathname || '') + (window.location.search || '');
                 }
 
-                // Wait for injected page scripts before firing spa:pageLoaded, dropping stale navigations.
-                executePageScripts(contentArea).then(() => {
+                // Initialize plugin tabs, enhance DataTables, and polish UI synchronously
+                // before first paint so headers merge and tabs lock without flashing.
+                if (typeof window.initPluginSettingsTabs === 'function') {
+                    window.initPluginSettingsTabs(contentArea);
+                }
+                if (typeof window.enhanceAllDataTables === 'function') {
+                    window.enhanceAllDataTables(contentArea);
+                }
+                if (typeof window.applySystemUiPolish === 'function') {
+                    window.applySystemUiPolish(contentArea);
+                }
+
+                completeProgress();
+                if (prevPathname !== nextPathname) {
+                    if (typeof contentArea.scrollTo === 'function') {
+                        contentArea.scrollTo({ top: 0, behavior: 'instant' });
+                    }
+                    window.scrollTo({ top: 0, behavior: 'instant' });
+                }
+
+                setTimeout(() => {
                     if (seq !== requestSeq) return;
-                    document.dispatchEvent(new CustomEvent('spa:pageLoaded', { detail: { url: url } }));
-                });
-            }, 0);
-        });
+                    updateActiveSidebarNav(url);
+                    updatePendingSyncBadge(pageData);
+                    // The user's own extension changed and was applied: the web phone moves to it.
+                    if (pageData && pageData.getAttribute('data-pending-sync-count') === '0' && typeof headerPhoneFollowExtension === 'function') {
+                        headerPhoneFollowExtension(pageData.getAttribute('data-user-ext') || '');
+                    }
+                    if (pageData && pageData.getAttribute('data-auto-apply') === '1' && typeof executeDirectPendingSync === 'function') {
+                        executeDirectPendingSync(null, true);
+                    }
+                    if (pageData && pageData.getAttribute('data-menu-changed') === '1') {
+                        refreshSidebarMenu(url);
+                    }
+
+                    // Wait for injected page scripts before firing spa:pageLoaded, dropping stale navigations.
+                    executePageScripts(contentArea).then(() => {
+                        if (seq !== requestSeq) return;
+                        document.dispatchEvent(new CustomEvent('spa:pageLoaded', { detail: { url: url } }));
+                    });
+                }, 0);
+            });
+        };
+
+        const cssReady = ensurePageStylesheets(newContent);
+        if (cssReady) {
+            cssReady.then(() => {
+                if (seq !== requestSeq) return;
+                commitSwap();
+            });
+        } else {
+            commitSwap();
+        }
     }
 
     // The SPA response carries only .content-area, so a page that changes the

@@ -175,7 +175,7 @@ $filter_url = function (array $override) {
             t('cdr_reports.col_duration'),
             t('cdr_reports.col_status'),
             t('cdr_reports.col_note'),
-            ['label' => t('cdr_reports.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ], ['search' => false]); ?>
                 <?php if (empty($cdrs)): ?>
                     <tr>

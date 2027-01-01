@@ -158,10 +158,8 @@ def _cloud_account_ok(account_id, section, providers):
 
 def _model(data, name, kind, manager):
     value = data.get(name)
-    # Speech to text is a cloud provider or named account ("cloud:<id>"); text to speech may be one too.
-    if kind == "stt":
-        if not isinstance(value, str) or not value.startswith("cloud:"):
-            raise ConfigError(f"{name}: speech to text uses a cloud provider (cloud:<provider>)")
+    # Speech to text and text to speech may use a cloud provider ("cloud:<id>") or a local model id.
+    if kind == "stt" and isinstance(value, str) and value.startswith("cloud:"):
         if not _cloud_account_ok(value[6:], data.get("stt_cloud"), cloud_stt.PROVIDERS):
             raise ConfigError(f"{name}: unknown cloud provider")
         return value
@@ -177,7 +175,8 @@ def _model(data, name, kind, manager):
         except UnknownModel:
             raise ConfigError(f"{name}: unknown model {value}") from None
         if info["kind"] != kind:
-            raise ConfigError(f"{name}: {value} is not a text-to-speech model")
+            expected = "speech-to-text" if kind == "stt" else "text-to-speech"
+            raise ConfigError(f"{name}: {value} is not a {expected} model")
     return value
 
 
@@ -254,7 +253,7 @@ def validate_config(data, manager=None):
             config["llm_cloud"] = cloud_llm.validate(data.get("llm_cloud"))
         except ValueError as e:
             raise ConfigError(str(e)) from None
-    if config["stt_model"]:
+    if config["stt_model"].startswith("cloud:"):
         try:
             config["stt_cloud"] = cloud_stt.validate(data.get("stt_cloud"))
         except ValueError as e:
@@ -444,7 +443,7 @@ def choose_greeting(config, lang, caller_name="", rng=random):
     return rng.choice([t for o, t in pool if o == lowest])
 
 
-_QWEN_REALTIME_HOSTS = frozenset(("dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"))
+_QWEN_HOST_RE = re.compile(r"^(?:dashscope(?:-intl)?|[a-z0-9-]+\.[a-z0-9-]+\.maas)\.aliyuncs\.com$")
 TTS_CACHE_MAX_FILES = 512
 TTS_CACHE_MAX_BYTES = 64 * 1024 * 1024
 TTS_CACHE_MAX_AGE = 24 * 3600
@@ -507,7 +506,7 @@ def _realtime(rc, config):
             )
         except ValueError as e:
             raise ConfigError(f"realtime_cloud.base_url is invalid: {e}") from None
-        if provider == "qwen" and (parts.hostname or "").lower() not in _QWEN_REALTIME_HOSTS:
+        if provider == "qwen" and not _QWEN_HOST_RE.match((parts.hostname or "").lower()):
             raise ConfigError("realtime_cloud.base_url must be an official Qwen DashScope host")
         out["base_url"] = base_val
     if out["provider"] == "openai_compat" and rc.get("protocol"):
@@ -570,19 +569,7 @@ def public(config):
     return out
 
 
-def _atomic_write(path, data):
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    # 0600: an app config may hold a cloud provider's key.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+from .fsutil import atomic_write_bytes as _atomic_write
 
 
 def trim_edge_silence(pcm, trim_start=True, trim_end=True, threshold=SILENCE_TRIM_RMS):

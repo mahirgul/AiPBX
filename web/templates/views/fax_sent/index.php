@@ -1,8 +1,9 @@
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-history', t('fax_sent.header_title'), 'faxSentHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-fax', t('sidebar.group_fax'), 'faxSentHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
 <?php echo uiPageHeaderClose(); ?>
+    <?php $faxActiveTab = 'sent'; require dirname(__DIR__) . '/fax_inbox/_fax_tabs_bar.php'; ?>
 
         <?php echo uiHelpBoxOpen('faxSentHelpBox', t('fax_sent.help_title')); ?>
         <?php echo t('fax_sent.help_body'); ?>
@@ -16,7 +17,7 @@
         ['label' => t('fax_sent.col_pages'), 'class' => 'col-hide-mobile'],
         t('fax_sent.col_status'),
         ['label' => t('fax_sent.col_detail'), 'class' => 'col-hide-mobile'],
-        ['label' => t('fax_sent.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($sent_faxes)): ?>
                     <?php echo uiTableEmptyRow(8, t('fax_sent.empty'), 'fa-paper-plane'); ?>

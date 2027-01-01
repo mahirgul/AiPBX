@@ -14,7 +14,9 @@ if (!$selected_group && !empty($groups)) {
     $selected_group_id = (int)$selected_group['id'];
 }
 $ng = $night_guard ?? NightGuardService::DEFAULTS;
-$canEdit = hasModulePermission('dial_permissions', 'edit');
+$canEdit = hasNonReadOnlyModulePermission('dial_permissions', 'edit');
+$canDelete = hasNonReadOnlyModulePermission('dial_permissions', 'delete');
+$default_group_id = (int) ($default_group_id ?? DialPermissionService::defaultGroupId());
 ?>
 
 <form method="POST" class="card mb-3" autocomplete="off">
@@ -36,33 +38,33 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
         <div class="form-group">
             <label class="form-label"><?php echo t('night_guard.field_hours'); ?></label>
             <div class="u-d-flex u-gap-6 u-ai-center">
-                <input type="time" name="night_guard_from" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_from']); ?>">
+                <input type="time" name="night_guard_from" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_from']); ?>" <?php echo $canEdit ? '' : 'disabled'; ?>>
                 <span>–</span>
-                <input type="time" name="night_guard_to" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_to']); ?>">
+                <input type="time" name="night_guard_to" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_to']); ?>" <?php echo $canEdit ? '' : 'disabled'; ?>>
             </div>
         </div>
         <div class="form-group">
             <label class="form-label"><?php echo t('night_guard.field_weekend'); ?></label>
-            <select name="night_guard_weekend" class="form-control">
+            <select name="night_guard_weekend" class="form-control" <?php echo $canEdit ? '' : 'disabled'; ?>>
                 <option value="1" <?php echo $ng['night_guard_weekend'] === '1' ? 'selected' : ''; ?>><?php echo t('night_guard.weekend_yes'); ?></option>
                 <option value="0" <?php echo $ng['night_guard_weekend'] !== '1' ? 'selected' : ''; ?>><?php echo t('night_guard.weekend_no'); ?></option>
             </select>
         </div>
         <div class="form-group">
             <label class="form-label"><?php echo t('night_guard.field_prefixes'); ?></label>
-            <input type="text" name="night_guard_prefixes" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_prefixes']); ?>" placeholder="00, 0900">
+            <input type="text" name="night_guard_prefixes" class="form-control" value="<?php echo htmlspecialchars($ng['night_guard_prefixes']); ?>" placeholder="00, 0900" <?php echo $canEdit ? '' : 'disabled'; ?>>
             <small class="u-hint"><?php echo t('night_guard.prefixes_help'); ?></small>
         </div>
         <div class="form-group">
             <label class="form-label"><?php echo t('night_guard.field_action'); ?></label>
-            <select name="night_guard_action" class="form-control">
+            <select name="night_guard_action" class="form-control" <?php echo $canEdit ? '' : 'disabled'; ?>>
                 <option value="block" <?php echo $ng['night_guard_action'] !== 'pin' ? 'selected' : ''; ?>><?php echo t('night_guard.action_block'); ?></option>
                 <option value="pin" <?php echo $ng['night_guard_action'] === 'pin' ? 'selected' : ''; ?>><?php echo t('night_guard.action_pin'); ?></option>
             </select>
         </div>
         <div class="form-group">
             <label class="form-label"><?php echo t('night_guard.field_pin'); ?></label>
-            <input type="password" name="night_guard_pin" class="form-control" inputmode="numeric" autocomplete="new-password" placeholder="<?php echo $ng['night_guard_pin'] !== '' ? '••••' : ''; ?>">
+            <input type="password" name="night_guard_pin" class="form-control" inputmode="numeric" autocomplete="new-password" placeholder="<?php echo $ng['night_guard_pin'] !== '' ? '••••' : ''; ?>" <?php echo $canEdit ? '' : 'disabled'; ?>>
             <small class="u-hint"><?php echo t('night_guard.pin_help'); ?></small>
         </div>
     </div>
@@ -78,9 +80,9 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
         </div>
         <div class="u-flex-center">
             <?php echo uiHelpButton('permHelpBox'); ?>
-            <?php if (hasModulePermission('dial_permissions', 'edit')): ?>
-                <button class="btn btn-icon btn-primary btn-sm" onclick="openCreateGroupModal()" title="<?php echo t('dial_permissions.new_group_btn'); ?>">
-                    <i class="fas fa-plus-circle"></i>
+            <?php if ($canEdit): ?>
+                <button class="btn btn-icon btn-primary btn-sm" onclick="openCreateGroupModal()" data-tip="<?php echo htmlspecialchars(t('dial_permissions.new_group_btn'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('dial_permissions.new_group_btn'), ENT_QUOTES); ?>">
+                    <i class="fas fa-plus-circle" aria-hidden="true"></i>
                 </button>
             <?php endif; ?>
         </div>
@@ -94,6 +96,30 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <li><strong><?php echo t('dial_permissions.help_exact'); ?></strong> <?php echo t('dial_permissions.help_exact_desc'); ?></li>
         </ul>
 <?php echo uiHelpBoxClose(); ?>
+
+    <form method="POST" autocomplete="off" class="u-d-flex u-ai-flex-end u-gap-12 u-wrap u-mt-12">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(getCSRFToken()); ?>">
+        <input type="hidden" name="save_default_group" value="1">
+        <div class="form-group u-m-0 u-minw-260">
+            <label class="form-label" for="default_extension_permission_group_id">
+                <?php echo t('dial_permissions.default_ext_group'); ?>
+                <?php echo uiHint(t('dial_permissions.default_ext_group_help')); ?>
+            </label>
+            <select name="default_extension_permission_group_id" id="default_extension_permission_group_id" class="form-control" <?php echo $canEdit ? '' : 'disabled'; ?>>
+                <?php foreach ($groups as $g): ?>
+                    <?php $isInactiveCustom = ((int) $g['id'] > 1 && empty($g['is_active'])); ?>
+                    <option value="<?php echo (int) $g['id']; ?>" <?php echo ((int) $g['id'] === $default_group_id) ? 'selected' : ''; ?> <?php echo $isInactiveCustom ? 'disabled' : ''; ?>>
+                        <?php echo htmlspecialchars((string) $g['group_name']); ?><?php echo $isInactiveCustom ? ' (' . htmlspecialchars(t('common.passive')) . ')' : ''; ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <?php if ($canEdit): ?>
+            <button type="submit" class="btn btn-primary btn-sm">
+                <i class="fas fa-save" aria-hidden="true"></i> <?php echo t('common.save'); ?>
+            </button>
+        <?php endif; ?>
+    </form>
 </div>
 
 <div class="u-d-grid u-gtc-340-1fr u-gap-20 u-ai-start">
@@ -109,7 +135,8 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <?php foreach ($groups as $g): ?>
                 <?php 
                 $isSelected = ((int)$g['id'] === (int)$selected_group_id);
-                $isDefault = ((int)$g['id'] === 1);
+                $isBuiltIn = ((int)$g['id'] === 1);
+                $isDefault = ((int)$g['id'] === $default_group_id);
                 ?>
                 <div style="padding: 12px 14px; border-radius: 10px; border: 1px solid <?php echo $isSelected ? 'var(--primary)' : 'var(--border-color)'; ?>; background: <?php echo $isSelected ? 'rgba(var(--primary-rgb, 2, 132, 199), 0.08)' : 'var(--bg-card)'; ?>; cursor: pointer; transition: all 0.2s;" onclick="var u='/dial-permissions?group_id=<?php echo (int) $g['id']; ?>';if(window.loadSPAPage){window.loadSPAPage(u,true);}else{location.href=u;}">
                     <div class="u-d-flex u-ai-center u-jc-space-between u-mb-6">
@@ -131,12 +158,14 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
                     <div class="u-flex-between u-muted u-fs-11">
                         <span><i class="fas fa-list-ol"></i> <?php echo (int)$g['rules_count']; ?> <?php echo t('dial_permissions.rules'); ?></span>
                         <span><i class="fas fa-phone-alt"></i> <?php echo (int)$g['users_count']; ?> <?php echo t('dial_permissions.members'); ?></span>
-                        <?php if (hasModulePermission('dial_permissions', 'edit')): ?>
+                        <?php if ($canEdit || ($canDelete && !$isBuiltIn)): ?>
                             <div class="u-d-inline-flex u-gap-4" onclick="event.stopPropagation();">
-                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditGroupModal(<?php echo jsArg($g); ?>)' title="<?php echo t('common.edit'); ?>">
-                                    <i class="fas fa-edit"></i>
-                                </button>
-                                <?php if (!$isDefault): ?>
+                                <?php if ($canEdit): ?>
+                                    <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditGroupModal(<?php echo jsArg($g); ?>)' title="<?php echo t('common.edit'); ?>">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($canDelete && !$isBuiltIn): ?>
                                     <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('dial_permissions.confirm_delete_group')), ENT_QUOTES); ?>);">
                                         <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                                         <input type="hidden" name="delete_group" value="1">
@@ -167,7 +196,7 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
                     </span>
                 </div>
             </div>
-            <?php if (hasModulePermission('dial_permissions', 'edit') && $selected_group): ?>
+            <?php if ($canEdit && $selected_group): ?>
                 <div class="u-flex-gap">
                     <button class="btn btn-primary btn-sm" onclick="openCreateRuleModal(<?php echo $selected_group['id']; ?>)">
                         <i class="fas fa-plus"></i> <?php echo t('dial_permissions.add_rule_btn'); ?>
@@ -176,7 +205,7 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             <?php endif; ?>
         </div>
 
-        <?php if (hasModulePermission('dial_permissions', 'edit') && $selected_group): ?>
+        <?php if ($canEdit && $selected_group): ?>
             <!-- Quick rule buttons -->
             <div class="u-bg-bg-input u-p-12-16 u-r-8 u-mb-16 u-d-flex u-ai-center u-gap-8 u-wrap u-fs-12">
                 <span class="u-fw-600 u-text-main"><i class="fas fa-bolt text-warning"></i> <?php echo t('dial_permissions.quick_rules'); ?></span>
@@ -201,7 +230,7 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
             t('dial_permissions.col_type'),
             t('dial_permissions.col_action'),
             t('dial_permissions.col_desc'),
-            ['label' => t('dial_permissions.col_actions'), 'class' => 'text-right u-w-100-2'],
+            ['label' => t('common.actions'), 'class' => 'text-right u-w-100-2'],
         ]); ?>
                     <?php if (empty($rules)): ?>
                         <?php echo uiTableEmptyRow(6, t('dial_permissions.no_rules'), 'fa-filter'); ?>
@@ -231,20 +260,24 @@ $canEdit = hasModulePermission('dial_permissions', 'edit');
                                 </td>
                                 <td class="u-muted u-fs-12"><?php echo htmlspecialchars($r['description'] ?? '-'); ?></td>
                                 <td class="text-right">
-                                    <?php if (hasModulePermission('dial_permissions', 'edit')): ?>
+                                    <?php if ($canEdit || $canDelete): ?>
                                         <div class="u-d-inline-flex u-gap-4">
-                                            <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditRuleModal(<?php echo jsArg($r); ?>)' title="<?php echo t('common.edit'); ?>">
-                                                <i class="fas fa-edit"></i>
-                                            </button>
-                                            <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('dial_permissions.confirm_delete_rule')), ENT_QUOTES); ?>);">
-                                                <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
-                                                <input type="hidden" name="delete_rule" value="1">
-                                                <input type="hidden" name="rule_id" value="<?php echo $r['id']; ?>">
-                                                <input type="hidden" name="group_id" value="<?php echo (int) $selected_group_id; ?>">
-                                                <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>">
-                                                    <i class="fas fa-trash"></i>
+                                            <?php if ($canEdit): ?>
+                                                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditRuleModal(<?php echo jsArg($r); ?>)' title="<?php echo t('common.edit'); ?>">
+                                                    <i class="fas fa-edit"></i>
                                                 </button>
-                                            </form>
+                                            <?php endif; ?>
+                                            <?php if ($canDelete): ?>
+                                                <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('dial_permissions.confirm_delete_rule')), ENT_QUOTES); ?>);">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                                                    <input type="hidden" name="delete_rule" value="1">
+                                                    <input type="hidden" name="rule_id" value="<?php echo $r['id']; ?>">
+                                                    <input type="hidden" name="group_id" value="<?php echo (int) $selected_group_id; ?>">
+                                                    <button type="submit" class="btn btn-icon btn-danger btn-sm" title="<?php echo t('common.delete'); ?>">
+                                                        <i class="fas fa-trash"></i>
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
                                         </div>
                                     <?php endif; ?>
                                 </td>

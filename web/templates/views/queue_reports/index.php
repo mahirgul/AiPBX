@@ -74,14 +74,38 @@ $legend = function (array $series) {
     return $out . '</div>';
 };
 
-$tabs = [
-    'overview' => ['fa-gauge-high', t('queue_reports.tab_overview')],
-    'queues' => ['fa-layer-group', t('queue_reports.tab_queues')],
-    'agents' => ['fa-headset', t('queue_reports.tab_agents')],
-    'lost' => ['fa-phone-slash', t('queue_reports.tab_lost')],
-    'repeat' => ['fa-rotate', t('queue_reports.tab_repeat')],
-    'notes' => ['fa-clipboard-list', t('queue_reports.tab_notes')],
-];
+$canReports = !empty($can_reports);
+$canLogs = !empty($can_logs);
+$tabs = [];
+if ($canReports) {
+    $tabs += [
+        'overview' => ['fa-gauge-high', t('queue_reports.tab_overview')],
+        'queues' => ['fa-layer-group', t('queue_reports.tab_queues')],
+        'agents' => ['fa-headset', t('queue_reports.tab_agents')],
+        'lost' => ['fa-phone-slash', t('queue_reports.tab_lost')],
+        'repeat' => ['fa-rotate', t('queue_reports.tab_repeat')],
+        'notes' => ['fa-clipboard-list', t('queue_reports.tab_notes')],
+    ];
+}
+if ($canLogs) {
+    $tabs['logs'] = ['fa-list-alt', t('queue_reports.tab_logs', 'Logs')];
+}
+$uiTabItems = [];
+foreach ($tabs as $tk => [$ticon, $tlabel]) {
+    $uiTabItems[$tk] = [
+        'label' => $tlabel,
+        'icon' => $ticon,
+        'href' => $url([
+            'tab' => $tk,
+            'unresolved' => null,
+            'event' => null,
+            'agent' => null,
+            'search' => null,
+            'view_mode' => null,
+            'page' => null,
+        ]),
+    ];
+}
 $tile = function (string $label, string $value, string $sub, string $color = 'var(--text-main)', string $hint = '') {
     return '<div class="card u-mb-0" style="padding: 14px 16px;" title="' . h($hint) . '">'
         . '<div class="u-muted u-fs-12 u-fw-600">' . h($label) . '</div>'
@@ -95,13 +119,28 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
 
 <?php echo uiPageHeaderClose(); ?>
     <?php echo uiHelpBoxOpen('qrHelpBox', t('queue_reports.help_title')); ?>
-        <?php echo sprintf(t('queue_reports.help_body'), QueueStats::SHORT_ABANDON); ?>
+        <p><?php echo sprintf(t('queue_reports.help_body'), QueueStats::SHORT_ABANDON); ?></p>
+        <?php if ($canLogs): ?>
+            <p class="u-mt-8"><?php echo t('queue_logs.help_body'); ?></p>
+            <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-220-1fr u-gap-8 u-mt-8">
+                <div><strong>ENTERQUEUE:</strong> <?php echo t('queue_logs.help_enterqueue'); ?></div>
+                <div><strong>CONNECT:</strong> <?php echo t('queue_logs.help_connect'); ?></div>
+                <div><strong>ABANDON:</strong> <?php echo t('queue_logs.help_abandon'); ?></div>
+            </div>
+        <?php endif; ?>
 <?php echo uiHelpBoxClose(); ?>
 
-    <form class="u-d-flex u-gap-12 u-wrap u-ai-center u-bg-bg-input u-p-16-16 u-r-12 u-bd-1-solid-border-color" method="GET" autocomplete="off">
+    <form class="u-d-flex u-gap-12 u-wrap u-ai-center u-bg-bg-input u-p-16-16 u-r-12 u-bd-1-solid-border-color" method="GET" action="/queue-reports" autocomplete="off">
         <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
+        <?php if ($tab === 'logs'): ?>
+            <?php if (!empty($view_mode) && $view_mode !== 'grouped'): ?><input type="hidden" name="view_mode" value="<?php echo h($view_mode); ?>"><?php endif; ?>
+            <?php if (!empty($event_filter)): ?><input type="hidden" name="event" value="<?php echo h($event_filter); ?>"><?php endif; ?>
+            <?php if (!empty($agent_filter)): ?><input type="hidden" name="agent" value="<?php echo h($agent_filter); ?>"><?php endif; ?>
+            <?php if (!empty($search_query)): ?><input type="hidden" name="search" value="<?php echo h($search_query); ?>"><?php endif; ?>
+            <?php if (!empty($page_size)): ?><input type="hidden" name="size" value="<?php echo (int) $page_size; ?>"><?php endif; ?>
+        <?php endif; ?>
         <select name="date_range" class="form-control form-control-sm u-w-auto" onchange="document.getElementById('qrCustom').style.display = this.value === 'custom' ? 'flex' : 'none'; if (this.value !== 'custom') this.form.submit();">
-            <?php foreach (['today', 'yesterday', 'week', 'month', 'custom'] as $r): ?>
+            <?php foreach (['today', 'yesterday', 'week', 'month', 'quarter', 'custom'] as $r): ?>
                 <option value="<?php echo $r; ?>" <?php echo $range === $r ? 'selected' : ''; ?>><?php echo t('cdr_reports.range_' . $r); ?></option>
             <?php endforeach; ?>
         </select>
@@ -126,6 +165,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     </form>
 </div>
 
+<?php if ($canReports && is_array($k)): ?>
 <div class="u-d-grid u-gtc-repeat-auto-fit-minmax-170-1fr u-gap-16 u-mb-20">
     <?php
     echo $tile(t('queue_reports.kpi_offered'), (string) $k['offered'], t('queue_reports.kpi_offered_sub'));
@@ -135,24 +175,19 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
     echo $tile(t('queue_reports.kpi_asa'), $dur($k['asa']), sprintf(t('queue_reports.kpi_max_wait'), $dur($k['max_wait'])), 'var(--text-main)', t('queue_reports.asa_hint'));
     echo $tile(t('queue_reports.kpi_aht'), $dur($k['aht']), sprintf(t('queue_reports.kpi_talk_total'), $dur($k['talk_total'])), 'var(--text-main)', t('queue_reports.aht_hint'));
     if (isset($unresolved)) {
-        echo '<a href="' . h($url(['tab' => 'lost', 'unresolved' => '1'])) . '" style="text-decoration: none;">'
-            . $tile(t('queue_reports.kpi_unresolved'), (string) $unresolved, t('queue_reports.kpi_unresolved_sub'), $unresolved ? 'var(--warning)' : 'var(--success)')
-            . '</a>';
+        $unresolvedTile = $tile(t('queue_reports.kpi_unresolved'), (string) $unresolved, t('queue_reports.kpi_unresolved_sub'), $unresolved ? 'var(--warning)' : 'var(--success)');
+        echo '<a href="' . h($url(['tab' => 'lost', 'unresolved' => '1', 'event' => null, 'agent' => null, 'search' => null, 'view_mode' => null, 'page' => null])) . '" class="u-text-decoration-none">' . $unresolvedTile . '</a>';
     }
     ?>
 </div>
+<?php endif; ?>
 
 <div class="card">
-    <div class="u-d-flex u-gap-4 u-wrap u-border-bottom-1-solid-border-color u-mb-16">
-        <?php foreach ($tabs as $tk => [$ticon, $tlabel]): ?>
-            <a href="<?php echo h($url(['tab' => $tk, 'unresolved' => null])); ?>"
-               style="padding: 10px 14px; font-size: 13px; font-weight: 600; text-decoration: none; border-bottom: 2px solid <?php echo $tab === $tk ? 'var(--primary)' : 'transparent'; ?>; color: <?php echo $tab === $tk ? 'var(--primary)' : 'var(--text-muted)'; ?>;">
-                <i class="fas <?php echo $ticon; ?>"></i> <?php echo $tlabel; ?>
-            </a>
-        <?php endforeach; ?>
+    <div class="u-mb-16">
+        <?php echo uiTabs($uiTabItems, $tab); ?>
     </div>
 
-    <?php if ($k['offered'] === 0 && !in_array($tab, ['agents', 'notes'], true)): ?>
+    <?php if ($canReports && is_array($k) && $k['offered'] === 0 && !in_array($tab, ['agents', 'notes', 'logs'], true)): ?>
         <div class="u-muted u-text-center u-p-24"><?php echo t('queue_reports.empty'); ?></div>
 
     <?php elseif ($tab === 'overview'):
@@ -215,8 +250,8 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
             t('queue_reports.answered'),
             t('queue_reports.lost'),
             sprintf(t('queue_reports.col_sl'), $sl),
-            '">ASA',
-            '">AHT',
+            'ASA',
+            'AHT',
             t('queue_reports.col_max_wait'),
             t('queue_reports.col_lost_wait'),
         ]); ?>
@@ -241,12 +276,12 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
             t('queue_reports.col_agent'),
             t('queue_reports.answered'),
             t('queue_reports.col_talk_total'),
-            '">AHT',
+            'AHT',
             t('queue_reports.col_talk_max'),
-            '">' . t('queue_reports.col_avg_ring'),
-            '">' . t('queue_reports.col_missed'),
-            '">' . t('queue_reports.col_pickup'),
-            '">' . t('queue_reports.col_agent_hangup'),
+            t('queue_reports.col_avg_ring'),
+            t('queue_reports.col_missed'),
+            t('queue_reports.col_pickup'),
+            t('queue_reports.col_agent_hangup'),
             t('queue_reports.col_pause'),
             t('queue_reports.col_notes'),
         ]); ?>
@@ -361,5 +396,7 @@ $tile = function (string $label, string $value, string $sub, string $color = 'va
                 <?php endforeach; ?>
                 <?php echo uiTableClose(); ?>
         <?php endif; ?>
+    <?php elseif ($tab === 'logs'): ?>
+        <?php require __DIR__ . '/_logs_tab.php'; ?>
     <?php endif; ?>
 </div>

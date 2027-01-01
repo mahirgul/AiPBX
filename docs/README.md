@@ -52,6 +52,7 @@ Administrator documentation for AiPBX on Ubuntu Server 26.04 LTS or later on amd
 | ☎️ [Desk phones](phones.md) | Provisioning Yealink, Grandstream, Fanvil, Snom, Gigaset, Cisco SPA and Poly phones over HTTPS, CSV import, waiting phones, phones found on the network, key layouts (BLF, speed dial, park), re-provision, regions, SIP over TLS on port 443 |
 | 📒 [Phonebook](phonebook.md) | Shared company contacts, VIP queue priority, LDAP phonebook, Active Directory and OpenLDAP contacts |
 | 🔵 [Cisco 7841 / 7900 / 8800](cisco-callmanager.md) | Enterprise CallManager firmware, model-specific TFTP configuration and the usecallmanager.nz Asterisk patch |
+| 🔵 [Cisco Multiplatform (MPP / 3PCC)](cisco-mpp.md) | 6800, 7800 and 8800 series with Cisco's firmware for third-party SIP: zero touch, keys, daylight saving, display languages |
 | 🖧 [Network settings](network-settings.md) | The server's network cards, and moving every address after an IP change in one step |
 | 🔐 [VPN server, client and Tailscale](vpn.md) | WireGuard, OpenVPN or Tailscale: let phones and laptops reach the PBX through a tunnel (including Yealink OpenVPN `.tar` packages with `vpn.cnf` + keys), and connect the PBX to another network by uploading a profile |
 | 🛡️ [Reverse proxy setup](reverse-proxy.md) | Deploying behind Nginx, Caddy, Traefik, HAProxy, Apache; WebRTC WebSocket proxying, trusted proxies, and SIP/RTP bypass |
@@ -114,7 +115,7 @@ catalog or as uploaded ZIPs. See each guide for its minimum version and installa
 | 🎙️ [AI Voicemail Transcription & Summary (Plugin)](ai-voicemail.md) | `ai-voicemail` | Automated Whisper audio transcription and LLM executive summaries, urgency classification, action-item extraction, and PCI-DSS PII masking |
 | 🌐 [SIP Provider Templates (Plugin)](provider-templates.md) | `provider-templates` | 1-click SIP trunk creation from community carrier profiles (Twilio, Telnyx, A1, Drei, etc.) with pre-configured PJSIP NAT, timers, and codec flags |
 | 🌐 [Website call widget (Plugin)](web-widgets.md) | `web-widgets` | "Call us" button for websites (WebRTC in the browser), call-back form, allowed websites and limits, WordPress plugin |
-| ☁️ [Cloud AI services (Plugin)](cloud-ai.md) | `aicloud`, `ai-voicemail` | Accounts of cloud AI providers (Gemini/Gemma, OpenAI, Azure, Deepgram, Groq, NVIDIA NIM, Qwen, any OpenAI-compatible service), cloud speech to text, language models, voicemail transcription |
+| ☁️ [Cloud AI services (Plugin)](cloud-ai.md) | `aicloud`, `ai-voicemail` | Accounts of cloud AI providers (Gemini/Gemma, OpenAI, Anthropic Claude, Azure, Deepgram, Groq, Qwen, Ollama, any OpenAI-compatible service, plus community provider plugins), cloud speech to text, language models, voicemail transcription |
 | 🗣️ [Cloud TTS (Plugin)](cloud-tts.md) | `ai-tts` | Text to speech (Google, Amazon Polly, Azure, ElevenLabs, OpenAI) with PBX prompt templates, ElevenLabs Hold Music (MOH) generator, saving to Sounds/MOH |
 | 🧠 [Local TTS (Plugin)](local-ai.md) | `ailocal` | Local TTS & detectors (`aipbx-ai`): EMA Lightning, Piper and Kokoro voices, plus Silero VAD and Smart Turn |
 | 🤖 [AI Voice Agent & Settings](ai-settings.md) | Built-in `/ai-agent` | Cascade and Realtime voice agents, ARI and AudioSocket, external DB tools, DTMF and outbound IVR navigation |

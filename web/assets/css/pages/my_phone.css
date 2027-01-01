@@ -20,13 +20,6 @@
     flex-shrink: 0;
 }
 
-.my-phone-badges-wrapper {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-size: 0.8214rem;
-}
 .dt-controls-bar .btn.btn-icon {
     width: 38px;
     min-width: 38px;
@@ -94,14 +87,6 @@
         flex-direction: column !important;
         align-items: flex-start !important;
         gap: 10px !important;
-    }
-    .my-phone-badges-wrapper {
-        width: 100% !important;
-        gap: 6px !important;
-    }
-    .my-phone-badges-wrapper .badge {
-        padding: 4px 7px !important;
-        font-size: 0.7857rem !important;
     }
     #tab-pane-history {
         padding: 14px 12px !important;

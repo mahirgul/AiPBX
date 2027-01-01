@@ -223,7 +223,11 @@ function openHcModal(hc) {
     document.getElementById('modal_hc_id').value = hc ? hc.id : '0';
     document.getElementById('modal_hc_name').value = hc ? (hc.name || '') : '';
     document.getElementById('modal_hc_url').value = hc ? (hc.ics_url || '') : '';
+    const pm = document.getElementById('modal_hc_parse_mode');
+    if (pm) pm.value = hc && hc.ics_parse_mode === 'all_closed' ? 'all_closed' : 'auto';
     document.getElementById('modal_hc_dates').value = hc ? (hc.dates_text || '') : '';
+    const wd = document.getElementById('modal_hc_work_days');
+    if (wd) wd.value = hc ? (hc.work_days_text || '') : '';
     document.getElementById('modal_hc_file').value = '';
     UIHelper.openOverlayModal('hcModal');
 }

@@ -7,7 +7,7 @@
 priv_ai() {
     local sub="${1:-}"
     [ $# -gt 0 ] && shift
-    [ $# -eq 0 ] || die "usage: ai runtime-install|runtime-remove|runtime-status|restart"
+    [ $# -eq 0 ] || die "usage: ai runtime-install|runtime-remove|runtime-status"
     case "$sub" in
         runtime-install|runtime-remove)
             if systemctl is-active --quiet aipbx-ai-setup.service; then
@@ -25,10 +25,6 @@ priv_ai() {
             ;;
         runtime-status)
             exec /usr/local/sbin/aipbx-ai-setup status
-            ;;
-        restart)
-            [ -x /opt/aipbx-ai/venv/bin/python ] || die "the AI runtime is not installed"
-            exec systemctl restart aipbx-ai.service
             ;;
         *) die "unknown ai command: $sub" ;;
     esac

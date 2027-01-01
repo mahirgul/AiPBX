@@ -7,11 +7,13 @@ against the PluginManager specification:
   2. Hook definitions and matching handler files (admin, events, worker, public, sync)
   3. Settings schema consistency (no duplicate keys, secret=password, type validity)
   4. Static code analysis: verifies PHP code does not read undeclared settings keys
-  5. Database schema security: enforces plg_* prefix and rejects destructive SQL
-  6. PHP syntax linting (php -l) on all plugin scripts
+  5. Core contract verification: checks RBAC module/action keys and audit log domains
+  6. Database schema security: enforces plg_* prefix and rejects destructive SQL
+  7. PHP syntax linting (php -l) on all plugin scripts
 
 Usage:
   python3 scripts/check_plugins.py                     # check all plugins in plugins/
+  python3 scripts/check_plugins.py --plugins-dir <dir> # check all plugins in another directory
   python3 scripts/check_plugins.py --plugin <slug>     # check a single plugin
   python3 scripts/check_plugins.py --path <dir>        # check an external/uploaded plugin folder
   python3 scripts/test_check_plugins.py                # run self-tests
@@ -20,11 +22,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -39,6 +43,7 @@ KNOWN_HOOKS = {
     "configures",
     "settings_validate",
     "sync_domain",
+    "destination",
     "events",
     "worker",
 }
@@ -52,6 +57,9 @@ VALID_SETTING_TYPES = {
     "textarea",
     "email",
     "url",
+    "roles",
+    "users",
+    "extensions",
 }
 
 SERVICE_RUNTIMES = {"php", "python", "binary"}
@@ -109,12 +117,207 @@ SETTINGS_VAR_ASSIGN = re.compile(
     r"\$([a-zA-Z0-9_]+)\s*=\s*[^;]*?getAllSettings\(\s*['\"]([^'\"]+)['\"]"
 )
 
+AI_PROVIDER_ALLOWED_TOP_KEYS = {"id", "title", "url", "free", "caps", "llm", "models", "test"}
+AI_PROVIDER_ALLOWED_CAPS = {"llm", "embed"}
+AI_PROVIDER_ALLOWED_LLM_KEYS = {"endpoint", "model", "headers", "model_list", "json_mode"}
+AI_PROVIDER_ALLOWED_MODELS_KEYS = {"llm"}
+AI_PROVIDER_ALLOWED_TEST_KEYS = {"url", "auth", "display_field", "display_prefix", "display_decimals"}
+AI_PROVIDER_FORBIDDEN_HEADER_PREFIXES = (
+    "x-forwarded-",
+    "x-original-",
+    "x-rewrite-",
+    "x-real-",
+    "x-api-key",
+    "x-auth",
+    "proxy-",
+)
+AI_PROVIDER_BLOCKED_HOSTS = frozenset({
+    "localhost",
+    "localhost.localdomain",
+    "metadata.goog",
+    "metadata.google.internal",
+    "instance-data",
+    "instance-data.ec2.internal",
+})
+AI_PROVIDER_BLOCKED_SUFFIXES = (
+    ".localhost",
+    ".local",
+    ".localdomain",
+    ".internal",
+    ".metadata.goog",
+    ".metadata.google.internal",
+    ".home.arpa",
+    ".lan",
+    ".corp",
+    ".intranet",
+)
+AI_PROVIDER_BUILTIN_RESERVED = frozenset({
+    "azure",
+    "claude",
+    "deepgram",
+    "elevenlabs",
+    "google",
+    "google_ai",
+    "groq",
+    "nvidia_local",
+    "ollama",
+    "openai",
+    "openai_compat",
+    "polly",
+    "qwen",
+})
+
+
+_CORE_RBAC_CACHE: dict[str, dict[str, set[str]]] = {}
+_CORE_AUDIT_CACHE: dict[str, set[str]] = {}
+
+PHP_TOKEN_COMMENT_RE = re.compile(
+    r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*[\s\S]*?\*/|//[^\n]*"""
+)
+RBAC_CALL_RE = re.compile(
+    r"\b(hasModulePermission|requireModulePermission|requireModule|hasNonReadOnlyModulePermission)\s*\(\s*"
+    r"(['\"])([a-zA-Z0-9_.-]+)\2(?:\s*,\s*(['\"])([a-zA-Z_]+)\4)?"
+)
+AUDIT_CALL_RE = re.compile(
+    r"\bwriteAuditLog\s*\(\s*(['\"])([a-zA-Z0-9_-]+)\1"
+)
+
+
+def _strip_php_comments(src: str) -> str:
+    return PHP_TOKEN_COMMENT_RE.sub(
+        lambda m: m.group(0) if m.group(0)[0] in ("'", '"') else " ",
+        src,
+    )
+
+
+def _load_core_rbac_modules(core_root: str = ROOT) -> dict[str, set[str]]:
+    key = os.path.abspath(core_root)
+    if key in _CORE_RBAC_CACHE:
+        return _CORE_RBAC_CACHE[key]
+    repo_file = os.path.join(key, "web", "src", "repositories", "RoleRepository.php")
+    modules: dict[str, set[str]] = {}
+    try:
+        with open(repo_file, "r", encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError:
+        _CORE_RBAC_CACHE[key] = modules
+        return modules
+
+    m_fn = re.search(r"function\s+modulesDefinition\s*\([^)]*\)\s*:\s*array\s*\{(.*?)\n    \}", src, re.DOTALL)
+    body = m_fn.group(1) if m_fn else src
+    action_sets: dict[str, set[str]] = {}
+    for cm in re.finditer(r"const\s+([A-Z_]+)\s*=\s*\[([^\]]*)\]\s*;", src):
+        action_sets["self::" + cm.group(1)] = set(re.findall(r"'([a-z_]+)'", cm.group(2)))
+    if "self::ALL_ACTIONS" in action_sets:
+        action_sets["$all"] = set(action_sets["self::ALL_ACTIONS"])
+    for m in re.finditer(
+        r"'([a-z0-9_]+)'\s*=>\s*\[[^\n]*?'actions'\s*=>\s*(\$all|self::[A-Z_]+|\[[^\]]*\])",
+        body,
+    ):
+        mod_key, expr = m.group(1), m.group(2).strip()
+        if expr in action_sets:
+            modules[mod_key] = set(action_sets[expr])
+        elif expr.startswith("["):
+            modules[mod_key] = set(re.findall(r"'([a-z_]+)'", expr))
+
+    _CORE_RBAC_CACHE[key] = modules
+    return modules
+
+
+def _load_core_audit_domains(core_root: str = ROOT) -> set[str]:
+    key = os.path.abspath(core_root)
+    if key in _CORE_AUDIT_CACHE:
+        return _CORE_AUDIT_CACHE[key]
+    domains: set[str] = set()
+
+    pending_file = os.path.join(key, "web", "src", "pending_sync.php")
+    try:
+        with open(pending_file, "r", encoding="utf-8") as fh:
+            psrc = fh.read()
+        m_ps = re.search(r"define\(\s*'PENDING_SYNC_DOMAIN_MAP'\s*,\s*\[(.*?)\]\s*\);", psrc, re.DOTALL)
+        if m_ps:
+            domains.update(re.findall(r"'([a-z0-9_-]+)'\s*=>", m_ps.group(1)))
+    except OSError:
+        pass
+
+    audit_ctrl = os.path.join(key, "web", "src", "controllers", "AuditLogController.php")
+    try:
+        with open(audit_ctrl, "r", encoding="utf-8") as fh:
+            asrc = fh.read()
+        m_ac = re.search(r"\$audit_domains\s*=\s*array_merge\(\s*PENDING_SYNC_DOMAIN_MAP\s*,\s*\[(.*?)\]\s*\);", asrc, re.DOTALL)
+        if m_ac:
+            domains.update(re.findall(r"'([a-z0-9_-]+)'\s*=>", m_ac.group(1)))
+    except OSError:
+        pass
+
+    _CORE_AUDIT_CACHE[key] = domains
+    return domains
+
+
+def _load_builtin_ai_provider_ids() -> set[str]:
+    ids = set(AI_PROVIDER_BUILTIN_RESERVED)
+    providers_json = os.path.join(ROOT, "ai", "aipbx_ai", "providers.json")
+    try:
+        with open(providers_json, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and isinstance(data.get("providers"), dict):
+            ids.update(str(k) for k in data["providers"])
+    except (OSError, ValueError):
+        pass
+    return ids
+
+
+def _is_non_canonical_ipv4(host: str) -> bool:
+    parts = host.split(".")
+    if not 1 <= len(parts) <= 4:
+        return False
+    for part in parts:
+        if not part:
+            return False
+        if re.fullmatch(r"0[xX][0-9a-fA-F]+", part) or re.fullmatch(r"0[0-7]+", part) or re.fullmatch(r"[0-9]+", part):
+            continue
+        return False
+    return True
+
+
+def _is_safe_public_https_url(url: object, allow_query: bool, max_len: int) -> bool:
+    if not isinstance(url, str):
+        return False
+    url = url.strip()
+    if not url or len(url) > max_len or any(c in url for c in " \t\r\n#\\@") or any(ord(c) < 32 or ord(c) == 127 for c in url):
+        return False
+    if not allow_query and "?" in url:
+        return False
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.username or parts.password or parts.fragment:
+        return False
+    try:
+        port = parts.port
+    except ValueError:
+        return False
+    if port is not None and port != 443:
+        return False
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not host or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", host):
+        return False
+    if _is_non_canonical_ipv4(host):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    if host in AI_PROVIDER_BLOCKED_HOSTS or any(host.endswith(suf) for suf in AI_PROVIDER_BLOCKED_SUFFIXES):
+        return False
+    return True
+
 
 class PluginValidator:
-    def __init__(self, plugin_dir: str, slug: str | None = None, check_php_syntax: bool = True):
+    def __init__(self, plugin_dir: str, slug: str | None = None, check_php_syntax: bool = True, core_root: str = ROOT):
         self.plugin_dir = os.path.abspath(plugin_dir)
         self.slug = slug or os.path.basename(self.plugin_dir)
         self.check_php_syntax = check_php_syntax
+        self.core_root = os.path.abspath(core_root)
         self.errors: list[str] = []
         self.warnings: list[str] = []
         self.manifest_data: dict = {}
@@ -127,6 +330,31 @@ class PluginValidator:
 
     def add_warning(self, message: str) -> None:
         self.warnings.append(f"[{self.slug}] WARN: {message}")
+
+    # Optional keys inside hooks.user_page (AiPBX 1.87+; older cores ignore them): buttons the core draws on
+    # chat messages and calls, and a card on Call Center -> Operator. Each is {"label", "icon", "label_i18n"}.
+    USER_PAGE_ACTION_KEYS = ("chat_message_action", "call_action", "operator_summary")
+
+    def validate_user_page_actions(self, user_page: dict) -> None:
+        for sub in self.USER_PAGE_ACTION_KEYS:
+            if sub not in user_page:
+                continue
+            sub_val = user_page[sub]
+            if not isinstance(sub_val, dict):
+                self.add_error(f"hooks.user_page.{sub} must be an object (e.g. {{'label': 'Open ticket', 'icon': 'fas fa-ticket-alt'}})")
+                continue
+            label = sub_val.get("label")
+            if not isinstance(label, str) or not label.strip() or len(label) > 60:
+                self.add_error(f"hooks.user_page.{sub}.label must be a non-empty string of at most 60 characters")
+            icon = sub_val.get("icon", "")
+            if icon and (not isinstance(icon, str) or not re.match(r"^[a-zA-Z0-9 _-]{1,120}$", icon)):
+                self.add_error(f"hooks.user_page.{sub}.icon may contain only letters, digits, spaces, '_' and '-'")
+            if "label_i18n" in sub_val:
+                li18n = sub_val["label_i18n"]
+                if not isinstance(li18n, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in li18n.items()):
+                    self.add_error(f"hooks.user_page.{sub}.label_i18n must be an object mapping language codes to strings")
+        if "operator_summary" in user_page and not os.path.isfile(os.path.join(self.plugin_dir, "user", "summary.php")):
+            self.add_error("hooks.user_page.operator_summary specified, but user/summary.php was not found")
 
     def validate(self) -> bool:
         if not os.path.isdir(self.plugin_dir):
@@ -154,9 +382,11 @@ class PluginValidator:
         self._validate_hooks()
         self._validate_settings_schema()
         self._validate_settings_usage_in_code()
+        self._validate_core_contracts()
         self._validate_database_schema()
         self._validate_view_markup()
         self._validate_lang_files()
+        self._validate_filesystem_hygiene()
 
         if self.check_php_syntax:
             self._validate_php_syntax()
@@ -434,10 +664,20 @@ class PluginValidator:
                     self.add_error("hooks.user_page must be an object (e.g. {'label': 'Messages', 'icon': 'fas fa-comment-sms'})")
                 elif not os.path.isfile(os.path.join(self.plugin_dir, "user", "page.php")):
                     self.add_error("hooks.user_page specified, but user/page.php was not found")
+                else:
+                    self.validate_user_page_actions(hook_val)
 
             elif hook_name == "sync_domain":
                 if not isinstance(hook_val, str) or not hook_val.strip():
                     self.add_error("hooks.sync_domain must be a non-empty string domain name")
+
+            elif hook_name == "destination":
+                if type(hook_val) is not bool:
+                    self.add_error("hooks.destination must be a boolean")
+                elif hook_val:
+                    dest_php = os.path.join(self.plugin_dir, "destination", "Destination.php")
+                    if not os.path.isfile(dest_php):
+                        self.add_error("hooks.destination is enabled, but destination/Destination.php was not found")
 
             elif hook_name == "oauth_resource_metadata":
                 if not isinstance(hook_val, str) or not hook_val.strip():
@@ -454,6 +694,128 @@ class PluginValidator:
                     self.add_error("hooks.settings_validate must be a boolean")
                 elif hook_val and not os.path.isfile(os.path.join(self.plugin_dir, "admin", "validate-settings.php")):
                     self.add_error("hooks.settings_validate is enabled, but admin/validate-settings.php was not found")
+
+            elif hook_name == "ai_provider":
+                self._validate_ai_provider_hook(hook_val, is_official)
+
+    def _validate_ai_provider_hook(self, hook_val: object, is_official: bool) -> None:
+        if hook_val is True:
+            if not is_official:
+                self.add_error("hooks.ai_provider boolean flag is reserved for official bundled plugins; community plugins must provide a declarative provider object")
+            return
+        if not isinstance(hook_val, dict):
+            self.add_error("hooks.ai_provider must be a JSON object describing the cloud LLM provider")
+            return
+
+        for key in hook_val:
+            if key not in AI_PROVIDER_ALLOWED_TOP_KEYS:
+                self.add_error(f"hooks.ai_provider: unknown key '{key}'")
+
+        pid = hook_val.get("id")
+        if not isinstance(pid, str) or not re.fullmatch(r"[a-z][a-z_]{1,17}", pid):
+            self.add_error("hooks.ai_provider.id must match ^[a-z][a-z_]{1,17}$")
+        elif pid in _load_builtin_ai_provider_ids():
+            self.add_error(f"hooks.ai_provider.id '{pid}' collides with a built-in core provider")
+
+        title = hook_val.get("title")
+        if not isinstance(title, str) or not title.strip() or len(title.strip()) > 60 or re.search(r"[\x00-\x1F\x7F]", title):
+            self.add_error("hooks.ai_provider.title must be a non-empty printable string (1-60 chars)")
+
+        if not _is_safe_public_https_url(hook_val.get("url"), True, 250):
+            self.add_error("hooks.ai_provider.url must be a valid public https:// URL")
+
+        if "free" in hook_val and type(hook_val["free"]) is not bool:
+            self.add_error("hooks.ai_provider.free must be a boolean")
+
+        if "caps" in hook_val:
+            caps = hook_val["caps"]
+            if (
+                not isinstance(caps, list)
+                or not (1 <= len(caps) <= 2)
+                or not all(isinstance(c, str) and c in AI_PROVIDER_ALLOWED_CAPS for c in caps)
+                or "llm" not in caps
+            ):
+                self.add_error("hooks.ai_provider.caps must be a list containing 'llm' (and optionally 'embed')")
+
+        llm = hook_val.get("llm")
+        if not isinstance(llm, dict):
+            self.add_error("hooks.ai_provider.llm must be a JSON object")
+            return
+        for key in llm:
+            if key not in AI_PROVIDER_ALLOWED_LLM_KEYS:
+                self.add_error(f"hooks.ai_provider.llm: unknown key '{key}'")
+
+        endpoint = llm.get("endpoint")
+        if not _is_safe_public_https_url(endpoint, False, 200):
+            self.add_error("hooks.ai_provider.llm.endpoint must be a valid public https:// URL (no query or fragment)")
+        elif not urllib.parse.urlsplit(str(endpoint).strip()).path.endswith("/chat/completions"):
+            self.add_error("hooks.ai_provider.llm.endpoint path must end with /chat/completions")
+
+        model = llm.get("model")
+        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}", model):
+            self.add_error("hooks.ai_provider.llm.model must be a valid model identifier")
+
+        if "headers" in llm:
+            headers = llm["headers"]
+            if not isinstance(headers, dict) or len(headers) > 5:
+                self.add_error("hooks.ai_provider.llm.headers must be an object with at most 5 headers")
+            else:
+                for hk, hv in headers.items():
+                    if not isinstance(hk, str) or not isinstance(hv, str) or not re.fullmatch(r"[\x20-\x7E]{1,120}", hv):
+                        self.add_error(f"hooks.ai_provider.llm.headers contains disallowed header '{hk}'")
+                        continue
+                    low = hk.lower()
+                    if low == "http-referer":
+                        continue
+                    if not re.fullmatch(r"X-[A-Za-z0-9-]{1,40}", hk) or any(low.startswith(p) for p in AI_PROVIDER_FORBIDDEN_HEADER_PREFIXES):
+                        self.add_error(f"hooks.ai_provider.llm.headers contains disallowed header '{hk}'")
+
+        if "model_list" in llm and llm["model_list"] != "":
+            if not _is_safe_public_https_url(llm["model_list"], True, 250):
+                self.add_error("hooks.ai_provider.llm.model_list must be a valid public https:// URL")
+
+        if "json_mode" in llm and type(llm["json_mode"]) is not bool:
+            self.add_error("hooks.ai_provider.llm.json_mode must be a boolean")
+
+        if "models" in hook_val:
+            models = hook_val["models"]
+            if not isinstance(models, dict):
+                self.add_error("hooks.ai_provider.models must be a JSON object")
+            else:
+                for mk in models:
+                    if mk not in AI_PROVIDER_ALLOWED_MODELS_KEYS:
+                        self.add_error(f"hooks.ai_provider.models: unknown key '{mk}'")
+                if "llm" in models:
+                    mlist = models["llm"]
+                    if not isinstance(mlist, list) or not (1 <= len(mlist) <= 50) or not all(
+                        isinstance(m, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}", m) for m in mlist
+                    ):
+                        self.add_error("hooks.ai_provider.models.llm must be a list of 1-50 valid model names")
+
+        if "test" in hook_val:
+            test_cfg = hook_val["test"]
+            if not isinstance(test_cfg, dict):
+                self.add_error("hooks.ai_provider.test must be a JSON object")
+            else:
+                for tk in test_cfg:
+                    if tk not in AI_PROVIDER_ALLOWED_TEST_KEYS:
+                        self.add_error(f"hooks.ai_provider.test: unknown key '{tk}'")
+                if not _is_safe_public_https_url(test_cfg.get("url"), True, 250):
+                    self.add_error("hooks.ai_provider.test.url must be a valid public https:// URL")
+                if test_cfg.get("auth", "bearer") != "bearer":
+                    self.add_error("hooks.ai_provider.test.auth must be 'bearer'")
+                if "display_field" in test_cfg and test_cfg["display_field"] != "":
+                    df = test_cfg["display_field"]
+                    if not isinstance(df, str) or not re.fullmatch(r"[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){0,3}", df):
+                        self.add_error("hooks.ai_provider.test.display_field must be a dotted field path (e.g. data.limit_remaining)")
+                if "display_prefix" in test_cfg and test_cfg["display_prefix"] != "":
+                    dp = test_cfg["display_prefix"]
+                    if not isinstance(dp, str) or len(dp) > 16 or re.search(r"[\x00-\x1F\x7F]", dp):
+                        self.add_error("hooks.ai_provider.test.display_prefix must be a printable string (max 16 chars)")
+                if "display_decimals" in test_cfg:
+                    dd = test_cfg["display_decimals"]
+                    if type(dd) is not int or not (0 <= dd <= 6):
+                        self.add_error("hooks.ai_provider.test.display_decimals must be an integer between 0 and 6")
 
     def _validate_settings_schema(self) -> None:
         data = self.manifest_data
@@ -492,6 +854,61 @@ class PluginValidator:
                 options = item.get("options")
                 if not options or not isinstance(options, (list, dict)):
                     self.add_error(f"settings_schema[{key}]: type 'select' requires an 'options' list or map")
+
+        self._validate_show_when([item for item in schema if isinstance(item, dict)])
+
+    def _validate_show_when(self, schema: list[dict]) -> None:
+        """Mirror of PluginSettingsVisibility: the core ignores a broken show_when, the catalog rejects it."""
+        fields = {item["key"]: item for item in schema if isinstance(item.get("key"), str)}
+        graph: dict[str, list[str]] = {}
+        for key, item in fields.items():
+            if "show_when" not in item:
+                continue
+            rule = item["show_when"]
+            if not isinstance(rule, dict) or not rule:
+                self.add_error(f"settings_schema[{key}]: 'show_when' must be an object of field => value(s)")
+                continue
+            if len(rule) > 10:
+                self.add_error(f"settings_schema[{key}]: 'show_when' may name at most 10 fields")
+                continue
+            ok = True
+            for controller, want in rule.items():
+                if controller == key:
+                    self.add_error(f"settings_schema[{key}]: 'show_when' cannot depend on the field itself")
+                elif controller not in fields:
+                    self.add_error(f"settings_schema[{key}]: 'show_when' names unknown field '{controller}'")
+                elif fields[controller].get("secret") or fields[controller].get("type") == "password":
+                    self.add_error(f"settings_schema[{key}]: 'show_when' cannot depend on secret field '{controller}'")
+                else:
+                    values = want if isinstance(want, list) else [want]
+                    if not values or len(values) > 50 or any(
+                        isinstance(v, (dict, list)) or v is None or len(str(v)) > 200 for v in values
+                    ):
+                        self.add_error(
+                            f"settings_schema[{key}]: 'show_when' values for '{controller}' must be 1-50 texts, numbers or true/false"
+                        )
+                    else:
+                        continue
+                ok = False
+            if ok:
+                graph[key] = list(rule.keys())
+
+        state: dict[str, int] = {}
+
+        def walk(node: str, path: list[str]) -> None:
+            if state.get(node) == 2:
+                return
+            if state.get(node) == 1:
+                cycle = path[path.index(node):] + [node]
+                self.add_error(f"settings_schema: 'show_when' conditions form a cycle: {' -> '.join(cycle)}")
+                return
+            state[node] = 1
+            for nxt in graph.get(node, []):
+                walk(nxt, path + [node])
+            state[node] = 2
+
+        for node in list(graph):
+            walk(node, [])
 
     def _validate_settings_usage_in_code(self) -> None:
         """Scan PHP files in this plugin for reads of $settings['key'] and ensure they are declared."""
@@ -618,6 +1035,53 @@ class PluginValidator:
             parts.append((c_trim, u_trim))
         return parts
 
+    def _validate_core_contracts(self) -> None:
+        """Verify plugin PHP code only references valid core RBAC module/action keys and audit log domains."""
+        core_modules = _load_core_rbac_modules(self.core_root)
+        core_audit_domains = _load_core_audit_domains(self.core_root)
+        if not core_modules and not core_audit_domains:
+            return
+
+        skip_dirs = {"tests", "vendor", "node_modules", "__pycache__"}
+        for root_dir, dirs, files in os.walk(self.plugin_dir):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for file_name in sorted(files):
+                if not file_name.endswith(".php"):
+                    continue
+                path = os.path.join(root_dir, file_name)
+                rel = os.path.relpath(path, self.plugin_dir)
+                try:
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        src = _strip_php_comments(fh.read())
+                except OSError:
+                    continue
+
+                if core_modules:
+                    for m in RBAC_CALL_RE.finditer(src):
+                        fn_name = m.group(1)
+                        mod_key = m.group(3)
+                        action = m.group(5)
+                        if mod_key not in core_modules:
+                            self.add_error(
+                                f"{rel}: unknown RBAC module key '{mod_key}' in {fn_name}() "
+                                "(not in core RoleRepository::modulesDefinition())"
+                            )
+                        elif action and action not in core_modules[mod_key]:
+                            allowed = ", ".join(sorted(core_modules[mod_key]))
+                            self.add_error(
+                                f"{rel}: unsupported RBAC action '{action}' for module '{mod_key}' in {fn_name}() "
+                                f"(allowed: {allowed})"
+                            )
+
+                if core_audit_domains:
+                    for m in AUDIT_CALL_RE.finditer(src):
+                        dom = m.group(2)
+                        if dom not in core_audit_domains:
+                            self.add_error(
+                                f"{rel}: unknown audit domain '{dom}' in writeAuditLog() "
+                                "(not registered in core AuditLogController)"
+                            )
+
     def _validate_database_schema(self) -> None:
         """Enforce plg_* prefix and security rules on schema.sql and migrations/install.sql."""
         schema_candidates = [
@@ -720,6 +1184,48 @@ class PluginValidator:
                         if not re.search(r'\brel\s*=\s*["\'][^"\']*\b(?:noopener|noreferrer)\b[^"\']*["\']', tag, re.IGNORECASE):
                             self.add_error(f'{rel}: target="_blank" link without rel="noopener" or rel="noreferrer"')
 
+    def _validate_filesystem_hygiene(self) -> None:
+        """Reject broken/escaping symlinks and stray editor/OS artifacts inside a plugin."""
+        plugin_real = os.path.realpath(self.plugin_dir)
+        allowed_shared_roots = (
+            os.path.realpath(os.path.join(os.path.dirname(self.plugin_dir), "shared")),
+            os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(self.plugin_dir)), "shared")),
+        )
+        cache_dirs = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+
+        for root_dir, dirs, files in os.walk(self.plugin_dir):
+            kept_dirs: list[str] = []
+            for d in dirs:
+                d_full = os.path.join(root_dir, d)
+                rel_d = os.path.relpath(d_full, self.plugin_dir)
+                if os.path.islink(d_full):
+                    self.add_error(f"{rel_d}: directory symlinks are not allowed inside a plugin")
+                    continue
+                if d in cache_dirs:
+                    continue
+                kept_dirs.append(d)
+            dirs[:] = kept_dirs
+
+            for file_name in files:
+                f_full = os.path.join(root_dir, file_name)
+                rel_f = os.path.relpath(f_full, self.plugin_dir)
+                if os.path.islink(f_full):
+                    target_real = os.path.realpath(f_full)
+                    if not os.path.exists(f_full) or not os.path.isfile(target_real):
+                        self.add_error(f"{rel_f}: broken or non-regular symlink inside plugin")
+                        continue
+                    in_plugin = target_real.startswith(plugin_real + os.sep)
+                    in_shared = any(
+                        os.path.isdir(sr) and target_real.startswith(sr + os.sep)
+                        for sr in allowed_shared_roots
+                    )
+                    if not in_plugin and not in_shared:
+                        self.add_error(f"{rel_f}: symlink target escapes plugin and plugins/shared directory")
+                    continue
+
+                if file_name in (".DS_Store", "Thumbs.db") or file_name.endswith((".swp", ".orig", ".rej", "~")):
+                    self.add_error(f"{rel_f}: stray editor/OS artifact must not be inside a plugin")
+
     def _validate_php_syntax(self) -> None:
         """Run php -l on every PHP file in this plugin."""
         for root_dir, _, files in os.walk(self.plugin_dir):
@@ -735,7 +1241,7 @@ class PluginValidator:
                     self.add_error(f"PHP syntax error in {rel_path}: {err_msg}")
 
 
-def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True) -> int:
+def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True, core_root: str = ROOT) -> int:
     if not os.path.isdir(plugins_root):
         print(f"Plugins directory not found: {plugins_root}", file=sys.stderr)
         return 1
@@ -748,10 +1254,10 @@ def check_all_catalog_plugins(plugins_root: str, check_php_syntax: bool = True) 
 
     for entry in sorted(os.listdir(plugins_root)):
         full_path = os.path.join(plugins_root, entry)
-        if not os.path.isdir(full_path):
-            continue  # Skip files like README.md
+        if not os.path.isdir(full_path) or entry == "shared":
+            continue  # Skip files like README.md and shared helper library directories
 
-        validator = PluginValidator(full_path, slug=entry, check_php_syntax=check_php_syntax)
+        validator = PluginValidator(full_path, slug=entry, check_php_syntax=check_php_syntax, core_root=core_root)
         total_plugins += 1
         success = validator.validate()
 
@@ -779,17 +1285,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plugin", help="Check a specific plugin by slug under plugins/")
     parser.add_argument("--path", help="Check a specific plugin directory anywhere on disk")
+    parser.add_argument("--plugins-dir", help="Check all plugin directories under a given directory")
     parser.add_argument("--no-php-lint", action="store_true", help="Skip php -l syntax check")
     parser.add_argument("--root", help="Override repository root directory")
     args = parser.parse_args(argv)
 
     root_dir = os.path.abspath(args.root) if args.root else ROOT
-    plugins_dir = os.path.join(root_dir, "plugins")
+    plugins_dir = os.path.abspath(args.plugins_dir) if args.plugins_dir else os.path.join(root_dir, "plugins")
     check_syntax = not args.no_php_lint
 
     if args.path:
         target_path = os.path.abspath(args.path)
-        validator = PluginValidator(target_path, check_php_syntax=check_syntax)
+        validator = PluginValidator(target_path, check_php_syntax=check_syntax, core_root=root_dir)
         ok = validator.validate()
         for w in validator.warnings:
             print(w)
@@ -802,7 +1309,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.plugin:
         target_path = os.path.join(plugins_dir, args.plugin)
-        validator = PluginValidator(target_path, slug=args.plugin, check_php_syntax=check_syntax)
+        validator = PluginValidator(target_path, slug=args.plugin, check_php_syntax=check_syntax, core_root=root_dir)
         ok = validator.validate()
         for w in validator.warnings:
             print(w)
@@ -813,7 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return 1
 
-    return check_all_catalog_plugins(plugins_dir, check_php_syntax=check_syntax)
+    return check_all_catalog_plugins(plugins_dir, check_php_syntax=check_syntax, core_root=root_dir)
 
 
 if __name__ == "__main__":

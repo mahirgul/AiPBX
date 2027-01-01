@@ -204,23 +204,52 @@
     }
 }
 
-/* Deleting a message: the button shows on your own bubble on hover (always on touch screens). */
-.chat-msg-delete {
+/*
+ * Message buttons (delete, plugin actions such as "Open ticket"). They sit in the small time row, so
+ * the size is absolute (not relative to that row) and the hit area is a 24px square (32px on touch
+ * screens), pulled into the row with negative margins so the bubble does not grow. Plugin actions
+ * stay faintly visible so they can be found; delete shows on hover only. Always on touch screens.
+ */
+.chat-msg-delete,
+.chat-msg-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    margin: -6px 0;
+    padding: 0 4px;
     background: none;
     border: 0;
+    border-radius: 6px;
     color: inherit;
-    padding: 0 2px;
-    font-size: 0.75rem;
+    font-size: 13px;
+    line-height: 1;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.15s;
+    transition: opacity 0.15s, background-color 0.15s;
 }
+.chat-msg-action { opacity: 0.4; }
 #chat-messages-scroll [id^="chat-msg-"]:hover .chat-msg-delete,
-.chat-msg-delete:focus-visible {
-    opacity: 0.85;
+#chat-messages-scroll [id^="chat-msg-"]:hover .chat-msg-action,
+.chat-msg-delete:focus-visible,
+.chat-msg-action:focus-visible {
+    opacity: 0.9;
+}
+.chat-msg-delete:hover,
+.chat-msg-action:hover,
+.chat-msg-delete:focus-visible,
+.chat-msg-action:focus-visible {
+    opacity: 1;
+    background: rgba(127, 127, 127, 0.2);
 }
 @media (hover: none) {
-    .chat-msg-delete { opacity: 0.7; }
+    .chat-msg-delete,
+    .chat-msg-action { opacity: 0.75; }
+}
+@media (pointer: coarse) {
+    .chat-msg-delete,
+    .chat-msg-action { min-width: 32px; height: 32px; margin: -10px 0; font-size: 15px; }
 }
 .chat-msg-deleted {
     font-size: 0.9286rem;
@@ -295,6 +324,12 @@
     object-fit: cover;
     display: block;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.chat-audio {
+    width: min(260px, 72vw);
+    height: 36px;
+    display: block;
 }
 
 .chat-file-details {

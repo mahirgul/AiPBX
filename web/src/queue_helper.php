@@ -217,13 +217,21 @@ class QueueHelper {
         // record is closed together with the login).
         if (self::isStaticMember($ext, $queue_name)) {
             if (!$join) return false;
-            AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
+            $unpauseRes = AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
+            if (empty($unpauseRes['success']) && stripos((string) ($unpauseRes['output'] ?? ''), 'not paused') === false) {
+                error_log("QueueHelper::setMembership static unpause failed ({$ext} -> {$queue_name}): " . trim((string) ($unpauseRes['output'] ?? '')));
+                return false;
+            }
             self::refreshLamps();
             return true;
         }
 
         if ($join) {
-            AsteriskHelper::execCLI("queue add member Local/$ext@from-internal-pbx/n to $queue_name penalty " . self::memberLevel($ext, $queue_name) . " as \"Agent $ext\" state_interface hint:$ext@from-internal-pbx");
+            $addRes = AsteriskHelper::execCLI("queue add member Local/$ext@from-internal-pbx/n to $queue_name penalty " . self::memberLevel($ext, $queue_name) . " as \"Agent $ext\" state_interface hint:$ext@from-internal-pbx");
+            if (empty($addRes['success']) && stripos((string) ($addRes['output'] ?? ''), 'Already there') === false) {
+                error_log("QueueHelper::setMembership add failed ({$ext} -> {$queue_name}): " . trim((string) ($addRes['output'] ?? '')));
+                return false;
+            }
             $is_paused = false;
             try {
                 $chk = getDB()->prepare("SELECT 1 FROM cc_pause_logs WHERE agent_extension = ? AND status = 'PAUSED' LIMIT 1");
@@ -232,13 +240,24 @@ class QueueHelper {
             } catch (\Throwable $e) {
             }
             if ($is_paused) {
-                AsteriskHelper::execCLI("queue pause member Local/$ext@from-internal-pbx/n queue $queue_name");
+                $pRes = AsteriskHelper::execCLI("queue pause member Local/$ext@from-internal-pbx/n queue $queue_name");
+                if (empty($pRes['success'])) {
+                    error_log("QueueHelper::setMembership pause failed ({$ext} -> {$queue_name}): " . trim((string) ($pRes['output'] ?? '')));
+                }
             } else {
-                AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
+                $uRes = AsteriskHelper::execCLI("queue unpause member Local/$ext@from-internal-pbx/n queue $queue_name");
+                if (empty($uRes['success']) && stripos((string) ($uRes['output'] ?? ''), 'not paused') === false) {
+                    error_log("QueueHelper::setMembership unpause failed ({$ext} -> {$queue_name}): " . trim((string) ($uRes['output'] ?? '')));
+                }
             }
         } else {
-            AsteriskHelper::execCLI("queue remove member Local/$ext@from-internal-pbx/n from $queue_name");
-            AsteriskHelper::execCLI("queue remove member PJSIP/$ext from $queue_name");
+            $remLocal = AsteriskHelper::execCLI("queue remove member Local/$ext@from-internal-pbx/n from $queue_name");
+            $remPjsip = AsteriskHelper::execCLI("queue remove member PJSIP/$ext from $queue_name");
+            $combined = trim((string) ($remLocal['output'] ?? '') . ' ' . (string) ($remPjsip['output'] ?? ''));
+            if (empty($remLocal['success']) && empty($remPjsip['success']) && preg_match("/don't have permissions|unable to connect|no such command/i", $combined)) {
+                error_log("QueueHelper::setMembership remove failed ({$ext} <- {$queue_name}): {$combined}");
+                return false;
+            }
         }
         self::refreshLamps();
         try {
@@ -413,5 +432,92 @@ class QueueHelper {
         } catch (\Throwable $e) {
         }
         return true;
+    }
+
+    /**
+     * Serializes per-agent mutations on `cc_pause_logs` with a MySQL named lock and
+     * refreshes the extension's BLF break lamp afterwards.
+     */
+    public static function withAgentPauseLock(PDO $db, string $ext, callable $fn): mixed
+    {
+        $cleanExt = (string) preg_replace('/[^0-9]/', '', $ext);
+        $lockName = 'cc_pause_' . $cleanExt;
+        $got = $db->query('SELECT GET_LOCK(' . $db->quote($lockName) . ', 3)')->fetchColumn();
+        if ((int) $got !== 1) {
+            return false;
+        }
+        try {
+            return $fn();
+        } finally {
+            $db->query('SELECT RELEASE_LOCK(' . $db->quote($lockName) . ')');
+            require_once __DIR__ . '/services/LampService.php';
+            LampService::refreshBreak($cleanExt);
+        }
+    }
+
+    /**
+     * Close any open `PAUSED` record for an agent once they are no longer a member of any
+     * active static or dynamic queue (optionally ignoring `$excludeQueue`, which may still
+     * appear in live Asterisk `queue show` until pending queue config Apply completes).
+     *
+     * @param list<string>|null $staticQueues
+     * @param list<string>|null $queueShowLines Optional live `queue show` lines (for tests)
+     */
+    public static function closeAgentPauseIfNotInAnyQueue(
+        PDO $db,
+        string $userExt,
+        ?array $staticQueues = null,
+        bool $checkRemainingDynamic = true,
+        ?array $queueShowLines = null,
+        ?string $excludeQueue = null
+    ): bool {
+        $userExt = (string) preg_replace('/[^0-9]/', '', $userExt);
+        if ($userExt === '') {
+            return false;
+        }
+        $staticQ = $staticQueues ?? self::staticQueuesOf($userExt);
+        if (!empty($staticQ)) {
+            return false;
+        }
+        if ($checkRemainingDynamic) {
+            $lines = $queueShowLines;
+            if ($lines === null) {
+                $lines = [];
+                if (getenv('AIPBX_NO_ASTERISK') !== '1') {
+                    @exec('asterisk -rx ' . escapeshellarg('queue show'), $lines);
+                }
+            }
+            $excludeNorm = ($excludeQueue !== null && $excludeQueue !== '') ? strtolower($excludeQueue) : null;
+            $currentQueue = null;
+            foreach ($lines as $line) {
+                $cleanLine = (string) preg_replace("/\x1b\[[0-9;]*[a-zA-Z]/", '', (string) $line);
+                $trimmed = trim($cleanLine);
+                if (preg_match('/^([a-zA-Z0-9_-]+)\s+has\s+\d+\s+calls/i', $trimmed, $qm)) {
+                    $currentQueue = strtolower($qm[1]);
+                    continue;
+                }
+                if ($excludeNorm !== null && $currentQueue === $excludeNorm) {
+                    continue;
+                }
+                if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($userExt, '/') . '\b/i', $trimmed)) {
+                    return false;
+                }
+            }
+        }
+        $closed = false;
+        self::withAgentPauseLock($db, $userExt, static function () use ($db, $userExt, &$closed): void {
+            $stmt = $db->prepare(
+                "UPDATE cc_pause_logs
+                 SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED'
+                 WHERE agent_extension = ? AND status = 'PAUSED'"
+            );
+            $stmt->execute([$userExt]);
+            $closed = $stmt->rowCount() > 0;
+        });
+        if ($closed && getenv('AIPBX_NO_ASTERISK') !== '1') {
+            AsteriskHelper::execCLI("queue unpause member Local/{$userExt}@from-internal-pbx/n");
+            AsteriskHelper::execCLI("queue unpause member PJSIP/{$userExt}");
+        }
+        return $closed;
     }
 }

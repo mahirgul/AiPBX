@@ -66,6 +66,9 @@ function refreshHeaderPhoneTurn() {
     .then(res => {
         if (res.status === 401 || res.status === 403) {
             headerAuthBlocked = true;
+            if (res.status === 401 && typeof window.handleSessionExpired === 'function') {
+                window.handleSessionExpired(true);
+            }
             return null;
         }
         if (!res.ok) throw new Error("HTTP " + res.status);
@@ -594,22 +597,57 @@ function ensureNotificationPermission() {
     }
 }
 
+let _ringerUnlockActive = false;
+let _ringerUnlockSavedVol = null;
+let _ringerUnlockSavedMuted = false;
+
+function _restoreRingerAfterUnlock(stopPlayback) {
+    if (!_ringerUnlockActive || !ringerAudio) return;
+    _ringerUnlockActive = false;
+    if (stopPlayback && !_headerCallRinging) {
+        try {
+            ringerAudio.pause();
+            ringerAudio.currentTime = 0;
+        } catch (e) {}
+    }
+    ringerAudio.muted = _ringerUnlockSavedMuted;
+    if (_ringerUnlockSavedVol !== null) {
+        ringerAudio.volume = _ringerUnlockSavedVol;
+    }
+    _ringerUnlockSavedVol = null;
+}
+
 document.addEventListener("click", function _unlockAudioAndNotify() {
     ensureNotificationPermission();
-    if (ringerAudio) {
+    if (ringerAudio && !_headerCallRinging && ringerAudio.paused !== false) {
+        _ringerUnlockSavedVol = ringerAudio.volume;
+        _ringerUnlockSavedMuted = !!ringerAudio.muted;
+        _ringerUnlockActive = true;
         try {
+            ringerAudio.muted = true;
+            ringerAudio.volume = 0;
             const p = ringerAudio.play();
-            if (p !== undefined) {
+            if (p !== undefined && typeof p.then === "function") {
                 p.then(() => {
-                    ringerAudio.pause();
-                    ringerAudio.currentTime = 0;
-                }).catch(() => {});
+                    _restoreRingerAfterUnlock(true);
+                }).catch(() => {
+                    _restoreRingerAfterUnlock(false);
+                });
+            } else {
+                _restoreRingerAfterUnlock(true);
             }
-        } catch (e) {}
+        } catch (e) {
+            _restoreRingerAfterUnlock(false);
+        }
     }
     const remote = document.getElementById("globalRemoteAudio");
     if (remote) {
-        try { remote.play().catch(() => {}); } catch (e) {}
+        try {
+            const rp = remote.play();
+            if (rp !== undefined && typeof rp.catch === "function") {
+                rp.catch(() => {});
+            }
+        } catch (e) {}
     }
     document.removeEventListener("click", _unlockAudioAndNotify);
 }, { once: true });

@@ -1,5 +1,5 @@
 {
- "_about": "What the AI service (ai/aipbx_ai/providers.py) and the portal (web/src/services/ai/AiProviderManifest.php) both need to know about a provider; edit it here only. llm.endpoint: the chat address (own_address providers take the administrator's base_url, llm.default_base is the form's first value); llm.model, stt.model, realtime.model: used when an account names none; json_mode: the provider takes response_format json_object; private_ok: the address may be on the local network; keyless: works without an API key; local_capable: normally a server on this machine; models: the choices the account form offers before the provider's own list is loaded.",
+ "_about": "What the AI service (ai/aipbx_ai/providers.py) and the portal (web/src/services/ai/AiProviderManifest.php) both need to know about a provider; edit it here only. llm.endpoint: the chat address (own_address providers take the administrator's base_url, llm.default_base is the form's first value); llm.model, stt.model, realtime.model: used when an account names none; json_mode: the provider takes response_format json_object; llm.headers: extra headers of its chat requests; llm.model_list: the public address of its models, asked without the key (default: …/models with the key); private_ok: the address may be on the local network; keyless: works without an API key; local_capable: normally a server on this machine; models: the choices the account form offers before the provider's own list is loaded.",
  "providers": {
   "openai": {
    "llm": {
@@ -55,18 +55,6 @@
     ]
    }
   },
-  "openrouter": {
-   "llm": {
-    "endpoint": "https://openrouter.ai/api/v1/chat/completions",
-    "model": "google/gemini-2.5-flash",
-    "json_mode": true
-   },
-   "models": {
-    "llm": [
-     "google/gemini-2.5-flash"
-    ]
-   }
-  },
   "google_ai": {
    "llm": {
     "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -99,42 +87,6 @@
     ]
    }
   },
-  "mistral": {
-   "llm": {
-    "endpoint": "https://api.mistral.ai/v1/chat/completions",
-    "model": "mistral-small-latest",
-    "json_mode": true
-   },
-   "models": {
-    "llm": [
-     "mistral-small-latest",
-     "mistral-medium-latest",
-     "mistral-large-latest"
-    ]
-   }
-  },
-  "cohere": {
-   "llm": {
-    "endpoint": "https://api.cohere.com/compatibility/v1/chat/completions",
-    "model": "command-a-03-2025"
-   },
-   "models": {
-    "llm": [
-     "command-a-03-2025"
-    ]
-   }
-  },
-  "nvidia": {
-   "llm": {
-    "endpoint": "https://integrate.api.nvidia.com/v1/chat/completions",
-    "model": "meta/llama-3.3-70b-instruct"
-   },
-   "models": {
-    "llm": [
-     "meta/llama-3.3-70b-instruct"
-    ]
-   }
-  },
   "qwen": {
    "own_address": true,
    "llm": {
@@ -145,6 +97,10 @@
    },
    "stt": {
     "model": "qwen-audio-3.0-asr-flash"
+   },
+   "tts": {
+    "model": "qwen3-tts-flash",
+    "voices": ["Cherry", "Serena", "Ethan", "Chelsie", "Momo", "Vivian", "Moon", "Maia", "Kai", "Nofish", "Bella", "Jennifer", "Ryan", "Katerina", "Aiden", "Eldric Sage", "Mia", "Mochi", "Bellona", "Vincent", "Bunny", "Neil", "Elias", "Arthur", "Nini", "Seren", "Pip", "Stella", "Bodega", "Sonrisa", "Alek", "Dolce", "Sohee", "Ono Anna", "Lenn", "Emilien", "Andre", "Radio Gol", "Jada", "Dylan", "Li", "Marcus", "Roy", "Peter", "Sunny", "Eric", "Rocky", "Kiki"]
    },
    "realtime": {
     "model": "qwen-omni-turbo-realtime"
@@ -157,6 +113,9 @@
     ],
     "stt": [
      "qwen-audio-3.0-asr-flash"
+    ],
+    "tts": [
+     "qwen3-tts-flash"
     ],
     "realtime": [
      "qwen-omni-turbo-realtime"

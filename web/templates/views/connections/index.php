@@ -2,13 +2,6 @@
 $kindLabel = fn(string $k): string => match ($k) { 'odoo' => 'Odoo', 'erpnext' => 'ERPNext', default => t('connections.kind_generic') };
 ?>
 
-<?php if (!empty($message)): ?>
-    <div class="alert alert-success"><i class="fas fa-check-circle"></i> <?php echo h($message); ?></div>
-<?php endif; ?>
-<?php if (!empty($error)): ?>
-    <div class="alert alert-danger"><i class="fas fa-exclamation-triangle"></i> <?php echo h($error); ?></div>
-<?php endif; ?>
-
 <?php if (!empty($pack)): ?>
 <div class="card u-mb-16">
     <?php echo uiPageHeader('fa-box-open', t('connections.pack_title')); ?>
@@ -21,12 +14,13 @@ $kindLabel = fn(string $k): string => match ($k) { 'odoo' => 'Odoo', 'erpnext' =
 <?php endif; ?>
 
 <div class="card">
-    <?php echo uiPageHeaderOpen('fa-link', t('connections.title'), 'connectionsHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-key', h(t('sidebar.item_api_hub', 'API & Connections')), 'connectionsHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="UIHelper.openOverlayModal('connectionModal')">
             <i class="fas fa-plus-circle"></i> <?php echo t('connections.new'); ?>
         </button>
 <?php echo uiPageHeaderClose(); ?>
+<?php $apiActiveTab = 'connections'; require dirname(__DIR__) . '/api_keys/_api_tabs_bar.php'; ?>
 
     <?php echo uiHelpBoxOpen('connectionsHelpBox', t('connections.help_title')); ?>
         <p><?php echo t('connections.help_desc'); ?></p>

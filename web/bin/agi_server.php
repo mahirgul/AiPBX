@@ -14,6 +14,11 @@ declare(strict_types=1);
  * service passes the bytes both ways until either side closes.
  *
  * Request: agi://127.0.0.1:4573/<name>[?ignored], arguments as usual.
+ *
+ * Only Asterisk may connect (AgiScriptService::peerIsAsterisk(), the connecting socket's owner
+ * as the kernel reports it): any other local process (a compromised www-data, a plugin) is
+ * closed before a child is forked, so it can neither start scripts with a forged caller ID or
+ * arguments nor take the 32 slots.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -153,11 +158,19 @@ function agiScriptName(string $env): string
  *
  * @param resource $conn
  */
-function agiHandle($conn): void
+function agiHandle($conn, bool $isPortalTest = false): void
 {
     $env = agiReadEnv($conn);
     if ($env === null) {
         return;
+    }
+    if ($isPortalTest) {
+        if (!AgiScriptService::verifyTestAuth($env)) {
+            agiLog('portal AGI test rejected: invalid or missing HMAC');
+            agiWriteAll($conn, "VERBOSE \"aipbx-agi: unauthorized\" 1\n");
+            return;
+        }
+        $env = AgiScriptService::stripTestAuthHeaders($env);
     }
     $name = agiSanitizeName(agiScriptName($env));
     $script = $name === '' ? null : AgiScriptService::findActiveByName($name);
@@ -349,6 +362,15 @@ while (true) {
         continue;
     }
     $reapChildren();
+    $peer = (string) stream_socket_get_name($conn, true);
+    $local = (string) stream_socket_get_name($conn, false);
+    $isAsterisk = AgiScriptService::peerIsAsterisk($peer, $local);
+    $isPortal = !$isAsterisk && AgiScriptService::peerIsPortal($peer, $local);
+    if (!$isAsterisk && !$isPortal) {
+        agiLog('connection not from ' . AgiScriptService::PEER_USER . '; closed');
+        @fclose($conn);
+        continue;
+    }
     if (count($children) >= AGI_MAX_CHILDREN) {
         agiLog('concurrency limit reached (' . AGI_MAX_CHILDREN . '); rejecting connection');
         @fwrite($conn, "VERBOSE \"aipbx-agi: busy\" 1\n");
@@ -362,7 +384,7 @@ while (true) {
         pcntl_signal(SIGTERM, SIG_DFL);
         // Each child opens its own database connection.
         try {
-            agiHandle($conn);
+            agiHandle($conn, $isPortal);
         } catch (\Throwable $e) {
             agiLog('error: ' . $e->getMessage());
         }

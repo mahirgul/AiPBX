@@ -14,11 +14,11 @@ final class AiGatewayTest extends TestCase
         $db=getDB(); $this->settings=$db->query('SELECT * FROM sys_settings')->fetchAll();
         $this->plugins=$db->query("SELECT * FROM sys_plugins WHERE slug IN ('ailocal','aicloud','ai-knowledge')")->fetchAll();
         $this->session=$_SESSION;
-        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.nvidia.%' OR setting_key LIKE 'ai_tts.openai.%' OR setting_key='privacy_block_cloud_ai'");
+        $db->exec("DELETE FROM sys_settings WHERE setting_key LIKE 'ai_tts.qwen.%' OR setting_key LIKE 'ai_tts.openai.%' OR setting_key='privacy_block_cloud_ai'");
         $db->exec("INSERT INTO sys_users (username,password_hash,full_name,email,role,is_active,is_device,token_epoch) VALUES ('gateway_test_user','','Gateway Test','','admin',1,0,0)");
         $this->uid=(int)$db->lastInsertId(); $_SESSION['user_id']=$this->uid; $_SESSION['user_role']='admin';
         $db->exec("INSERT INTO sys_plugins (slug,enabled) VALUES ('ailocal',1),('aicloud',1),('ai-knowledge',1) ON DUPLICATE KEY UPDATE enabled=1");
-        CloudAiService::save('nvidia',['api_key'=>'test-provider-secret','model'=>'test-model']);
+        CloudAiService::save('qwen',['api_key'=>'test-provider-secret','model'=>'test-model']);
         $this->token=tempnam(sys_get_temp_dir(),'gateway-token-');file_put_contents($this->token,str_repeat('a',64));putenv('AIPBX_AI_TOKEN_FILE='.$this->token);
     }
     protected function tearDown(): void
@@ -47,28 +47,28 @@ final class AiGatewayTest extends TestCase
     }
     public function testReferenceAndCleanup(): void
     {
-        $this->transport();$this->assertSame('OK',AiGateway::chat('cloud:nvidia','Hi','panel'));
+        $this->transport();$this->assertSame('OK',AiGateway::chat('cloud:qwen','Hi','panel'));
         $this->assertSame(0,(int)getDB()->query('SELECT COUNT(*) FROM ai_gateway_tickets')->fetchColumn());
     }
     public function testCloudRevocation(): void
     {
         $this->transport(fn()=>setSystemSetting('privacy_block_cloud_ai','1'));
-        $this->expectExceptionMessage('policy_blocked');AiGateway::chat('cloud:nvidia','Hi','panel');
+        $this->expectExceptionMessage('policy_blocked');AiGateway::chat('cloud:qwen','Hi','panel');
     }
     public function testPrincipalRevocation(): void
     {
         $this->transport(fn()=>getDB()->exec('UPDATE sys_users SET token_epoch=1 WHERE id='.$this->uid));
-        $this->expectExceptionMessage('permission_denied');AiGateway::chat('cloud:nvidia','Hi','panel');
+        $this->expectExceptionMessage('permission_denied');AiGateway::chat('cloud:qwen','Hi','panel');
     }
     public function testCredentialRotation(): void
     {
-        $this->transport(fn()=>setSystemSetting('ai_tts.nvidia.api_key',SecretBox::encrypt('new-secret')));
-        $this->expectExceptionMessage('configuration_changed');AiGateway::chat('cloud:nvidia','Hi','panel');
+        $this->transport(fn()=>setSystemSetting('ai_tts.qwen.api_key',SecretBox::encrypt('new-secret')));
+        $this->expectExceptionMessage('configuration_changed');AiGateway::chat('cloud:qwen','Hi','panel');
     }
     public function testForgedRole(): void
     {
         getDB()->exec("UPDATE sys_users SET role='user' WHERE id=".$this->uid);
-        $this->expectExceptionMessage('permission_denied');AiGateway::chat('cloud:nvidia','Hi','panel');
+        $this->expectExceptionMessage('permission_denied');AiGateway::chat('cloud:qwen','Hi','panel');
     }
     public function testTamperAndReplay(): void
     {
@@ -79,7 +79,7 @@ final class AiGatewayTest extends TestCase
             AiGateway::resolve($d['request_id'],hash('sha256',$body));
             $this->expectExceptionMessage('permission_denied');AiGateway::resolve($d['request_id'],hash('sha256',$body));return [];
         };
-        AiGateway::chat('cloud:nvidia','Hi','panel');
+        AiGateway::chat('cloud:qwen','Hi','panel');
     }
     public function testDraftCredentialSealed(): void
     {
@@ -90,8 +90,8 @@ final class AiGatewayTest extends TestCase
             $c=AiGateway::resolve($d['request_id'],hash('sha256',$body));$this->assertSame('draft-secret',$c['connection']['api_key']);
             return ['status'=>200,'type'=>'application/json','body'=>json_encode(['protocol_version'=>1,'request_id'=>$d['request_id'],'status'=>'succeeded','output'=>'OK'])];
         };
-        $this->assertSame('OK',AiGateway::chat('cloud:nvidia','Hi','panel',300,['api_key'=>'draft-secret']));
-        $this->assertSame('test-provider-secret',CloudAiService::config('nvidia')['api_key']);
+        $this->assertSame('OK',AiGateway::chat('cloud:qwen','Hi','panel',300,['api_key'=>'draft-secret']));
+        $this->assertSame('test-provider-secret',CloudAiService::config('qwen')['api_key']);
     }
     public function testResolveEmbedOperation(): void
     {

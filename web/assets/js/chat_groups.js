@@ -158,17 +158,18 @@ function closeGroupInfoModal() {
 }
 
 function renderGroupInfo(conv) {
+    const isApp = typeof isAppNoticeConversation === 'function' && isAppNoticeConversation(conv);
     const avatarBox = document.getElementById('group-info-avatar-box');
     if (conv.avatar_url) {
         avatarBox.style.background = 'transparent';
         avatarBox.innerHTML = `<img src="${escapeHtml(sanitizeAttachmentUrl(conv.avatar_url))}" class="chat-avatar-image">`;
     } else {
         avatarBox.style.background = 'linear-gradient(135deg, #6366f1, #8b5cf6)';
-        avatarBox.innerHTML = '<i class="fas fa-users"></i>';
+        avatarBox.innerHTML = `<i class="fas ${isApp ? 'fa-bell' : 'fa-users'}"></i>`;
     }
 
     document.getElementById('group-info-title').textContent = conv.title || __('js.chat.group');
-    document.getElementById('group-info-desc').textContent = conv.description || __('js.chat.no_desc');
+    document.getElementById('group-info-desc').textContent = conv.description || (isApp ? __('js.chat.app_notice_only') : __('js.chat.no_desc'));
     document.getElementById('group-info-meta').textContent = `${__('js.chat.created_by')}: #${conv.created_by || ''} • ${conv.created_at ? formatTime(conv.created_at) : ''}`;
 
     const isAdmin = conv.my_role === 'admin';

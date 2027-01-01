@@ -42,8 +42,16 @@ Updates the PBX to the latest (or a specific) published GitHub release (`git tag
 # Check if a new release is available (prints status, updates portal status file)
 sudo aipbx-update --check
 
-# Interactive update to the latest release (asks for confirmation)
+# Interactive update on the active channel (asks for confirmation)
 sudo aipbx-update
+
+# Check or update against the Nightly (next) branch without changing the saved channel
+sudo aipbx-update --channel next --check
+sudo aipbx-update --channel next
+
+# Persist the Nightly (next) or Stable channel for manual & scheduled updates
+sudo /usr/local/sbin/aipbx-system-state update-channel next
+sudo /usr/local/sbin/aipbx-system-state update-channel stable
 
 # Non-interactive update (used by automated pipelines and web portal)
 sudo aipbx-update --yes

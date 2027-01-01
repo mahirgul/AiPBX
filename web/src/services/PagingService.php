@@ -7,12 +7,7 @@
  * Never triggers Asterisk sync or reload directly.
  */
 
-require_once dirname(__DIR__) . '/helpers.php';
-require_once dirname(__DIR__) . '/internal_numbers.php';
-require_once dirname(__DIR__) . '/pending_sync.php';
-require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.php';
-
-use PBX\Destinations\DestinationRegistry;
+require_once __DIR__ . '/ExtensionGroupHelper.php';
 
 class PagingService
 {
@@ -54,41 +49,13 @@ class PagingService
     /** Decodes JSON members array into a deduplicated list of numeric extension strings. */
     public static function decodeMembers(string $json): array
     {
-        $decoded = json_decode($json, true);
-        if (!is_array($decoded)) {
-            return [];
-        }
-        return self::normalizeMembers($decoded);
+        return ExtensionGroupHelper::decodeMembers($json);
     }
 
     /** Normalizes array, JSON string, or delimiter-separated extension list into unique digit strings. */
     public static function normalizeMembers(mixed $raw): array
     {
-        if (is_string($raw)) {
-            $trimmed = trim($raw);
-            if ($trimmed === '') {
-                return [];
-            }
-            if ($trimmed[0] === '[') {
-                $decoded = json_decode($trimmed, true);
-                $items = is_array($decoded) ? $decoded : [];
-            } else {
-                $items = preg_split('/[\s,;]+/', $trimmed) ?: [];
-            }
-        } elseif (is_array($raw)) {
-            $items = $raw;
-        } else {
-            return [];
-        }
-
-        $out = [];
-        foreach ($items as $entry) {
-            $ext = preg_replace('/[^0-9]/', '', trim((string) $entry));
-            if ($ext !== '') {
-                $out[$ext] = $ext;
-            }
-        }
-        return array_values($out);
+        return ExtensionGroupHelper::normalizeMembers($raw);
     }
 
     /** Creates or updates a paging group and queues dialplan pending sync entries. */
@@ -101,15 +68,11 @@ class PagingService
                 throw new \Exception(t('srv_paging.err_name'));
             }
 
-            $rawInternal = trim((string) ($data['internal_number'] ?? ''));
-            $internal_number = internalNumberSanitize($rawInternal);
-            if ($rawInternal !== '' && $internal_number === '') {
-                throw new \Exception(sprintf(t('internal_number.err_length'), $rawInternal));
-            }
-            if ($internal_number !== '') {
-                assertInternalNumberAvailable($internal_number, 'paging', $id);
-                internalNumberValidate($internal_number, 'paging', $id);
-            }
+            $internal_number = ExtensionGroupHelper::validateOptionalInternalNumber(
+                (string) ($data['internal_number'] ?? ''),
+                'paging',
+                $id
+            );
 
             $rawMembers = $data['members'] ?? ($data['members_json'] ?? ($data['members_list'] ?? []));
             $members = self::normalizeMembers($rawMembers);
@@ -189,61 +152,31 @@ class PagingService
     /** Toggles is_active for a paging group and queues pending sync entries. */
     public static function toggleStatus(int $id, string $csrf_token = ''): array
     {
-        return PBXHelper::handleAction($csrf_token, function () use ($id) {
-            if ($id <= 0) {
-                throw new \Exception(t('common.not_found'));
-            }
-            $row = self::getGroup($id);
-            if (!$row) {
-                throw new \Exception(t('common.not_found'));
-            }
-            $newStatus = ((int) $row['is_active'] === 1) ? 0 : 1;
-            $stmt = getDB()->prepare("UPDATE pbx_paging_groups SET is_active = ? WHERE id = ?");
-            $stmt->execute([$newStatus, $id]);
-
-            $label = !empty($row['internal_number']) ? "{$row['name']} ({$row['internal_number']})" : $row['name'];
-            markPendingSync('paging', 'paging', $id, $label, 'update', $_SESSION['user_id'] ?? null);
-            markPendingSync('internal_numbers', 'paging', $id, $label, 'update', $_SESSION['user_id'] ?? null);
-
-            $statusText = $newStatus === 1 ? t('common.active') : t('common.passive');
-            return sprintf(t('common.status_set_apply'), $statusText);
-        });
+        return ExtensionGroupHelper::toggleGroupStatus(
+            'pbx_paging_groups',
+            $id > 0 ? self::getGroup($id) : null,
+            $id,
+            'paging',
+            'paging',
+            $csrf_token
+        );
     }
 
     /** Deletes a paging group if no DID/IVR/time condition/fallback references it. */
     public static function deleteGroup(int $id, string $csrf_token = ''): array
     {
-        return PBXHelper::handleAction($csrf_token, function () use ($id) {
-            $db = getDB();
-            $refs = [];
-
-            $dids = $db->prepare("SELECT did_number FROM pbx_dids WHERE dest_type = 'paging' AND dest_id = ?");
-            $dids->execute([(string) $id]);
-            if ($didList = $dids->fetchAll(PDO::FETCH_COLUMN)) {
-                $refs[] = t('paging.ref_dids') . ' (' . implode(', ', $didList) . ')';
-            }
-
-            $count = DestinationRegistry::usageCount('paging', (string) $id, ['pbx_dids' => null]);
-            if ($count > 0) {
-                $refs[] = sprintf(t('paging.ref_destinations'), $count);
-            }
-
-            if (!empty($refs)) {
-                throw new \Exception(sprintf(t('srv_paging.err_in_use'), implode(', ', $refs)));
-            }
-
-            $row = self::getGroup($id);
-            $label = $row
-                ? (!empty($row['internal_number']) ? "{$row['name']} ({$row['internal_number']})" : $row['name'])
-                : "Paging #{$id}";
-
-            $del = $db->prepare("DELETE FROM pbx_paging_groups WHERE id = ?");
-            $del->execute([$id]);
-
-            markPendingSync('paging', 'paging', $id, $label, 'delete', $_SESSION['user_id'] ?? null);
-            markPendingSync('internal_numbers', 'paging', $id, $label, 'delete', $_SESSION['user_id'] ?? null);
-
-            return t('srv_paging.deleted');
-        });
+        return ExtensionGroupHelper::deleteGroupIfUnused(
+            'pbx_paging_groups',
+            static fn (int $gid): ?array => self::getGroup($gid),
+            $id,
+            'paging',
+            'paging',
+            'Paging',
+            'paging.ref_dids',
+            'paging.ref_destinations',
+            'srv_paging.err_in_use',
+            'srv_paging.deleted',
+            $csrf_token
+        );
     }
 }

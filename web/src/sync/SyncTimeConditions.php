@@ -66,6 +66,7 @@ function __syncTimeConditionBody($tc_id) {
     $day_map = [1=>'mon', 2=>'tue', 3=>'wed', 4=>'thu', 5=>'fri', 6=>'sat', 7=>'sun'];
     $resolved_rules = [];
     $holidays = [];
+    $open_days = [];
     foreach ($rule_defs as $rd) {
         $tg_st = $db->prepare("SELECT * FROM pbx_time_groups WHERE id = ? AND is_active = 1");
         $tg_st->execute([intval($rd['time_group_id'])]);
@@ -112,20 +113,33 @@ function __syncTimeConditionBody($tc_id) {
             continue;
         }
 
-        // Holidays. `holidays_json` was saved by the panel but NEVER written
-        // to the dialplan: even with a holiday entered, that day was routed
-        // like a normal working day (found in the 2026-09-01 field audit).
+        // Holidays and open make-up workdays (priority: open > closed > weekday mask).
+        $ruleClosed = [];
+        $ruleOpen = [];
         foreach ((array)json_decode($tg['holidays_json'] ?? '[]', true) as $h) {
             $h = trim((string)$h);
             // Only YYYY-MM-DD is accepted; nothing else reaches the dialplan.
-            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $h)) $holidays[$h] = true;
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $h)) {
+                $ruleClosed[$h] = true;
+            }
         }
         // The holiday calendars the group picked (Time Conditions -> Holidays); past days are left out.
         if (!empty($tg['holiday_calendar_ids'])) {
             require_once __DIR__ . '/../services/HolidayCalendarService.php';
-            foreach (HolidayCalendarService::datesFor((string) $tg['holiday_calendar_ids'], date('Y-m-d', strtotime('-1 day'))) as $h) {
-                $holidays[$h] = true;
+            $overrides = HolidayCalendarService::overridesFor((string) $tg['holiday_calendar_ids'], date('Y-m-d', strtotime('-1 day')));
+            foreach ($overrides['closed'] as $h) {
+                $ruleClosed[$h] = true;
             }
+            foreach ($overrides['open'] as $od) {
+                $ruleOpen[$od] = true;
+                $open_days[$od] = true;
+            }
+        }
+        foreach (array_keys($ruleOpen) as $od) {
+            unset($ruleClosed[$od]);
+        }
+        foreach (array_keys($ruleClosed) as $h) {
+            $holidays[$h] = true;
         }
 
         $resolved_rules[] = [
@@ -134,7 +148,9 @@ function __syncTimeConditionBody($tc_id) {
             'mdays' => $mdays_str,
             'months' => $months_str,
             'match_dest_type' => $rd['match_dest_type'],
-            'match_dest_id' => $rd['match_dest_id'] ?? ''
+            'match_dest_id' => $rd['match_dest_id'] ?? '',
+            'closed_dates' => $ruleClosed,
+            'open_dates' => $ruleOpen,
         ];
     }
 
@@ -153,14 +169,36 @@ function __syncTimeConditionBody($tc_id) {
     $conf .= " same => n,GotoIf(\$[\"\${TC_OVERRIDE}\" = \"force_open\"]?{$openLabel})\n";
     $conf .= " same => n,GotoIf(\$[\"\${TC_OVERRIDE}\" = \"force_closed\"]?tc_nomatch)\n";
 
-    // The holiday check comes BEFORE the working-hours rules: a holiday is
-    // closed whatever weekday it falls on.
-    //
-    // GotoIfTime has no YEAR field, so the full date is compared —
-    // otherwise "2026-01-01" would repeat every year.
-    if (!empty($holidays)) {
+    // Evaluation priority: open make-up workdays > closed holidays > weekday mask.
+    // GotoIfTime has no YEAR field, so full YYYY-MM-DD dates are compared via BUGUN.
+    $effectiveHolidays = array_diff_key($holidays, $open_days);
+    ksort($open_days);
+    $openGroups = [];
+    $openDateGroup = [];
+    foreach (array_keys($open_days) as $od) {
+        $sigParts = [];
+        foreach ($resolved_rules as $i => $r) {
+            if (isset($r['open_dates'][$od])) {
+                $sigParts[] = "{$i}:O";
+            } elseif (isset($r['closed_dates'][$od])) {
+                $sigParts[] = "{$i}:C";
+            } else {
+                $sigParts[] = "{$i}:N";
+            }
+        }
+        $sig = implode('|', $sigParts);
+        if (!isset($openGroups[$sig])) {
+            $openGroups[$sig] = ['idx' => count($openGroups), 'states' => $sigParts];
+        }
+        $openDateGroup[$od] = $openGroups[$sig]['idx'];
+    }
+
+    if (!empty($effectiveHolidays) || !empty($open_days)) {
         $conf .= " same => n,Set(BUGUN=\${STRFTIME(\${EPOCH},{$tz},%Y-%m-%d)})\n";
-        foreach (array_keys($holidays) as $h) {
+        foreach ($openDateGroup as $od => $gIdx) {
+            $conf .= " same => n,GotoIf(\$[\"\${BUGUN}\" = \"{$od}\"]?tc_open_{$gIdx})\n";
+        }
+        foreach (array_keys($effectiveHolidays) as $h) {
             $conf .= " same => n,GotoIf(\$[\"\${BUGUN}\" = \"{$h}\"]?tc_nomatch)\n";
         }
     }
@@ -170,6 +208,23 @@ function __syncTimeConditionBody($tc_id) {
         $conf .= " same => n,GotoIfTime({$r['time']},{$r['days']},{$r['mdays']},{$r['months']}{$tzSuffix}?tc_rule_{$i})\n";
     }
     $conf .= " same => n,Goto(tc_nomatch)\n\n";
+
+    foreach ($openGroups as $group) {
+        $gIdx = $group['idx'];
+        $conf .= " same => n(tc_open_{$gIdx}),NoOp(Time Condition {$tc_id} Open Workday Override)\n";
+        foreach ($group['states'] as $state) {
+            [$ruleIdxStr, $mode] = explode(':', $state, 2);
+            $i = (int) $ruleIdxStr;
+            $r = $resolved_rules[$i];
+            if ($mode === 'O') {
+                // Make-up workday: evaluate time-of-day only (bypass weekday/month/day mask).
+                $conf .= " same => n,GotoIfTime({$r['time']},*,*,*{$tzSuffix}?tc_rule_{$i})\n";
+            } elseif ($mode === 'N') {
+                $conf .= " same => n,GotoIfTime({$r['time']},{$r['days']},{$r['mdays']},{$r['months']}{$tzSuffix}?tc_rule_{$i})\n";
+            }
+        }
+        $conf .= " same => n,Goto(tc_nomatch)\n\n";
+    }
 
     foreach ($resolved_rules as $i => $r) {
         $rule_num = $i + 1;
@@ -192,11 +247,14 @@ function __syncTimeConditionBody($tc_id) {
 
     $conf .= " same => n,Hangup()\n\n";
 
-    // Phone Day/Night BLF subscription hint + toggle target context.
-    // Dialed toggle codes (*28<id> and custom override_code) live exclusively in
-    // [featurecodes-pbx] so day_night_toggle is_active & allowed_roles are enforced.
+    // Phone Day/Night BLF subscription hint. [app-tc-toggle-<id>] is included in every
+    // extension's dialplan (SyncGeneralDialplan), so it holds the hint and nothing that can be
+    // dialled: the toggle itself is [app-tc-toggle-run-<id>], which no context includes and only
+    // [featurecodes-pbx] reaches, after the day_night_toggle is_active & allowed_roles gate
+    // (*28<id> and the custom override_code). An "s" here let any extension switch day/night.
     $conf .= "[app-tc-toggle-{$tc_id}]\n";
-    $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n";
+    $conf .= "exten => TC{$tc_id},hint,Custom:TC{$tc_id}\n\n";
+    $conf .= "[app-tc-toggle-run-{$tc_id}]\n";
     $conf .= "exten => s,1,NoOp(Toggle Day/Night Time Condition {$tc_id})\n";
     $conf .= " same => n,Answer()\n";
     $conf .= " same => n,Set(TC_NEW_MODE=\${FILTER(a-z_,\${SHELL(/usr/local/bin/feature_code_action.php tc_toggle {$tc_id})})})\n";

@@ -1,17 +1,124 @@
+<?php if (!empty($import_preview)): ?>
+<div class="card u-mb-16 u-bd-1-solid-primary">
+    <?php echo uiPageHeaderOpen('fa-file-csv', t('extensions.import_preview_title')); ?>
+— <?php echo htmlspecialchars((string) $import_preview['file_name']); ?>
+<?php echo uiPageHeaderActions(); ?>
+<?php echo uiPageHeaderClose(); ?>
+    <div class="u-p-0-16-16-16">
+        <?php
+        $total = count($import_preview['items']);
+        $bad = $total - (int) $import_preview['valid_count'];
+        ?>
+        <div class="u-fs-13 u-m-0-0-12-0">
+            <?php echo sprintf(t('extensions.import_preview_summary'), $total, (int) $import_preview['valid_count'], $bad); ?>
+        </div>
+        <?php echo uiTableOpen([
+            t('extensions.col_extension'),
+            t('extensions.col_fullname'),
+            t('extensions.col_type'),
+            t('extensions.import_col_mode'),
+            t('system_users.import_col_status'),
+        ], ['frame' => 'u-maxh-420 u-of-auto']); ?>
+            <?php foreach ($import_preview['items'] as $line => $item): $r = $item['row']; ?>
+                <tr style="<?php echo $item['errors'] ? 'background: rgba(239,68,68,0.08);' : ''; ?>">
+                    <td><code><?php echo htmlspecialchars((string) $r['extension']); ?></code></td>
+                    <td><?php echo htmlspecialchars((string) $r['full_name']); ?></td>
+                    <td><span class="badge badge-secondary"><?php echo strtoupper(htmlspecialchars((string) $r['extension_type'])); ?></span></td>
+                    <td>
+                        <span class="badge <?php echo $item['mode'] === 'update' ? 'badge-info' : 'badge-primary'; ?>">
+                            <?php echo htmlspecialchars(t($item['mode'] === 'update' ? 'extensions.import_mode_update' : 'extensions.import_mode_create')); ?>
+                        </span>
+                    </td>
+                    <td>
+                        <?php if ($item['errors']): ?>
+                            <span class="u-danger u-fs-12"><i class="fas fa-times-circle" aria-hidden="true"></i> <?php echo htmlspecialchars(implode('; ', $item['errors'])); ?></span>
+                        <?php else: ?>
+                            <span class="u-success u-fs-12"><i class="fas fa-check-circle" aria-hidden="true"></i> <?php echo t('system_users.import_row_ok'); ?></span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+        <?php echo uiTableClose(); ?>
+        <div class="u-d-flex u-gap-8 u-jc-flex-end u-mt-14">
+            <a href="/extensions" data-spa-reload="true" class="btn btn-secondary btn-sm"><i class="fas fa-times" aria-hidden="true"></i> <?php echo t('common.cancel'); ?></a>
+            <?php if ((int) $import_preview['valid_count'] > 0): ?>
+            <form method="POST" class="u-m-0" onsubmit="this.querySelector('button').disabled = true;">
+                <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                <input type="hidden" name="csv_import" value="1">
+                <input type="hidden" name="import_key" value="<?php echo htmlspecialchars((string) $import_preview['key']); ?>">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-file-import" aria-hidden="true"></i> <?php echo t('extensions.import_apply'); ?></button>
+            </form>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+<?php if (!empty($import_result)): ?>
+<div class="card u-mb-16 u-bd-1-solid-success">
+    <div class="card-header">
+        <div class="card-title"><i class="fas fa-check-circle u-success" aria-hidden="true"></i> <?php echo t('extensions.import_result_title'); ?></div>
+    </div>
+    <div class="u-p-0-16-16-16 u-fs-13">
+        <div class="u-m-0-0-12-0">
+            <?php echo sprintf(t('extensions.import_result_summary'), (int) $import_result['created'], (int) $import_result['updated'], count($import_result['failed'])); ?>
+        </div>
+        <?php if (!empty($import_result['failed'])): ?>
+            <div class="u-danger u-mb-12">
+                <?php foreach ($import_result['failed'] as $line => $f): ?>
+                    <div><i class="fas fa-times-circle" aria-hidden="true"></i> #<?php echo (int) $line; ?> <?php echo htmlspecialchars((string) $f['extension']); ?>: <?php echo htmlspecialchars((string) $f['error']); ?></div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+        <?php if (!empty($import_result['generated'])): ?>
+            <div class="u-bd-2-solid-warning u-r-12 u-p-12-16">
+                <div class="u-fw-700 u-mb-4"><i class="fas fa-key u-warning" aria-hidden="true"></i> <?php echo t('extensions.import_generated_title'); ?></div>
+                <?php echo uiTableOpen([
+                    t('extensions.col_extension'),
+                    t('extensions.col_fullname'),
+                    t('extensions.col_sip_password'),
+                ]); ?>
+                    <?php
+                    $csvOut = "\xEF\xBB\xBFextension;full_name;sip_password\r\n";
+                    foreach ($import_result['generated'] as $g):
+                        $csvOut .= implode(';', array_map([ExtensionImportExportService::class, 'csvCell'], [$g['extension'], $g['full_name'], $g['sip_password']])) . "\r\n";
+                    ?>
+                        <tr>
+                            <td><code><?php echo htmlspecialchars((string) $g['extension']); ?></code></td>
+                            <td><?php echo htmlspecialchars((string) $g['full_name']); ?></td>
+                            <td><code class="u-user-select-all"><?php echo htmlspecialchars((string) $g['sip_password']); ?></code></td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php echo uiTableClose(); ?>
+                <a class="btn btn-secondary btn-sm u-mt-8" download="extension_sip_passwords.csv" href="data:text/csv;charset=utf-8;base64,<?php echo base64_encode($csvOut); ?>">
+                    <i class="fas fa-download" aria-hidden="true"></i> <?php echo t('common.download'); ?>
+                </a>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
 <div class="card">
     <?php echo uiPageHeaderOpen('fa-phone-alt', t('extensions.title'), 'extHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
+            <?php if (hasModulePermission('extensions', 'view')): ?>
+                <a href="/extensions?download=extensions_export" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('extensions.export_csv_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('extensions.export_csv_tooltip'), ENT_QUOTES); ?>">
+                    <i class="fas fa-file-export" aria-hidden="true"></i>
+                </a>
+            <?php endif; ?>
             <?php if (hasModulePermission('extensions', 'edit')): ?>
+                <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="openExtensionImportModal()" data-tip="<?php echo htmlspecialchars(t('extensions.import_csv_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('extensions.import_csv_tooltip'), ENT_QUOTES); ?>">
+                    <i class="fas fa-file-import" aria-hidden="true"></i>
+                </button>
                 <form method="POST" autocomplete="off" class="u-inline">
                     <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
                     <input type="hidden" name="sync_all_extensions" value="1">
-                    <button type="submit" class="btn btn-icon btn-secondary btn-sm" title="<?php echo htmlspecialchars(t('extensions.sync_all_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('extensions.sync_all_tooltip'), ENT_QUOTES); ?>">
+                    <button type="submit" class="btn btn-icon btn-secondary btn-sm" data-tip="<?php echo htmlspecialchars(t('extensions.sync_all_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('extensions.sync_all_tooltip'), ENT_QUOTES); ?>">
                         <i class="fas fa-sync-alt" aria-hidden="true"></i>
                     </button>
                 </form>
-                <button class="btn btn-primary btn-sm" onclick="openCreateExtensionModal()" title="<?php echo t('extensions.new_tooltip'); ?>">
-                    <i class="fas fa-plus-circle"></i> <?php echo t('extensions.new_tooltip'); ?>
+                <button class="btn btn-primary btn-sm" onclick="openCreateExtensionModal()" data-tip="<?php echo htmlspecialchars(t('extensions.new_tooltip'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('extensions.new_tooltip'), ENT_QUOTES); ?>">
+                    <i class="fas fa-plus-circle" aria-hidden="true"></i> <?php echo t('extensions.new_tooltip'); ?>
                 </button>
             <?php endif; ?>
 <?php echo uiPageHeaderClose(); ?>
@@ -69,6 +176,8 @@
                                     <span class="text-muted u-fs-12"><?php echo t('extensions.no_sip_registration'); ?></span>
                                 <?php elseif (isset($e['sip_auth_digest']) && (int)$e['sip_auth_digest'] === 0): ?>
                                     <span class="text-muted u-fs-12 u-font-style-italic"><i class="fas fa-unlock"></i> <?php echo t('extensions.no_auth_required'); ?></span>
+                                <?php elseif (empty($e['can_manage_row'])): ?>
+                                    <span class="text-muted u-fs-12"><i class="fas fa-lock" aria-hidden="true"></i> ••••••</span>
                                 <?php else: ?>
                                     <div class="u-d-inline-flex u-ai-center u-gap-6">
                                         <code class="u-letter-spacing-1" data-pw="<?php echo htmlspecialchars((string) ($e['sip_password'] ?? '')); ?>">••••••</code>
@@ -107,17 +216,22 @@
                             </td>
                             <td class="text-right">
                                 <?php
-                                    $toggleHtml = uiStatusToggleForm($e['id'], $e['is_active'], 'user_id');
-                                    $extraBtns = $toggleHtml;
-                                    if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')) {
-                                        $extraBtns .= '<a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=' . (int) $e['id'] . '" data-tip="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '" aria-label="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '"><i class="fas fa-th" aria-hidden="true"></i></a>';
+                                    $rowIsProtectedAdmin = !empty($e['is_admin_account']) && empty($caller_is_admin);
+                                    $toggleHtml = uiStatusToggleForm($e['id'], $e['is_active'], 'user_id', 'toggle_status', '1', $rowIsProtectedAdmin ? false : null);
+                                    if ($rowIsProtectedAdmin) {
+                                        echo '<div class="table-actions-cell">' . $toggleHtml . '</div>';
+                                    } else {
+                                        $extraBtns = $toggleHtml;
+                                        if (($e['extension_type'] ?? 'sip') === 'sip' && hasModulePermission('phones', 'view')) {
+                                            $extraBtns .= '<a class="btn btn-icon btn-secondary btn-sm" href="/phone-keys?user=' . (int) $e['id'] . '" data-tip="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '" aria-label="' . htmlspecialchars(t('phones.keys_title'), ENT_QUOTES) . '"><i class="fas fa-th" aria-hidden="true"></i></a>';
+                                        }
+                                        $actions = uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-trash');
+                                        $cell = '<div class="table-actions-cell">';
+                                        $pos = strpos($actions, $cell);
+                                        echo $pos !== false
+                                            ? substr_replace($actions, $cell . $extraBtns, $pos, strlen($cell))
+                                            : '<div class="table-actions-cell">' . $extraBtns . '</div>';
                                     }
-                                    $actions = uiRowActions($e, 'openEditExtensionModal', 'user_id', 'remove_extension', sprintf(t('extensions.remove_confirm'), $e['full_name'], $e['extension']), t('extensions.remove_action_title'), 'fa-trash');
-                                    $cell = '<div class="table-actions-cell">';
-                                    $pos = strpos($actions, $cell);
-                                    echo $pos !== false
-                                        ? substr_replace($actions, $cell . $extraBtns, $pos, strlen($cell))
-                                        : '<div class="table-actions-cell">' . $extraBtns . '</div>';
                                 ?>
                             </td>
                         </tr>
@@ -283,10 +397,18 @@
 
                 <!-- TAB 3: Groups & Permissions -->
                 <div id="ext_tab_groups" class="ext-tab-pane" style="display:none;">
+                    <?php
+                    $canAssignOutboundGroup = (bool) ($can_assign_outbound_group ?? DialPermissionService::canAssignOutboundGroup());
+                    ?>
                     <div class="u-grid-2 u-gap-16">
                         <div class="form-group">
-                            <label class="form-label"><i class="fas fa-route u-primary"></i> <?php echo t('extensions.field_outbound_group'); ?></label>
-                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" value="1" min="1" max="99" required>
+                            <label class="form-label" for="modal_outbound_group">
+                                <i class="fas fa-route u-primary"></i> <?php echo t('extensions.field_outbound_group'); ?>
+                                <?php if (!$canAssignOutboundGroup): ?>
+                                    <?php echo uiHint(t('extensions.outbound_group_locked_hint')); ?>
+                                <?php endif; ?>
+                            </label>
+                            <input type="number" name="outbound_group" id="modal_outbound_group" class="form-control" value="1" min="1" max="99" <?php echo $canAssignOutboundGroup ? 'required' : 'disabled'; ?>>
                             <small class="u-hint u-fs-11"><?php echo t('extensions.outbound_group_help'); ?></small>
                         </div>
 
@@ -319,11 +441,20 @@
                     </div>
 
                     <div class="u-grid-2 u-gap-16 u-mt-12">
+                        <?php
+                        $canAssignPermGroup = (bool) ($can_assign_permission_group ?? DialPermissionService::canAssignPermissionGroup());
+                        $defaultPermGroupId = (int) ($default_permission_group_id ?? DialPermissionService::defaultGroupId());
+                        ?>
                         <div class="form-group">
-                            <label class="form-label"><i class="fas fa-shield-alt text-info"></i> <?php echo t('extensions.field_permission_group'); ?></label>
-                            <select name="permission_group_id" id="modal_permission_group_id" class="form-control">
+                            <label class="form-label" for="modal_permission_group_id">
+                                <i class="fas fa-shield-alt text-info"></i> <?php echo t('extensions.field_permission_group'); ?>
+                                <?php if (!$canAssignPermGroup): ?>
+                                    <?php echo uiHint(t('extensions.permission_group_locked_hint')); ?>
+                                <?php endif; ?>
+                            </label>
+                            <select name="permission_group_id" id="modal_permission_group_id" class="form-control" data-default-group="<?php echo $defaultPermGroupId; ?>" <?php echo $canAssignPermGroup ? '' : 'disabled'; ?>>
                                 <?php foreach ($permission_groups ?? [] as $pg): ?>
-                                    <option value="<?php echo $pg['id']; ?>"><?php echo htmlspecialchars($pg['group_name']); ?></option>
+                                    <option value="<?php echo (int) $pg['id']; ?>"><?php echo htmlspecialchars($pg['group_name']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -481,6 +612,37 @@
                 </div>
 
                 <?php echo uiModalFooter('closeExtensionModal()', t('common.save'), '', 'fa-save'); ?>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- CSV Import Extensions Modal -->
+<div class="modal-overlay" id="extensionImportModal">
+    <div class="modal-card u-maxw-520">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-file-import u-primary" aria-hidden="true"></i> <?php echo t('extensions.import_title'); ?> <?php echo uiHint(t('extensions.import_help')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeExtensionImportModal()" data-tip="<?php echo htmlspecialchars(t('common.close'), ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars(t('common.close'), ENT_QUOTES); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
+        </div>
+        <div class="modal-body">
+            <form method="POST" enctype="multipart/form-data" autocomplete="off">
+                <input type="hidden" name="csrf_token" value="<?php echo getCSRFToken(); ?>">
+                <input type="hidden" name="csv_preview" value="1">
+                <div class="u-mb-12 u-fs-13">
+                    <a href="/extensions?download=extension_import_template"><i class="fas fa-download" aria-hidden="true"></i> <?php echo t('extensions.import_template'); ?></a>
+                </div>
+                <div class="form-group">
+                    <label class="form-label"><?php echo t('system_users.import_file'); ?></label>
+                    <input type="file" name="csv_file" accept=".csv,text/csv" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label u-check-label">
+                        <input type="checkbox" name="update_existing" value="1" class="u-check">
+                        <span><?php echo t('extensions.import_update_existing'); ?></span>
+                        <?php echo uiHint(t('extensions.import_update_existing_help')); ?>
+                    </label>
+                </div>
+                <?php echo uiModalFooter('closeExtensionImportModal()', t('extensions.import_check'), '', 'fa-search'); ?>
             </form>
         </div>
     </div>

@@ -10,7 +10,7 @@
 ?>
 
 <div class="card u-mb-20">
-    <?php echo uiPageHeaderOpen('fa-bolt', htmlspecialchars(t('webhooks.title', 'Outbound Webhooks')), 'webhooksHelpBox'); ?>
+    <?php echo uiPageHeaderOpen('fa-key', h(t('sidebar.item_api_hub', 'API & Connections')), 'webhooksHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 <div class="u-flex-center u-gap-8">
             <form method="POST" class="u-d-inline">
@@ -25,6 +25,7 @@
             </button>
         </div>
 <?php echo uiPageHeaderClose(); ?>
+<?php $apiActiveTab = 'webhooks'; require dirname(__DIR__) . '/api_keys/_api_tabs_bar.php'; ?>
 <?php echo uiHelpBoxOpen('webhooksHelpBox', t('common.module_guide')); ?><?php echo t('webhooks.help_body'); ?><?php echo uiHelpBoxClose(); ?>
 
     <div id="createWebhookBox" class="ui-surface-drawer" style="display: none;">

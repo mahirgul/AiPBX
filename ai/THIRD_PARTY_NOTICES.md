@@ -58,6 +58,25 @@ for their respective portions.
     Denglisch respelling dictionary, expressive style/vocalization tables, and
     symbol inventory from `tiny-voca-de v0.2.0`.
   - `ai/aipbx_ai/engines/tiny_voca.py` adapts the German rev-3 frontend and
+
+## TinyASR (GNU General Public License v3.0 or later — Separate Process)
+
+- **Upstream projects:**
+  - [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) (commit `39021c5372df3d311c9968583c60331e03ab097b`)
+  - [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR)
+    at revision `7a22af6ecb5b28aab96afb92be6b528b079a4d7d`
+- **Standalone wrapper & prebuilt binary:**
+  [mahirgul/AiPBX-tinyasr](https://github.com/mahirgul/AiPBX-tinyasr) (`v0.1.0`,
+  `/usr/local/bin/aipbx-tinyasr`)
+- **License:** GNU General Public License, Version 3.0 or later (`GPL-3.0-or-later`);
+  Silero VAD (`models/silero_vad.onnx.gz`) is licensed under MIT.
+- **Process isolation:** AiPBX core (MIT) never statically or dynamically links
+  against TinyASR. `ai/aipbx_ai/tinyasr_backend.py` invokes the standalone
+  `/usr/local/bin/aipbx-tinyasr` executable as a separate OS process communicating
+  solely over stdin/stdout NDJSON (the same isolation boundary used for `espeak-ng`).
+  Model weights (`.tzf.gz`, `silero_vad.onnx.gz`, `tinypar.tpar.gz`) are downloaded
+  on demand by the server administrator from Hugging Face after accepting the
+  GPL-3.0-or-later license, and verified by SHA-256 before decompression and load.
     ONNX Runtime inference loop to run on NumPy, ONNX Runtime, and out-of-process
     `espeak-ng` without PyTorch or Node.js.
 

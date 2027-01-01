@@ -16,10 +16,50 @@ AST_CONF = os.path.join(REPO, "conf", "asterisk")
 
 class CodecInstallersTest(unittest.TestCase):
     def test_bash_syntax_ok(self):
-        for name in ("aipbx-codec-g729", "aipbx-codec-opus", "aipbx-codec-reconcile"):
+        for name in ("aipbx-asterisk-plc", "aipbx-codec-g729", "aipbx-codec-opus", "aipbx-codec-reconcile"):
             path = os.path.join(SBIN, name)
             res = subprocess.run(["bash", "-n", path], capture_output=True, text=True)
             self.assertEqual(0, res.returncode, f"{name}: {res.stderr}")
+
+    def test_asterisk_plc_hardening_and_g729_manifest_fallback(self):
+        plc_path = os.path.join(SBIN, "aipbx-asterisk-plc")
+        with open(plc_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("umask 022", src)
+        self.assertIn("openssl pkeyutl -verify -rawin -pubin", src)
+        self.assertIn("verify_sha256", src)
+        self.assertIn("UPPER_SRU_VERSION=", src)
+        self.assertIn("active_call_count", src)
+        self.assertIn("--force-confold", src)
+        self.assertIn("restore_voicemail_permissions", src)
+        self.assertIn("chown root:asterisk /etc/asterisk/cli_permissions.conf", src)
+
+        with open(os.path.join(SBIN, "aipbx-codec-reconcile"), "r", encoding="utf-8") as f:
+            reconcile_src = f.read()
+        self.assertIn("restore_voicemail_permissions", reconcile_src)
+        self.assertIn("restore_cli_permissions_perms", reconcile_src)
+
+        # If sibling AiPBX-asterisk repo is present, embedded Ed25519 key must match signing-public.pem
+        sibling_key = os.path.join(os.path.dirname(REPO), "AiPBX-asterisk", "signing-public.pem")
+        if os.path.isfile(sibling_key):
+            with open(sibling_key, "r", encoding="utf-8") as f:
+                pub = f.read().strip()
+            self.assertIn(pub, src, "Embedded Ed25519 key in aipbx-asterisk-plc must match AiPBX-asterisk/signing-public.pem")
+
+        # Verify status works without root and prints a recognized state
+        res = subprocess.run(["bash", plc_path, "status"], capture_output=True, text=True)
+        self.assertEqual(0, res.returncode, res.stderr)
+        self.assertRegex(res.stdout.strip(), r"^(not installed|affected \(.+\)|patched \(.+\)|not affected \(.+\))$")
+
+        # Verify aipbx-codec-g729 and aipbx-codec-opus accept stock asterisk-dev for ubuntu0~aipbx* builds
+        with open(os.path.join(SBIN, "aipbx-codec-g729"), "r", encoding="utf-8") as f:
+            g729_src = f.read()
+        self.assertIn("${ast_version%%ubuntu0~aipbx*}", g729_src)
+        self.assertIn("${ast_ver%%ubuntu0~aipbx*}", g729_src)
+
+        with open(os.path.join(SBIN, "aipbx-codec-opus"), "r", encoding="utf-8") as f:
+            opus_src = f.read()
+        self.assertIn("${ast_ver%%ubuntu0~aipbx*}", opus_src)
 
     def test_reconcile_rejects_non_numeric_apt_wait_and_symlink_lock(self):
         reconcile = os.path.join(SBIN, "aipbx-codec-reconcile")

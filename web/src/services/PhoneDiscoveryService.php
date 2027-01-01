@@ -652,6 +652,7 @@ class PhoneDiscoveryService
              WHERE u.extension IN ($placeholders)
                AND u.is_active = 1 AND u.extension_type = 'sip'
                AND NOT EXISTS (SELECT 1 FROM pbx_phones p WHERE p.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM pbx_phone_accounts pa WHERE pa.user_id = u.id)
              ORDER BY u.extension + 0, u.extension LIMIT 1" . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $stmt->execute($pool);
@@ -692,7 +693,8 @@ class PhoneDiscoveryService
             "SELECT COUNT(*) FROM sys_users u
              WHERE u.extension IN ($placeholders)
                AND u.is_active = 1 AND u.extension_type = 'sip'
-               AND NOT EXISTS (SELECT 1 FROM pbx_phones p WHERE p.user_id = u.id)"
+               AND NOT EXISTS (SELECT 1 FROM pbx_phones p WHERE p.user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM pbx_phone_accounts pa WHERE pa.user_id = u.id)"
         );
         $stmt->execute($pool);
         return (int) $stmt->fetchColumn();

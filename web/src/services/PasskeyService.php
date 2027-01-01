@@ -8,6 +8,7 @@ if (is_file(dirname(__DIR__, 2) . '/vendor/autoload.php')) {
     require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 }
 require_once dirname(__DIR__) . '/secret_box.php';
+require_once dirname(__DIR__) . '/core/AuthReturnTo.php';
 
 use lbuchs\WebAuthn\WebAuthn;
 use lbuchs\WebAuthn\WebAuthnException;
@@ -448,7 +449,7 @@ class PasskeyService
                 writeAuditLog('security', 'sys_users', (string)$passkey['user_id'], "User '{$passkey['username']}' signed in with a passkey ({$passkey['device_name']}).", 'passkey_login', (int)$passkey['user_id']);
             }
 
-            $redirect = roleHomePath($passkey['role']);
+            $redirect = AuthReturnTo::consume(roleHomePath($passkey['role']), $passkey);
 
             return ['success' => true, 'redirect' => $redirect];
         } catch (\Throwable $e) {

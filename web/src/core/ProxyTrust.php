@@ -15,6 +15,36 @@ final class ProxyTrust
     public const DEFAULT_TRUSTED_PROXIES = '127.0.0.1, ::1';
 
     /**
+     * An IPv4 address written in a non-canonical form PHP's validators do not treat as IP
+     * (0x7f000001, 0x7f.1, 0177.0.0.1, 2130706433, 127.1) while C resolvers (inet_aton) still
+     * dial it: L0 network primitive shared across AI, DB, LDAP, and SFTP guards without
+     * introducing cross-domain L3 coupling.
+     */
+    public static function isNonCanonicalIpv4(string $host): bool
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false || str_contains($host, ':')) {
+            return false;
+        }
+        if (preg_match('/^(?:0x[0-9a-f]+|\d+)$/iD', $host)) {
+            return true;
+        }
+        $parts = explode('.', $host);
+        if (count($parts) >= 2 && count($parts) <= 4) {
+            $allNum = true;
+            foreach ($parts as $part) {
+                if ($part === '' || !preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/iD', $part)) {
+                    $allNum = false;
+                    break;
+                }
+            }
+            if ($allNum) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Unwraps IPv4-mapped IPv6 addresses (::ffff:a.b.c.d / ::ffff:xxxx:xxxx) to
      * canonical IPv4 strings so dual-stack listeners match IPv4 allowlists and
      * trusted-proxy rules consistently.
@@ -58,33 +88,6 @@ final class ProxyTrust
             return $m[1];
         }
         return $hop;
-    }
-
-    /**
-     * Reads minimal proxy trust settings directly from PDO without loading
-     * ReverseProxyService or domain services.
-     *
-     * @return array{enabled: bool, trusted_proxies: string}
-     */
-    public static function readSettings(PDO $db): array
-    {
-        try {
-            $stmt = $db->prepare(
-                "SELECT setting_key, setting_value FROM sys_settings WHERE setting_key IN ('proxy_enabled', 'proxy_trusted_proxies')"
-            );
-            $stmt->execute();
-            /** @var array<string, string> $pairs */
-            $pairs = $stmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-            return [
-                'enabled' => ($pairs['proxy_enabled'] ?? '0') === '1',
-                'trusted_proxies' => $pairs['proxy_trusted_proxies'] ?? self::DEFAULT_TRUSTED_PROXIES,
-            ];
-        } catch (\Throwable $e) {
-            return [
-                'enabled' => false,
-                'trusted_proxies' => self::DEFAULT_TRUSTED_PROXIES,
-            ];
-        }
     }
 
     /**

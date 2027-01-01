@@ -132,10 +132,6 @@ func effectivePort(scheme, rawPort string) string {
 	return "80"
 }
 
-func isSameHostOrigin(r *http.Request, origin string) bool {
-	return isSameHostOriginForDomain(r, origin, "")
-}
-
 func isSameHostOriginForDomain(r *http.Request, origin, portalDomain string) bool {
 	u, ok := parseHTTPOrigin(origin)
 	if !ok {
@@ -605,12 +601,6 @@ func (h *Hub) GetOnlineExtensions() []string {
 	return list
 }
 
-func (h *Hub) BroadcastToAll(msg []byte) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	h.broadcastToAllLocked(msg)
-}
-
 func (h *Hub) broadcastToAllLocked(msg []byte) {
 	for _, devMap := range h.clients {
 		for c := range devMap {
@@ -899,6 +889,9 @@ func (h *Hub) SendMessage(user *User, in *InMessage) (*Message, *sendError) {
 	// CH-2: participant check (re-verified atomically inside SaveMessage tx)
 	if isPart, err := IsParticipant(convID, user.Extension); err != nil || !isPart {
 		return nil, &sendError{http.StatusForbidden, "You may not send messages to this conversation."}
+	}
+	if isAppNoticeConversation(convID) {
+		return nil, &sendError{http.StatusForbidden, "This conversation only receives notices from an app."}
 	}
 
 	saved, err := SaveMessage(convID, user.Extension, msgType, textMsg, attachmentURL, fileName, fileSize, mimeType)

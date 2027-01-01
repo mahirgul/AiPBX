@@ -3,6 +3,7 @@
  * AI → Cloud services API (admin only).
  *   POST action=test provider=   → a cheap authenticated call; form fields typed but not yet saved override the stored account
  *   POST action=discover provider= [refresh=1] → the provider's models and what each is for (cached 15 minutes)
+ *   POST action=voices provider= [voice_kind=realtime|tts] → the voices for the account's Realtime or TTS model
  */
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../src/core/PluginManager.php';
@@ -34,7 +35,7 @@ try {
     $action = (string) ($_POST['action'] ?? '');
     $id = (string) ($_POST['provider'] ?? '');
     $isNew = !empty($_POST['is_new']);
-    if (!in_array($action, ['test', 'discover'], true)) {
+    if (!in_array($action, ['test', 'discover', 'voices'], true)) {
         throw new CloudAiException('Unknown action');
     }
     $isLocalLoopback = AiAccountStore::isLoopbackLocal($id, $_POST);
@@ -46,7 +47,13 @@ try {
     if (!CloudAiService::configuredForTest($id, $_POST, $isNew)) {
         throw new CloudAiException(t('ai_tts.not_configured'));
     }
-    if ($action === 'discover') {
+    if ($action === 'voices') {
+        $kind = ($_POST['voice_kind'] ?? '') === 'tts' ? 'tts' : 'realtime';
+        $voices = $kind === 'tts'
+            ? CloudAiService::ttsVoices($id, $_POST, $isNew)
+            : CloudAiService::realtimeVoices($id, $_POST, $isNew);
+        echo json_encode(['success' => true, 'voices' => $voices], JSON_UNESCAPED_UNICODE);
+    } elseif ($action === 'discover') {
         $res = CloudAiService::discoverModels($id, $_POST, !empty($_POST['refresh']), $isNew);
         echo json_encode(['success' => true, 'models' => $res['models'], 'kinds' => (object) $res['kinds'], 'cached' => $res['cached']], JSON_UNESCAPED_UNICODE);
     } else {

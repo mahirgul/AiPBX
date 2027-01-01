@@ -27,6 +27,7 @@ class FeatureCodeController extends BaseController
         $page_title = t('fc.title');
         static::renderPage('feature_codes/index', [
             'codes' => $codes,
+            'all_roles' => $all_roles,
             'valid_role_keys' => $valid_role_keys,
         ], ['title' => $page_title] + $notices);
     }

@@ -73,7 +73,9 @@ Do this from a console, or from a connection that does not use the tunnel, and t
 
 **What the tailnet can reach on the PBX:** the same as a device of the VPN server: portal, SIP, call audio, fax and TURN. SSH is open only with **Allow SSH to this server from the tailnet**. The firewall decides this, not Tailscale; use the access rules of your tailnet to limit which people and devices get there at all.
 
-**What the PBX takes from the tailnet:** only its address. Its name servers, routes and firewall stay as they are: no MagicDNS names, subnet routes, exit nodes or Tailscale SSH. Reach services by their `100.x.y.z` address.
+**What the PBX takes from the tailnet:** only its address. Its name servers, routes and firewall stay as they are: no MagicDNS names, subnet routes, exit nodes, Tailscale SSH (`--ssh=false` + `TS_SSH_DISABLE_FORWARDING=1`), built-in web client (`--webclient=false`), or tailnet auto-updates (`--auto-update=false`). Reach services by their `100.x.y.z` address.
+
+**Tailnet access policy (do not keep Tailscale's default "allow all" ACL):** By default, a new Tailscale tailnet permits every device to reach every other device on all ports. On the PBX side, AiPBX's `aipbx-vpnt` firewalld zone already blocks SSH (unless explicitly enabled) and all internal services (MariaDB, AMI, Chat, PeerAPI/Taildrop), exposing only the portal and SIP/RTP/TURN ports. In production, replace Tailscale's default `allow-all` policy in the Tailscale Admin Console with explicit ACLs or Grants (for example, tag the PBX `tag:pbx` and allow only authorized staff/phones to reach ports `443`, `5060`, `5061`, and `22` if SSH is enabled).
 
 **Services in the tailnet:**
 

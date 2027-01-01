@@ -8,7 +8,7 @@
  */
 
 $installedCustomCount = count(array_filter($plugins, fn($p) => ($p['source'] ?? '') === 'custom' && !empty($p['installed'])));
-$updatableCount = count(array_filter($plugins, fn($p) => !empty($p['installed']) && !empty($p['catalog_update']) && empty($p['catalog_update_requires_aipbx'])));
+$updatableCount = count(array_filter($plugins, fn($p) => !empty($p['installed']) && !empty($p['catalog_update']) && empty($p['catalog_update_requires_aipbx']) && empty($p['catalog_update_unverified'])));
 $categories = [
     'integration' => ['label' => t('plugins.cat_integrations', 'Integrations & SSO'), 'icon' => 'fas fa-plug u-primary'],
     'ai'          => ['label' => t('plugins.cat_ai', 'Cloud AI, OpenAI-Compatible & Speech'), 'icon' => 'fas fa-wand-magic-sparkles', 'icon_style' => 'color: var(--purple);'],
@@ -148,7 +148,7 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
 
                                 <?php if (!empty($p['from_catalog']) || !empty($p['catalog_update'])): ?>
                                     <?php $catLabel = htmlspecialchars(!empty($p['catalog_update']) ? sprintf(t('plugins.btn_catalog_update'), $p['catalog_update']) : t('plugins.btn_install_enable', 'Install & Enable'), ENT_QUOTES); ?>
-                                    <form method="POST" class="u-d-inline">
+                                    <form method="POST" class="u-d-inline"<?php if (!empty($p['catalog_update_unverified'])): ?> onsubmit="return confirm(<?php echo jsArg(t('plugins.confirm_catalog_replace_upload')); ?>);"<?php endif; ?>>
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
                                         <input type="hidden" name="install_catalog_plugin" value="<?php echo htmlspecialchars($p['slug']); ?>">
                                         <button type="submit" class="btn btn-success btn-sm btn-icon btn-compact-icon" data-tip="<?php echo $catLabel; ?>" aria-label="<?php echo $catLabel; ?>">
@@ -221,6 +221,9 @@ $renderPluginCategoryTables = static function (array $listByCat) use ($categorie
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token); ?>">
             <input type="hidden" name="community_catalog" value="1">
             <label class="u-fs-13"><input type="checkbox" name="catalog_on" value="1" onchange="this.form.submit()" <?php echo $catalog_on ? 'checked' : ''; ?>> <?php echo htmlspecialchars(t('plugins.catalog_label')); ?></label>
+            <?php if ($catalog_on && ($catalog_channel ?? 'stable') === 'next'): ?>
+                <span class="badge badge-warning"><?php echo htmlspecialchars(t('system_update.channel_badge_next')); ?></span>
+            <?php endif; ?>
             <small class="u-hint"><?php echo htmlspecialchars(t('plugins.catalog_help')); ?></small>
         </form>
         <?php $renderPluginCategoryTables($catalogGrouped); ?>

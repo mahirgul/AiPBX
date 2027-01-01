@@ -37,10 +37,111 @@ needs_g729() {
         && [[ "$(/usr/local/sbin/aipbx-codec-g729 status 2>/dev/null || echo 'not installed')" == outdated* ]]
 }
 
+needs_voicemail_perms() {
+    # Debian/Ubuntu asterisk.postinst resets every directory under
+    # /var/spool/asterisk without a dpkg-statoverride to mode 0750, stripping
+    # g+w from dynamic voicemail folders (www-data in group asterisk needs g+w).
+    # Walk using O_NOFOLLOW + dir_fd so symlink swaps inside a group-writable tree
+    # cannot escape or race.
+    [[ -d /var/spool/asterisk/voicemail && ! -L /var/spool/asterisk/voicemail ]] || return 1
+    python3 - <<'PY' 2>/dev/null
+import grp, os, stat, sys
+root = "/var/spool/asterisk/voicemail"
+try:
+    gid = grp.getgrnam("asterisk").gr_gid
+except KeyError:
+    sys.exit(1)
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+try:
+    rfd = os.open(root, flags)
+except OSError:
+    sys.exit(1)
+def check(fd, depth):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        return False
+    if st.st_gid != gid or (stat.S_IMODE(st.st_mode) & 0o020) == 0:
+        return True
+    if depth >= 6:
+        return False
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        return False
+    for name in names:
+        try:
+            cfd = os.open(name, flags, dir_fd=fd)
+        except OSError:
+            continue
+        try:
+            if check(cfd, depth + 1):
+                return True
+        finally:
+            os.close(cfd)
+    return False
+try:
+    sys.exit(0 if check(rfd, 0) else 1)
+finally:
+    os.close(rfd)
+PY
+}
+
+restore_voicemail_permissions() {
+    if [[ -d /var/spool/asterisk/voicemail && ! -L /var/spool/asterisk/voicemail ]]; then
+        python3 - <<'PY' 2>/dev/null || true
+import grp, os, stat
+root = "/var/spool/asterisk/voicemail"
+gid = grp.getgrnam("asterisk").gr_gid
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+def walk(fd, depth):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        return
+    if st.st_gid != gid:
+        os.fchown(fd, -1, gid)
+    want = stat.S_IMODE(st.st_mode) | 0o070
+    if stat.S_IMODE(st.st_mode) != want:
+        os.fchmod(fd, want)
+    if depth >= 6:
+        return
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        return
+    for name in names:
+        try:
+            cfd = os.open(name, flags, dir_fd=fd)
+        except OSError:
+            continue
+        try:
+            walk(cfd, depth + 1)
+        finally:
+            os.close(cfd)
+rfd = os.open(root, flags)
+try:
+    walk(rfd, 0)
+finally:
+    os.close(rfd)
+PY
+    fi
+}
+
+needs_cli_permissions_perms() {
+    [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]] || return 1
+    [[ "$(stat -c '%u:%a' /etc/asterisk/cli_permissions.conf 2>/dev/null)" != "0:640" ]]
+}
+
+restore_cli_permissions_perms() {
+    if [[ -f /etc/asterisk/cli_permissions.conf && ! -L /etc/asterisk/cli_permissions.conf ]]; then
+        chown root:asterisk /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+        chmod 0640 /etc/asterisk/cli_permissions.conf 2>/dev/null || true
+    fi
+}
+
 async_mode=0
 case "${1:-}" in
     --check)
-        needs_opus || needs_g729
+        needs_opus || needs_g729 || needs_voicemail_perms || needs_cli_permissions_perms
         exit $?
         ;;
     --async)
@@ -81,6 +182,16 @@ if needs_g729; then
         echo "aipbx-codec-reconcile: WARNING: failed to upgrade G.729 codec" >&2
         rc=1
     fi
+fi
+
+if needs_voicemail_perms; then
+    echo "aipbx-codec-reconcile: restoring group-writable voicemail permissions after asterisk package upgrade..."
+    restore_voicemail_permissions
+fi
+
+if needs_cli_permissions_perms; then
+    echo "aipbx-codec-reconcile: restoring root:asterisk 0640 on /etc/asterisk/cli_permissions.conf..."
+    restore_cli_permissions_perms
 fi
 
 exit "$rc"

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/db_helper.php';
 require_once dirname(__DIR__) . '/text_fax_helper.php';
 require_once dirname(__DIR__) . '/repositories/FaxSettingsRepository.php';
 
@@ -12,6 +13,7 @@ require_once dirname(__DIR__) . '/repositories/FaxSettingsRepository.php';
 final class FaxCoverService
 {
     public const MODES = ['off', 'optional', 'required'];
+    public const UNIT_MODES = ['inherit', 'off', 'optional', 'required'];
 
     /** @return array{mode: string, company: string, notice: string, logo: bool} */
     public static function settings(): array
@@ -25,12 +27,143 @@ final class FaxCoverService
         ];
     }
 
+    /** @return list<array{id: int|string, name: string, company: string, notice: string, logo: int|string}> organization-wide shared cover templates */
+    public static function sharedTemplates(): array
+    {
+        return getDB()->query('SELECT id, name, company, notice, logo FROM pbx_fax_cover_templates WHERE user_id IS NULL ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     /** @return list<array{id: int|string, name: string, company: string, notice: string, logo: int|string}> a user's own templates */
     public static function templatesFor(int $userId): array
     {
         $stmt = getDB()->prepare('SELECT id, name, company, notice, logo FROM pbx_fax_cover_templates WHERE user_id = ? ORDER BY name');
         $stmt->execute([$userId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Parses a Fax Unit's dropdown choice ('inherit', 'off', 'optional', 'required', or 'tpl:<id>')
+     * into normalized DB columns.
+     *
+     * @return array{mode: string, template_id: ?int}
+     */
+    public static function parseUnitCoverChoice(string $choice): array
+    {
+        $choice = trim($choice);
+        if (in_array($choice, self::UNIT_MODES, true)) {
+            return ['mode' => $choice, 'template_id' => null];
+        }
+        if (preg_match('/^tpl:(\d+)$/', $choice, $m) === 1) {
+            $tplId = (int) $m[1];
+            $stmt = getDB()->prepare('SELECT id FROM pbx_fax_cover_templates WHERE id = ? AND user_id IS NULL LIMIT 1');
+            $stmt->execute([$tplId]);
+            if ($stmt->fetchColumn() !== false) {
+                return ['mode' => 'inherit', 'template_id' => $tplId];
+            }
+        }
+        return ['mode' => 'inherit', 'template_id' => null];
+    }
+
+    public static function formatUnitCoverChoice(string $mode, ?int $templateId): string
+    {
+        if ($templateId !== null && $templateId > 0) {
+            return 'tpl:' . $templateId;
+        }
+        return in_array($mode, self::MODES, true) ? $mode : 'inherit';
+    }
+
+    /**
+     * Effective cover policy for a given sending fax number (combines the unit's override
+     * with the organization's default cover mode).
+     *
+     * @return array{mode: string, template_id: int}
+     */
+    public static function unitPolicyForSender(string $senderExt): array
+    {
+        $global = self::settings();
+        $senderExt = trim($senderExt);
+        if ($senderExt === '') {
+            return ['mode' => $global['mode'], 'template_id' => 0];
+        }
+        $identity = FaxSettingsRepository::findActiveSenderIdentity($senderExt);
+        $unitMode = (string) ($identity['fax_cover_mode'] ?? 'inherit');
+        $unitTplId = (int) ($identity['fax_cover_template_id'] ?? 0);
+        if ($unitTplId > 0) {
+            $chk = getDB()->prepare('SELECT id FROM pbx_fax_cover_templates WHERE id = ? AND user_id IS NULL LIMIT 1');
+            $chk->execute([$unitTplId]);
+            if ($chk->fetchColumn() === false) {
+                $unitTplId = 0;
+            }
+        }
+        if (in_array($unitMode, self::MODES, true)) {
+            $mode = $unitMode;
+        } elseif ($unitTplId > 0) {
+            // Assigning a specific cover template to a fax unit enables cover pages for that unit
+            // even when the global default mode is 'off'.
+            $mode = $global['mode'] === 'off' ? 'optional' : $global['mode'];
+        } else {
+            $mode = $global['mode'];
+        }
+        return ['mode' => $mode, 'template_id' => $unitTplId];
+    }
+
+    /**
+     * Map of sender number => effective cover policy for client-side dynamic form updates.
+     *
+     * @param list<string> $numbers
+     * @return array<string, array{mode: string, template_id: int}>
+     */
+    public static function unitCoverMap(array $numbers): array
+    {
+        $map = [];
+        foreach (array_unique($numbers) as $num) {
+            $num = trim((string) $num);
+            if ($num !== '') {
+                $map[$num] = self::unitPolicyForSender($num);
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Effective cover settings combining global defaults, the sending fax unit's policy/template,
+     * and an optional template chosen by the sender. Shared templates (user_id IS NULL) are
+     * usable by every sender; personal templates remain scoped to their owner (or admin).
+     *
+     * @return array{mode: string, company: string, notice: string, logo: bool}
+     */
+    public static function effectiveSettingsFor(array $post, int $userId, string $role, string $senderExt = ''): array
+    {
+        $global = self::settings();
+        $policy = $senderExt !== '' ? self::unitPolicyForSender($senderExt) : ['mode' => $global['mode'], 'template_id' => 0];
+        $resolved = [
+            'mode' => $policy['mode'],
+            'company' => $global['company'],
+            'notice' => $global['notice'],
+            'logo' => $global['logo'],
+        ];
+
+        $hasExplicit = array_key_exists('cover_template', $post);
+        $id = $hasExplicit ? (int) $post['cover_template'] : $policy['template_id'];
+        if ($id <= 0) {
+            return $resolved;
+        }
+        $stmt = getDB()->prepare('SELECT user_id, company, notice, logo FROM pbx_fax_cover_templates WHERE id = ?');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return $resolved;
+        }
+        $isShared = $row['user_id'] === null;
+        if (!$isShared && (int) $row['user_id'] !== $userId && $role !== 'admin') {
+            return $resolved;
+        }
+        return [
+            'mode' => $policy['mode'],
+            'company' => (string) $row['company'],
+            'notice' => (string) $row['notice'],
+            'logo' => (int) $row['logo'] === 1,
+        ];
     }
 
     /**
@@ -41,18 +174,54 @@ final class FaxCoverService
      */
     public static function settingsFor(array $post, int $userId, string $role): array
     {
-        $settings = self::settings();
-        $id = (int) ($post['cover_template'] ?? 0);
-        if ($id <= 0) {
-            return $settings;
+        return self::effectiveSettingsFor($post, $userId, $role, '');
+    }
+
+    public static function saveSharedTemplate(array $post): array
+    {
+        if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
-        $stmt = getDB()->prepare('SELECT user_id, company, notice, logo FROM pbx_fax_cover_templates WHERE id = ?');
-        $stmt->execute([$id]);
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$row || ((int) $row['user_id'] !== $userId && $role !== 'admin')) {
-            return $settings;
+        $name = mb_substr(trim((string) ($post['template_name'] ?? '')), 0, 60);
+        if ($name === '') {
+            return ['success' => false, 'error' => t('fax_cover.err_template_name')];
         }
-        return ['mode' => $settings['mode'], 'company' => (string) $row['company'], 'notice' => (string) $row['notice'], 'logo' => (int) $row['logo'] === 1];
+        $id = (int) ($post['template_id'] ?? 0);
+        $db = getDB();
+        $same = $db->prepare('SELECT id FROM pbx_fax_cover_templates WHERE user_id IS NULL AND name = ? AND id <> ?');
+        $same->execute([$name, $id]);
+        if ($same->fetchColumn() !== false) {
+            return ['success' => false, 'error' => t('fax_cover.err_template_taken')];
+        }
+        $values = [
+            $name,
+            mb_substr(trim((string) ($post['template_company'] ?? '')), 0, 120),
+            mb_substr(trim((string) ($post['template_notice'] ?? '')), 0, 1000),
+            empty($post['template_logo']) ? 0 : 1,
+        ];
+        if ($id > 0) {
+            $db->prepare('UPDATE pbx_fax_cover_templates SET name = ?, company = ?, notice = ?, logo = ? WHERE id = ? AND user_id IS NULL')->execute([...$values, $id]);
+        } else {
+            $db->prepare('INSERT INTO pbx_fax_cover_templates (name, company, notice, logo, user_id) VALUES (?, ?, ?, ?, NULL)')->execute($values);
+        }
+        writeAuditLog(null, 'fax_cover', 'template', "Shared cover template: {$name}", $id > 0 ? 'update' : 'create', $_SESSION['user_id'] ?? null);
+        return ['success' => true, 'message' => sprintf(t('fax_cover.template_saved'), $name)];
+    }
+
+    public static function deleteSharedTemplate(array $post): array
+    {
+        if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
+            return ['success' => false, 'error' => t('common.invalid_csrf')];
+        }
+        $id = (int) ($post['template_id'] ?? 0);
+        if ($id > 0) {
+            $db = getDB();
+            $db->prepare('UPDATE sys_did_mappings SET fax_cover_template_id = NULL WHERE fax_cover_template_id = ?')->execute([$id]);
+            $db->prepare('UPDATE sys_users SET fax_cover_template_id = NULL WHERE fax_cover_template_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM pbx_fax_cover_templates WHERE id = ? AND user_id IS NULL')->execute([$id]);
+            writeAuditLog(null, 'fax_cover', (string) $id, 'Shared cover template deleted', 'delete', $_SESSION['user_id'] ?? null);
+        }
+        return ['success' => true, 'message' => t('fax_cover.template_deleted')];
     }
 
     public static function saveTemplate(array $post, int $userId): array
@@ -77,6 +246,7 @@ final class FaxCoverService
         } else {
             $db->prepare('INSERT INTO pbx_fax_cover_templates (name, company, notice, logo, user_id) VALUES (?, ?, ?, ?, ?)')->execute([...$values, $userId]);
         }
+        writeAuditLog(null, 'fax_cover', 'template', "Personal cover template: {$name}", $id > 0 ? 'update' : 'create', $_SESSION['user_id'] ?? $userId);
         return ['success' => true, 'message' => sprintf(t('fax_cover.template_saved'), $name)];
     }
 
@@ -85,7 +255,12 @@ final class FaxCoverService
         if (!verifyCSRFToken($post['csrf_token'] ?? '')) {
             return ['success' => false, 'error' => t('common.invalid_csrf')];
         }
-        getDB()->prepare('DELETE FROM pbx_fax_cover_templates WHERE id = ? AND user_id = ?')->execute([(int) ($post['template_id'] ?? 0), $userId]);
+        $id = (int) ($post['template_id'] ?? 0);
+        $stmt = getDB()->prepare('DELETE FROM pbx_fax_cover_templates WHERE id = ? AND user_id = ?');
+        $stmt->execute([$id, $userId]);
+        if ($stmt->rowCount() > 0) {
+            writeAuditLog(null, 'fax_cover', (string) $id, 'Personal cover template deleted', 'delete', $_SESSION['user_id'] ?? $userId);
+        }
         return ['success' => true, 'message' => t('fax_cover.template_deleted')];
     }
 
@@ -168,16 +343,69 @@ final class FaxCoverService
         return $html;
     }
 
-    /** The logo from the Appearance page as a file on this server; null if there is none. */
+    /**
+     * The logo from the Appearance page as a file on this server; falls back to
+     * BRAND_DEFAULT_LOGO_URL when image logo mode is active without a custom upload,
+     * matching the rest of the portal (header, email templates, PDF exports).
+     */
     public static function logoPath(): ?string
     {
+        if ((string) getSystemSetting('site_logo_type', 'image') === 'icon') {
+            return null;
+        }
         $url = (string) preg_replace('/\?.*$/', '', (string) getSystemSetting('site_logo_image', ''));
         if ($url === '') {
-            return null;
+            $defaultRel = defined('BRAND_DEFAULT_LOGO_URL') ? (string) BRAND_DEFAULT_LOGO_URL : '/assets/images/aipbx-logo.png';
+            $defaultPath = dirname(__DIR__, 2) . $defaultRel;
+            return is_file($defaultPath) ? $defaultPath : null;
         }
         require_once __DIR__ . '/BrandSettingsService.php';
         $path = BrandSettingsService::uploadDir() . '/' . basename($url);
-        return is_file($path) && preg_match('/\.(png|jpe?g)$/i', $path) ? $path : null;
+        return is_file($path) && preg_match('/\.(png|jpe?g|svg|webp)$/i', $path) ? $path : null;
+    }
+
+    /**
+     * Prepares a logo file for mPDF/fax rendering. Transparent WebP files lose their alpha
+     * channel inside mPDF (turning transparent areas black), so WebP logos are flattened onto
+     * a white temporary PNG when GD supports WebP.
+     */
+    private static function prepareLogoForMpdf(?string $logoPath, ?string &$tempFile): ?string
+    {
+        $tempFile = null;
+        if ($logoPath === null || !is_file($logoPath)) {
+            return null;
+        }
+        if (preg_match('/\.webp$/i', $logoPath) === 1 && function_exists('imagecreatefromwebp') && function_exists('imagepng')) {
+            $src = @imagecreatefromwebp($logoPath);
+            if ($src !== false) {
+                $w = imagesx($src);
+                $h = imagesy($src);
+                $canvas = imagecreatetruecolor($w, $h);
+                if ($canvas !== false) {
+                    $white = imagecolorallocate($canvas, 255, 255, 255);
+                    if ($white !== false) {
+                        imagefill($canvas, 0, 0, $white);
+                    }
+                    imagealphablending($canvas, true);
+                    imagecopy($canvas, $src, 0, 0, 0, 0, $w, $h);
+                    $tmp = tempnam(sys_get_temp_dir(), 'aipbx_logo');
+                    if ($tmp !== false) {
+                        $pngTmp = $tmp . '.png';
+                        @unlink($tmp);
+                        if (@imagepng($canvas, $pngTmp)) {
+                            $tempFile = $pngTmp;
+                            imagedestroy($canvas);
+                            imagedestroy($src);
+                            return $pngTmp;
+                        }
+                    }
+                    imagedestroy($canvas);
+                }
+                imagedestroy($src);
+            }
+            return null;
+        }
+        return $logoPath;
     }
 
     /** @return array{name: string, number: string, to_number: string, date: string, pages: int} */
@@ -225,9 +453,11 @@ final class FaxCoverService
         }
         $cover = tempnam(sys_get_temp_dir(), 'aipbx_cover');
         $merged = $pdf . '.merged';
+        $tempLogo = null;
         try {
+            $logo = !empty($settings['logo']) ? self::prepareLogoForMpdf(self::logoPath(), $tempLogo) : null;
             TextFaxHelper::htmlToPdf(
-                self::html($fields, $settings, self::facts($senderExt, $toNumber, $pages + 1), $settings['logo'] ? self::logoPath() : null),
+                self::html($fields, $settings, self::facts($senderExt, $toNumber, $pages + 1), $logo),
                 $cover
             );
             exec('timeout 30 ' . escapeshellarg(GS_BINARY) . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -sDEVICE=pdfwrite -sOutputFile=' . escapeshellarg($merged) . ' -f ' . escapeshellarg($cover) . ' -f ' . escapeshellarg($pdf) . ' 2>/dev/null', $out, $rc);
@@ -237,21 +467,120 @@ final class FaxCoverService
         } finally {
             @unlink($cover);
             @unlink($merged);
+            if ($tempLogo !== null) {
+                @unlink($tempLogo);
+            }
+        }
+    }
+
+    /**
+     * Converts a PDF through the exact same Ghostscript G4 fax rasterizer (204x196 1-bit B&W)
+     * that Asterisk SendFAX transmits, then wraps all pages in an A4 PDF via tiff2pdf so the
+     * browser previews every page at true A4 proportions with exact monochrome dithering.
+     */
+    public static function pdfToMonochromeFaxPdf(string $pdfPath, int $maxPages = 100): ?string
+    {
+        $tiff2pdf = is_executable('/usr/bin/tiff2pdf')
+            ? '/usr/bin/tiff2pdf'
+            : trim((string) shell_exec('command -v tiff2pdf 2>/dev/null'));
+        if ($tiff2pdf === '' || !is_executable($tiff2pdf)) {
+            return null;
+        }
+        $tif = tempnam(sys_get_temp_dir(), 'aipbx_faxprev');
+        $outPdf = tempnam(sys_get_temp_dir(), 'aipbx_faxprev');
+        if ($tif === false || $outPdf === false) {
+            if ($tif !== false) {
+                @unlink($tif);
+            }
+            if ($outPdf !== false) {
+                @unlink($outPdf);
+            }
+            return null;
+        }
+        try {
+            $cap = max(1, $maxPages);
+            exec(
+                'timeout 30 ' . escapeshellarg(GS_BINARY)
+                . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -dFirstPage=1 -dLastPage=' . $cap
+                . ' -sDEVICE=tiffg4 -r204x196 -sOutputFile=' . escapeshellarg($tif)
+                . ' -f ' . escapeshellarg($pdfPath) . ' 2>/dev/null',
+                $gsOut,
+                $gsRc
+            );
+            if ($gsRc !== 0 || !is_file($tif) || filesize($tif) === 0) {
+                return null;
+            }
+            exec(
+                'timeout 30 ' . escapeshellarg($tiff2pdf)
+                . ' -p A4 -F -o ' . escapeshellarg($outPdf)
+                . ' -- ' . escapeshellarg($tif) . ' 2>/dev/null',
+                $tpOut,
+                $tpRc
+            );
+            if ($tpRc !== 0 || !is_file($outPdf) || filesize($outPdf) === 0) {
+                exec(
+                    'timeout 30 ' . escapeshellarg($tiff2pdf)
+                    . ' -p A4 -F -o ' . escapeshellarg($outPdf)
+                    . ' ' . escapeshellarg($tif) . ' 2>/dev/null',
+                    $tpOut2,
+                    $tpRc
+                );
+            }
+            if ($tpRc !== 0 || !is_file($outPdf) || filesize($outPdf) === 0) {
+                return null;
+            }
+            $bytes = (string) file_get_contents($outPdf);
+            return str_starts_with($bytes, '%PDF-') ? $bytes : null;
+        } finally {
+            @unlink($tif);
+            @unlink($outPdf);
+        }
+    }
+
+    /**
+     * Single-page cover preview as an A4 monochrome fax PDF (matches what the far end prints).
+     * Returns null when tiff2pdf is unavailable so callers can fall back to previewPng().
+     *
+     * @param array{to: string, subject: string, message: string} $fields
+     * @param array{company: string, notice: string, logo: bool} $settings
+     */
+    public static function previewPdf(array $fields, array $settings, string $senderExt, string $toNumber): ?string
+    {
+        $cover = tempnam(sys_get_temp_dir(), 'aipbx_cover');
+        if ($cover === false) {
+            return null;
+        }
+        $tempLogo = null;
+        try {
+            $logo = !empty($settings['logo']) ? self::prepareLogoForMpdf(self::logoPath(), $tempLogo) : null;
+            TextFaxHelper::htmlToPdf(
+                self::html($fields, $settings, self::facts($senderExt, $toNumber, 1), $logo),
+                $cover
+            );
+            return self::pdfToMonochromeFaxPdf($cover, 1);
+        } finally {
+            @unlink($cover);
+            if ($tempLogo !== null) {
+                @unlink($tempLogo);
+            }
         }
     }
 
     /**
      * The cover as the far end will receive it: black and white at fax resolution.
      *
+     * @param array{to: string, subject: string, message: string} $fields
      * @param array{company: string, notice: string, logo: bool} $settings
      */
     public static function previewPng(array $fields, array $settings, string $senderExt, string $toNumber): string
     {
         $cover = tempnam(sys_get_temp_dir(), 'aipbx_cover');
         $png = tempnam(sys_get_temp_dir(), 'aipbx_cover');
+        $tempLogo = null;
         try {
+            $logo = !empty($settings['logo']) ? self::prepareLogoForMpdf(self::logoPath(), $tempLogo) : null;
             TextFaxHelper::htmlToPdf(
-                self::html($fields, $settings, self::facts($senderExt, $toNumber, 1), $settings['logo'] ? self::logoPath() : null),
+                self::html($fields, $settings, self::facts($senderExt, $toNumber, 1), $logo),
                 $cover
             );
             exec('timeout 30 ' . escapeshellarg(GS_BINARY) . ' -q -P- -dSAFER -dNOPLATFONTS -dNOPAUSE -dBATCH -sDEVICE=pngmono -r204x196 -dFirstPage=1 -dLastPage=1 -sOutputFile=' . escapeshellarg($png) . ' -f ' . escapeshellarg($cover) . ' 2>/dev/null');
@@ -259,6 +588,9 @@ final class FaxCoverService
         } finally {
             @unlink($cover);
             @unlink($png);
+            if ($tempLogo !== null) {
+                @unlink($tempLogo);
+            }
         }
     }
 }

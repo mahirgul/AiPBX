@@ -347,7 +347,6 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-fs-6:not(#u):not(#u) { font-size: 0.4286rem; }
 .u-fs-8:not(#u):not(#u) { font-size: 0.5714rem; }
 .u-fs-9:not(#u):not(#u) { font-size: 0.6429rem; }
-.u-fs-9-5:not(#u):not(#u) { font-size: 0.6786rem; }
 .u-fw-500:not(#u):not(#u) { font-weight: 500; }
 .u-gap-10:not(#u):not(#u) { gap: 10px; }
 .u-gap-12:not(#u):not(#u) { gap: 12px; }
@@ -363,7 +362,6 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-jc-center:not(#u):not(#u) { justify-content: center; }
 .u-jc-flex-end:not(#u):not(#u) { justify-content: flex-end; }
 .u-jc-space-between:not(#u):not(#u) { justify-content: space-between; }
-.u-maxw-130:not(#u):not(#u) { max-width: 130px; }
 .u-maxw-160:not(#u):not(#u) { max-width: 160px; }
 .u-maxw-180:not(#u):not(#u) { max-width: 180px; }
 .u-maxw-200:not(#u):not(#u) { max-width: 200px; }
@@ -409,7 +407,6 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-mt-18:not(#u):not(#u) { margin-top: 18px; }
 .u-mt-20:not(#u):not(#u) { margin-top: 20px; }
 .u-mt-24:not(#u):not(#u) { margin-top: 24px; }
-.u-mt-28:not(#u):not(#u) { margin-top: 28px; }
 .u-mt-3:not(#u):not(#u) { margin-top: 3px; }
 .u-mt-8:not(#u):not(#u) { margin-top: 8px; }
 .u-p-10:not(#u):not(#u) { padding: 10px; }
@@ -427,7 +424,6 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 .u-pl-28:not(#u):not(#u) { padding-left: 28px; }
 .u-pl-32:not(#u):not(#u) { padding-left: 32px; }
 .u-pl-44:not(#u):not(#u) { padding-left: 44px; }
-.u-pt-18:not(#u):not(#u) { padding-top: 18px; }
 .u-pt-20:not(#u):not(#u) { padding-top: 20px; }
 .u-ta-center:not(#u):not(#u) { text-align: center; }
 .u-ta-left:not(#u):not(#u) { text-align: left; }
@@ -546,3 +542,6 @@ a.header-notices-item:hover { background: var(--bg-card-hover); }
 
 /* A hidden element stays hidden whatever display a class gives it (tab panes, UIHelper.selectTab). */
 [hidden] { display: none !important; }
+
+.export-icon-pdf { color: #dc2626; }
+.export-icon-xlsx { color: #16a34a; }

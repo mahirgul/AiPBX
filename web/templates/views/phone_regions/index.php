@@ -115,6 +115,14 @@ if (!isset($regionTabs[$activeRegionTab])) {
                 </label>
                 <div class="text-muted u-fs-11"><?php echo t('phones.allow_legacy_http_help'); ?></div>
             </div>
+            <div class="form-group">
+                <input type="hidden" name="provision_require_token" value="0">
+                <label class="form-label">
+                    <input type="checkbox" name="provision_require_token" value="1" <?php echo ($settings['provision_require_token'] ?? '0') === '1' ? 'checked' : ''; ?>>
+                    <?php echo t('phones.require_token'); ?>
+                </label>
+                <div class="text-muted u-fs-11"><?php echo t('phones.require_token_help'); ?></div>
+            </div>
         </div>
         <div class="form-actions"><button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> <?php echo t('common.save'); ?></button></div>
     </form>

@@ -1,4 +1,4 @@
-/* Page script of templates/views/queue_logs/index.php */
+/* Page script of templates/views/queue_reports/_logs_tab.php */
 
 function toggleQueueJourney(id) {
     const row = document.getElementById('journey-row-' + id);

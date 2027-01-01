@@ -201,4 +201,136 @@ final class PhoneLineAccountsTest extends TestCase
             $this->db->exec("DELETE FROM pbx_phones WHERE mac IN ('" . implode("','", $macs) . "')");
         }
     }
+
+    public function testDectBaseMultiAccountCapacitiesAndTemplates(): void
+    {
+        $this->assertTrue(PhoneModels::isDect('yealink-w80b'));
+        $this->assertTrue(PhoneModels::isDect('snom-m700'));
+        $this->assertTrue(PhoneModels::isDect('gigaset-n870'));
+        $this->assertTrue(PhoneModels::isDect('grandstream-dp755'));
+        $this->assertFalse(PhoneModels::isDect('yealink-t46u'));
+
+        $caps = PhoneModels::accountCapacities();
+        $this->assertSame(8, $caps['yealink-w60b']);
+        $this->assertSame(10, $caps['yealink-w70b']);
+        $this->assertSame(100, $caps['yealink-w80b']);
+        $this->assertSame(250, $caps['yealink-w90b']);
+        $this->assertSame(20, $caps['snom-m400']);
+        $this->assertSame(40, $caps['snom-m700']);
+        $this->assertSame(100, $caps['snom-m900']);
+        $this->assertSame(6, $caps['gigaset-n510']);
+        $this->assertSame(20, $caps['gigaset-n670']);
+        $this->assertSame(30, $caps['gigaset-n720']);
+        $this->assertSame(60, $caps['gigaset-n870']);
+        $this->assertSame(20, $caps['grandstream-dp755']);
+
+        // Assigned real user + device extensions become accounts 2..N even without DSS line keys.
+        $assigned = [
+            ['extension' => self::PERSON, 'full_name' => 'Somebody Else', 'sip_password' => 'Person-Secret-4!'],
+            ['extension' => self::DEVICE, 'full_name' => 'Lobby', 'sip_password' => 'Lobby-Secret-2!'],
+        ];
+        [$keys, $accounts] = PhoneProvisionService::lineAccounts([], 'yealink-w80b', self::OWN, $assigned);
+        $this->assertSame([], $keys);
+        $this->assertSame([2, 3], array_keys($accounts));
+        $this->assertSame(self::PERSON, $accounts[2]['extension']);
+        $this->assertSame(self::DEVICE, $accounts[3]['extension']);
+
+        $baseCtx = [
+            'mac' => '001565dd0001', 'extension' => self::OWN,
+            'display_name' => 'Own Line', 'sip_password' => 'Own-Secret-1!',
+            'server' => 'pbx.test.example', 'proxy' => '', 'port' => 5060, 'transport' => 'udp', 'srtp' => 1,
+            'codecs' => ['g722', 'pcma'], 'ntp' => 'pool.ntp.org', 'utc_offset' => 180, 'language' => 'en',
+            'voicemail' => '*97', 'pickup_prefix' => '*21', 'admin_password' => 'Admin-1',
+            'keys' => [], 'accounts' => $accounts,
+        ];
+
+        // Yealink W80B: accounts 1..3 + 1-to-1 handset line assignment (overridable via extra_settings).
+        $yl = (new YealinkTemplate())->render(['model' => 'yealink-w80b', 'extra_settings' => ['handset.2.incoming_lines' => '1,2']] + $baseCtx);
+        $this->assertStringContainsString('account.1.user_name = ' . self::OWN, $yl);
+        $this->assertStringContainsString('account.2.user_name = ' . self::PERSON, $yl);
+        $this->assertStringContainsString('account.3.user_name = ' . self::DEVICE, $yl);
+        $this->assertStringContainsString("handset.1.incoming_lines = 1\nhandset.1.dial_out_lines = 1\nhandset.1.dial_out_default_line = 1", $yl);
+        $this->assertStringContainsString('handset.2.incoming_lines = 1,2', $yl);
+        $this->assertStringContainsString('handset.3.dial_out_default_line = 3', $yl);
+
+        // Single-account Yealink W70B keeps factory handset routing (no handset.1.* lines forced).
+        $ylSingle = (new YealinkTemplate())->render(['model' => 'yealink-w70b', 'accounts' => []] + $baseCtx);
+        $this->assertStringNotContainsString('handset.1.', $ylSingle);
+
+        // Snom M700 DECT: XML identities idx="1..3".
+        $snom = (new SnomTemplate())->render(['model' => 'snom-m700'] + $baseCtx);
+        $this->assertNotFalse(simplexml_load_string($snom));
+        $this->assertStringContainsString('<user_name idx="2" perm="">' . self::PERSON . '</user_name>', $snom);
+        $this->assertStringContainsString('<user_name idx="3" perm="">' . self::DEVICE . '</user_name>', $snom);
+
+        // Gigaset N870 DECT: <Account_1>..<Account_3>.
+        $gig = (new GigasetTemplate())->render(['model' => 'gigaset-n870'] + $baseCtx);
+        $gigXml = simplexml_load_string($gig);
+        $this->assertNotFalse($gigXml);
+        $this->assertSame(self::OWN, (string) $gigXml->Account_1->Username);
+        $this->assertSame(self::PERSON, (string) $gigXml->Account_2->Username);
+        $this->assertSame(self::DEVICE, (string) $gigXml->Account_3->Username);
+    }
+
+    public function testSavePhoneAndCsvImportPersistMultipleDectAccounts(): void
+    {
+        $ids = [];
+        foreach (['lineacct_own', 'lineacct_dev', 'lineacct_dev2', 'lineacct_person'] as $u) {
+            $ids[$u] = (int) $this->db->query("SELECT id FROM sys_users WHERE username = '{$u}'")->fetchColumn();
+        }
+        $_SESSION['csrf_token'] = 'dect-multi-csrf';
+        $mac1 = '001565de0001';
+        $mac2 = '000413de0002';
+        try {
+            // 1. savePhone with extra_user_ids on Yealink W80B
+            $res = PhoneProvisionService::savePhone([
+                'csrf_token' => 'dect-multi-csrf',
+                'mac' => $mac1,
+                'model' => 'yealink-w80b',
+                'user_id' => $ids['lineacct_own'],
+                'has_extra_accounts' => '1',
+                'extra_user_ids' => [$ids['lineacct_person'], $ids['lineacct_dev'], $ids['lineacct_dev2']],
+            ]);
+            $this->assertTrue($res['success'], (string) ($res['error'] ?? ''));
+
+            $listed = array_column(PhoneProvisionService::listPhones(), null, 'mac');
+            $this->assertArrayHasKey($mac1, $listed);
+            $this->assertSame(
+                [$ids['lineacct_person'], $ids['lineacct_dev'], $ids['lineacct_dev2']],
+                $listed[$mac1]['extra_user_ids']
+            );
+            $this->assertCount(3, $listed[$mac1]['extra_accounts']);
+
+            $preview = PhoneProvisionService::previewFiles($listed[$mac1], true);
+            $this->assertNotNull($preview);
+            $cfg = $preview[0]['content'];
+            $this->assertStringContainsString('account.1.user_name = ' . self::OWN, $cfg);
+            $this->assertStringContainsString('account.2.user_name = ' . self::PERSON, $cfg);
+            $this->assertStringContainsString('account.3.user_name = ' . self::DEVICE, $cfg);
+            $this->assertStringContainsString('account.4.user_name = ' . self::DEVICE2, $cfg);
+            $this->assertStringContainsString('handset.4.dial_out_default_line = 4', $cfg);
+
+            // Rejects exceeding a 1-account model's capacity without mutating existing rows
+            $tooMany = PhoneProvisionService::savePhone([
+                'csrf_token' => 'dect-multi-csrf',
+                'mac' => $mac1,
+                'model' => 'nec-dt830',
+                'user_id' => $ids['lineacct_own'],
+                'has_extra_accounts' => '1',
+                'extra_user_ids' => [$ids['lineacct_person']],
+            ]);
+            $this->assertFalse($tooMany['success']);
+
+            // 2. CSV import with numeric extension range (7410-7413) on Snom M700
+            $csvRes = PhoneProvisionService::importCsv("mac,model,extension\n{$mac2},snom-m700," . self::OWN . '-' . self::PERSON . "\n");
+            $this->assertSame(1, $csvRes['added'], implode('; ', $csvRes['errors']));
+            $this->assertSame([], $csvRes['errors']);
+
+            $listed2 = array_column(PhoneProvisionService::listPhones(), null, 'mac');
+            $this->assertSame($ids['lineacct_own'], (int) $listed2[$mac2]['user_id']);
+            $this->assertCount(3, $listed2[$mac2]['extra_user_ids']);
+        } finally {
+            $this->db->exec("DELETE FROM pbx_phones WHERE mac IN ('{$mac1}', '{$mac2}')");
+        }
+    }
 }

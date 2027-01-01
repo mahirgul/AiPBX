@@ -8,16 +8,19 @@ import { fileURLToPath } from 'node:url';
 const JS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/js');
 const AI_LOCAL_SRC = fs.readFileSync(path.join(JS_DIR, 'ai_local.js'), 'utf8');
 
-function createEnv() {
+function createEnv(opts = {}) {
     let nextTimerId = 1;
     const timers = new Map();
     const docListeners = new Map();
     let renderCount = 0;
     let statusCalls = 0;
     let onPage = true;
-    let statusResponse = { success: true, models: [{ id: 'm1', kind: 'tts', state: 'absent' }], runtime: { state: 'installing' } };
+    const initialModels = opts.models || [{ id: 'm1', kind: 'tts', state: 'absent' }];
+    let statusResponse = { success: true, models: initialModels, runtime: { state: 'installing' } };
+    const piperVoices = opts.piperVoices || [];
+    const tinyasrModels = opts.tinyasrModels || [];
 
-    const tbody = {
+    const makeBody = () => ({
         _html: '',
         set innerHTML(v) {
             this._html = v;
@@ -27,6 +30,12 @@ function createEnv() {
             return this._html;
         },
         addEventListener() {},
+    });
+    const ttsBody = makeBody();
+    const sttBody = makeBody();
+    const card = {
+        addEventListener() {},
+        querySelector: () => null,
     };
     const badge = {
         dataset: { label: 'Runtime' },
@@ -37,8 +46,11 @@ function createEnv() {
 
     const doc = {
         getElementById(id) {
-            if (id === 'ail-tbody') return onPage ? tbody : null;
-            if (id === 'ail-runtime-badge') return onPage ? badge : null;
+            if (!onPage) return null;
+            if (id === 'ail-tts-tbody') return ttsBody;
+            if (id === 'ail-stt-tbody') return sttBody;
+            if (id === 'ail-card') return card;
+            if (id === 'ail-runtime-badge') return badge;
             return null;
         },
         addEventListener(ev, fn) {
@@ -70,12 +82,15 @@ function createEnv() {
                 return Promise.resolve({ json: () => Promise.resolve(statusResponse) });
             }
             if (String(url).includes('action=piper_catalog')) {
-                return Promise.resolve({ json: () => Promise.resolve({ success: true, voices: [] }) });
+                return Promise.resolve({ json: () => Promise.resolve({ success: true, voices: piperVoices }) });
+            }
+            if (String(url).includes('action=tinyasr_catalog')) {
+                return Promise.resolve({ json: () => Promise.resolve({ success: true, models: tinyasrModels }) });
             }
             return Promise.resolve({ json: () => Promise.resolve({ success: true, runtime_installing: true }) });
         },
         document: doc,
-        AI_LOCAL: { csrf: 'tok', models: [{ id: 'm1', kind: 'tts', state: 'absent' }] },
+        AI_LOCAL: { csrf: 'tok', models: initialModels },
         enhanceAllDataTables() {},
     };
     sandbox.window = sandbox;
@@ -97,6 +112,8 @@ function createEnv() {
         activeTimers: () => timers.size,
         renderCount: () => renderCount,
         statusCalls: () => statusCalls,
+        ttsHtml: () => ttsBody.innerHTML,
+        sttHtml: () => sttBody.innerHTML,
         spaListenerCount: () => (docListeners.get('spa:pageLoaded') || new Set()).size,
         fireSpaLoaded() {
             doc.dispatchEvent({ type: 'spa:pageLoaded' });
@@ -144,4 +161,34 @@ test('ai_local clears stale runtime poll timer across SPA revisits and skips unc
     await env.ctx.ailApi('runtime_install');
     await new Promise(r => setImmediate(r));
     assert.equal(env.activeTimers(), 0, 'polling stopped once runtime is installed');
+});
+
+test('ai_local separates TTS voices and STT/detector models into distinct tab tables', async () => {
+    const env = createEnv({
+        models: [
+            { id: 'ema-lightning', title: 'EMA Lightning', kind: 'tts', languages: ['tr'], download_mb: 34, state: 'ready', license: 'Apache-2.0' },
+            { id: 'tinyasr-tr-az', title: 'TinyASR Turkish / Azerbaijani', kind: 'stt', languages: ['tr', 'az'], download_mb: 30, state: 'ready', license: 'GPL-3.0-or-later' },
+            { id: 'silero-vad', title: 'Silero VAD', kind: 'vad', languages: [], download_mb: 3, state: 'installed', license: 'MIT' },
+        ],
+        piperVoices: [
+            { key: 'en_US-amy-medium', name: 'amy', quality: 'medium', language_name: 'English', country: 'US', size_mb: 60, registered: false },
+        ],
+        tinyasrModels: [
+            { key: 'pl-cs-sk', id: 'tinyasr-pl-cs-sk', title: 'TinyASR Polish / Czech / Slovak', language_names: 'Polish, Czech, Slovak', size_mb: 31, registered: false },
+        ],
+    });
+
+    env.runPage();
+    await new Promise(r => setImmediate(r));
+
+    assert.ok(env.ttsHtml().includes('EMA Lightning'), 'TTS tab lists local TTS voice');
+    assert.ok(env.ttsHtml().includes('Piper amy'), 'TTS tab lists Piper catalog voice');
+    assert.ok(!env.ttsHtml().includes('TinyASR'), 'TTS tab excludes TinyASR STT models');
+    assert.ok(!env.ttsHtml().includes('Silero VAD'), 'TTS tab excludes VAD detectors');
+
+    assert.ok(env.sttHtml().includes('TinyASR Turkish / Azerbaijani'), 'STT tab lists built-in TinyASR model');
+    assert.ok(env.sttHtml().includes('TinyASR Polish / Czech / Slovak'), 'STT tab lists TinyASR catalog model');
+    assert.ok(env.sttHtml().includes('Silero VAD'), 'STT tab lists call detectors');
+    assert.ok(!env.sttHtml().includes('EMA Lightning'), 'STT tab excludes TTS voices');
+    assert.ok(!env.sttHtml().includes('Piper amy'), 'STT tab excludes Piper catalog');
 });

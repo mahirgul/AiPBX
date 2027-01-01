@@ -5,6 +5,7 @@
  */
 
 require_once dirname(__DIR__) . '/secret_box.php';
+require_once dirname(__DIR__) . '/core/AuthReturnTo.php';
 
 class GoogleAuthService
 {
@@ -185,28 +186,20 @@ class GoogleAuthService
             $postData['code_verifier'] = $codeVerifier;
         }
 
-        $ch = curl_init(self::TOKEN_URL);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => http_build_query($postData),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
-            CURLOPT_TIMEOUT => 15,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
+        require_once dirname(__DIR__) . '/core/OutboundHttpClient.php';
+        $http = OutboundHttpClient::request('POST', self::TOKEN_URL, [
+            'headers' => ['Content-Type: application/x-www-form-urlencoded'],
+            'body' => http_build_query($postData),
+            'timeout' => 15,
+            'connect_timeout' => 5,
+            'max_bytes' => 262144,
         ]);
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($httpCode !== 200 || empty($response)) {
+        if (!$http['ok'] || $http['status'] !== 200 || $http['body'] === '') {
             return null;
         }
 
-        $data = json_decode($response, true);
+        $data = json_decode($http['body'], true);
         return is_array($data) ? $data : null;
     }
 
@@ -215,29 +208,22 @@ class GoogleAuthService
      */
     public static function getUserInfo(string $accessToken): ?array
     {
-        $ch = curl_init(self::USERINFO_URL);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_HTTPHEADER => [
+        require_once dirname(__DIR__) . '/core/OutboundHttpClient.php';
+        $http = OutboundHttpClient::request('GET', self::USERINFO_URL, [
+            'headers' => [
                 'Authorization: Bearer ' . $accessToken,
-                'Accept: application/json'
+                'Accept: application/json',
             ],
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
+            'timeout' => 10,
+            'connect_timeout' => 5,
+            'max_bytes' => 262144,
         ]);
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($httpCode !== 200 || empty($response)) {
+        if (!$http['ok'] || $http['status'] !== 200 || $http['body'] === '') {
             return null;
         }
 
-        $data = json_decode($response, true);
+        $data = json_decode($http['body'], true);
         if (!is_array($data) || !self::isEmailVerified($data)) {
             return null;
         }
@@ -359,25 +345,8 @@ class GoogleAuthService
         if (SsoOnlyService::isActive()) {
             return null;
         }
-
-        $cleanEmail = trim(mb_strtolower($email));
-        if (empty($cleanEmail)) {
-            return null;
-        }
-
-        $db = getDB();
-        $stmt = $db->prepare('
-            SELECT id, username, full_name, email, role, extension, extension_type,
-                   sip_password, allowed_phone_mode, theme_preference, language_preference, is_active,
-                   is_device, must_reset_password, two_factor_enabled, token_epoch
-            FROM sys_users
-            WHERE LOWER(TRIM(email)) = ? AND is_active = 1 AND is_device = 0
-            LIMIT 2
-        ');
-        $stmt->execute([$cleanEmail]);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        return count($rows) === 1 ? $rows[0] : null;
+        require_once dirname(__DIR__) . '/repositories/SystemUserRepository.php';
+        return SystemUserRepository::findUniqueByEmail($email, true);
     }
 
     /**
@@ -385,7 +354,7 @@ class GoogleAuthService
      */
     public static function loginUser(array $user, string $clientIp = '127.0.0.1', string $provider = 'Google'): string
     {
-        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+        if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE && !headers_sent()) {
             @session_start();
         }
 
@@ -443,7 +412,7 @@ class GoogleAuthService
             writeAuditLog('security', 'sys_users', (string)$user['id'], "User '{$user['username']}' signed in with {$provider} ({$user['email']}).", strtolower($provider) . '_login', (int)$user['id']);
         }
 
-        return roleHomePath($user['role']);
+        return AuthReturnTo::consume(roleHomePath($user['role']), $user);
     }
 
     /**

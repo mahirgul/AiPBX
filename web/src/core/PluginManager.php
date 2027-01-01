@@ -8,8 +8,11 @@ require_once __DIR__ . '/PluginSocketClient.php';
 require_once __DIR__ . '/PluginServiceBridge.php';
 require_once __DIR__ . '/PluginKeyValueStore.php';
 require_once __DIR__ . '/PluginCatalogClient.php';
+require_once __DIR__ . '/PluginChat.php';
 require_once __DIR__ . '/PluginSchemaValidator.php';
+require_once __DIR__ . '/PluginSettingsVisibility.php';
 require_once __DIR__ . '/PluginArchiveInstaller.php';
+require_once __DIR__ . '/PluginAiProviderRegistry.php';
 
 /**
  * First-Class Plugin Manager for AiPBX.
@@ -81,6 +84,9 @@ final class PluginManager
         self::$userPageCache = [];
         if (class_exists('PluginState', false)) {
             PluginState::resetCache();
+        }
+        if (class_exists('PortalHooks', false)) {
+            PortalHooks::emit('plugins.cache_reset');
         }
     }
 
@@ -298,6 +304,8 @@ final class PluginManager
                 }
             } elseif (!empty($m['settings_schema']) || $service !== null) {
                 $settingsUrl = '/plugins/' . $slug;
+            } elseif (is_array($hooks['ai_provider'] ?? null)) {
+                $settingsUrl = '/ai-cloud';
             }
 
             $rawAuthorUrl = trim((string)($m['author_url'] ?? ''));
@@ -315,6 +323,8 @@ final class PluginManager
                 'icon'            => $icon,
                 'icon_style'      => $iconStyle,
                 'source'          => (string)($m['source'] ?? $dbRow['source'] ?? 'official'),
+                // 'catalog', 'upload' or '' (installed before this was recorded): see runInstalledCatalogUpdates().
+                'origin'          => (string)($dbRow['origin'] ?? ''),
                 'installed'       => $dbRow !== null,
                 'enabled'         => $dbRow !== null && !empty($dbRow['enabled']),
                 // A manifest that declares a worker is the source of truth: rows installed
@@ -355,21 +365,21 @@ final class PluginManager
         return isset($installed[$slug]) && !empty($installed[$slug]['enabled']);
     }
 
-    private static function withPluginLock(string $slug, callable $fn): mixed
+    /** Valid sidebar menu groups that a plugin admin page may target. */
+    public const ADMIN_SIDEBAR_GROUPS = ['dashboard', 'pbx', 'call_center', 'ai', 'integrations', 'security'];
+
+    private static function withPluginLock(string $slug, callable $fn, bool $removeLockOnSuccess = false): mixed
     {
         $customDir = self::customDir();
-        is_dir($customDir) || @mkdir($customDir, 0750, true);
-        $lock = @fopen($customDir . '/.install-' . preg_replace('/[^a-z0-9-]/', '', $slug) . '.lock', 'c');
-        if (is_resource($lock)) {
-            @flock($lock, LOCK_EX);
-        }
+        $lockPath = PluginArchiveInstaller::lockPath($customDir, $slug);
+        $lock = PluginArchiveInstaller::acquirePluginLock($customDir, $slug);
+        $succeeded = false;
         try {
-            return $fn();
+            $result = $fn();
+            $succeeded = true;
+            return $result;
         } finally {
-            if (is_resource($lock)) {
-                @flock($lock, LOCK_UN);
-                @fclose($lock);
-            }
+            PluginArchiveInstaller::releasePluginLock($lock, $lockPath, $removeLockOnSuccess && $succeeded);
         }
     }
 
@@ -390,6 +400,10 @@ final class PluginManager
                 }
                 if (array_key_exists('service', $m)) {
                     self::validateServiceManifest($m, (string)($m['dir'] ?? ''));
+                }
+                $aiProviderErrors = PluginAiProviderRegistry::validateManifestHook($m, (string)($m['source'] ?? 'official') === 'official');
+                if ($aiProviderErrors !== []) {
+                    throw new \Exception('Invalid ai_provider hook: ' . $aiProviderErrors[0]);
                 }
 
                 $db = getDB();
@@ -456,6 +470,8 @@ final class PluginManager
                     PortalHooks::emit('plugin.enabled', ['slug' => $slug, 'source' => $source]);
                 }
 
+                self::syncAiProvidersRegistry();
+
                 // If plugin defines an Asterisk sync_domain hook, mark it pending
                 self::markPluginSyncDomain(is_array($m['hooks'] ?? null) ? $m['hooks'] : [], $slug, "Plugin enabled: {$m['name']}");
 
@@ -490,6 +506,7 @@ final class PluginManager
                     self::runServiceLifecycleCommand($slug, 'disable');
                 }
                 self::resetCache();
+                self::syncAiProvidersRegistry();
 
                 self::markPluginSyncDomain(is_array($p['hooks'] ?? null) ? $p['hooks'] : [], $slug, "Plugin disabled: {$p['name']}");
 
@@ -540,11 +557,12 @@ final class PluginManager
                 }
 
                 self::resetCache();
+                self::syncAiProvidersRegistry();
                 $hooks = is_array($p['hooks'] ?? null) ? $p['hooks'] : (is_array($m['hooks'] ?? null) ? $m['hooks'] : []);
                 self::markPluginSyncDomain($hooks, $slug, "Plugin uninstalled: {$p['name']}", 'delete');
                 writeAuditLog('plugins', 'plugin', $slug, "Plugin uninstalled: {$p['name']}", 'delete', $_SESSION['user_id'] ?? null);
                 return sprintf(t('plugins.msg_uninstalled', 'Plugin "%s" has been uninstalled.'), $p['name']);
-            });
+            }, true);
         });
     }
 
@@ -574,7 +592,7 @@ final class PluginManager
      */
     private static function installArchive(string $zipPath, string $how, string $expectSlug = '', string $expectVersion = ''): string
     {
-        return PluginArchiveInstaller::installArchive(
+        $msg = PluginArchiveInstaller::installArchive(
             $zipPath,
             $how,
             self::catalogDir(),
@@ -598,6 +616,8 @@ final class PluginManager
             $expectSlug,
             $expectVersion
         );
+        self::syncAiProvidersRegistry();
+        return $msg;
     }
 
     // --- Community catalog (github.com/mahirgul/aipbx-plugins) ---
@@ -609,9 +629,26 @@ final class PluginManager
     // merely from whoever could replace a file on the release.
 
     public const CATALOG_BASE = 'https://github.com/mahirgul/aipbx-plugins/releases/download/catalog/';
+    public const CATALOG_NEXT_BASE = 'https://github.com/mahirgul/aipbx-plugins/releases/download/catalog-next/';
 
     /** Ed25519 public key of the catalog (base64); tests replace it. */
     public static string $catalogKey = 'zHUKaO/y9dxwJhPqfYOXA+S0Apw4Fu4oUPN5Jpyd6Bc=';
+
+    /** Optional test override for active catalog channel ('stable' | 'next'). */
+    public static ?string $catalogChannelOverride = null;
+
+    public static function catalogChannel(): string
+    {
+        if (self::$catalogChannelOverride === 'next' || self::$catalogChannelOverride === 'stable') {
+            return self::$catalogChannelOverride;
+        }
+        return PluginCatalogClient::readUpdateChannel();
+    }
+
+    public static function catalogBase(): string
+    {
+        return self::catalogChannel() === 'next' ? self::CATALOG_NEXT_BASE : self::CATALOG_BASE;
+    }
 
     public static function communityCatalogOn(): bool
     {
@@ -627,12 +664,17 @@ final class PluginManager
         if (!self::communityCatalogOn()) {
             return [];
         }
+        $channel = self::catalogChannel();
+        $isNext = $channel === 'next';
         return PluginCatalogClient::fetchCatalog(
-            self::CATALOG_BASE,
+            $isNext ? self::CATALOG_NEXT_BASE : self::CATALOG_BASE,
             self::$catalogKey,
             self::customDir(),
             $refresh,
-            self::$fetch
+            self::$fetch,
+            $isNext ? '.catalog-next.json' : '.catalog.json',
+            $isNext ? 'plugins_catalog_next_min_generated' : 'plugins_catalog_min_generated',
+            $channel
         );
     }
 
@@ -642,6 +684,7 @@ final class PluginManager
         return PBXHelper::handleAction($csrfToken, static function () use ($on): string {
             setSystemSetting('plugins_community_catalog', $on ? '1' : '0');
             @unlink(self::customDir() . '/.catalog.json');
+            @unlink(self::customDir() . '/.catalog-next.json');
             writeAuditLog('plugins', 'plugin', 'catalog', 'Community plugin catalog ' . ($on ? 'on' : 'off'), 'update', $_SESSION['user_id'] ?? null);
             return $on ? t('plugins.catalog_on') : t('plugins.catalog_off');
         });
@@ -686,7 +729,7 @@ final class PluginManager
     {
         $expectedAsset = $slug . '-' . $entry['sha256'] . '.zip';
         $asset = ($entry['asset'] ?? null) === $expectedAsset ? $expectedAsset : $slug . '.zip';
-        $data = self::download(self::CATALOG_BASE . rawurlencode($asset), self::MAX_ZIP_BYTES);
+        $data = self::download(self::catalogBase() . rawurlencode($asset), self::MAX_ZIP_BYTES);
         if ($data === null || !hash_equals((string) $entry['sha256'], hash('sha256', $data))) {
             throw new \Exception(t('plugins.err_catalog_download'));
         }
@@ -841,7 +884,10 @@ final class PluginManager
                 $checked++;
                 $slug = (string) ($p['slug'] ?? '');
                 $entry = $catalog[$slug] ?? null;
-                if ($entry === null) {
+                // Only a plugin that came from the catalog follows it by itself: an uploaded one
+                // with the same slug may be a different, private plugin. The administrator can still
+                // update it on the plugins page, after a warning.
+                if ($entry === null || ($p['origin'] ?? '') !== 'catalog') {
                     continue;
                 }
                 $currentVersion = (string) ($p['version'] ?? '0.0.0');
@@ -850,7 +896,7 @@ final class PluginManager
                     continue;
                 }
                 $needs = (string) ($entry['requires_aipbx'] ?? '');
-                if ($needs !== '' && AIPBX_VERSION !== 'dev' && version_compare(AIPBX_VERSION, $needs, '<')) {
+                if (!PluginCatalogClient::satisfiesRequiresAipbx($needs)) {
                     $skipped[] = [
                         'slug'           => $slug,
                         'from'           => $currentVersion,
@@ -907,6 +953,76 @@ final class PluginManager
     }
 
     /**
+     * Loads selectable items for built-in multi-picker `settings_schema` field types
+     * (`roles`, `users`, `extensions`) with optional `exclude` filtering.
+     *
+     * @param array<string, mixed> $field
+     * @return list<array{value: string, label: string, sub?: string}>
+     */
+    public static function schemaPickerOptions(array $field): array
+    {
+        $type = (string) ($field['type'] ?? '');
+        $exclude = array_values(array_filter(
+            array_map(static fn($v): string => trim((string) $v), is_array($field['exclude'] ?? null) ? $field['exclude'] : []),
+            static fn(string $v): bool => $v !== ''
+        ));
+        $db = getDB();
+        $items = [];
+
+        if ($type === 'roles') {
+            $rows = $db->query('SELECT role_key, role_name FROM sys_roles ORDER BY is_system DESC, role_name ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if (function_exists('localizeRoles')) {
+                $rows = localizeRoles($rows);
+            }
+            foreach ($rows as $r) {
+                $val = (string) ($r['role_key'] ?? '');
+                if ($val === '' || in_array($val, $exclude, true)) {
+                    continue;
+                }
+                $label = trim((string) ($r['role_name'] ?? ''));
+                $items[] = [
+                    'value' => $val,
+                    'label' => $label !== '' ? $label : $val,
+                    'sub' => $val,
+                ];
+            }
+        } elseif ($type === 'users') {
+            $rows = $db->query('SELECT id, full_name, username, extension FROM sys_users WHERE is_active = 1 ORDER BY full_name ASC, username ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as $u) {
+                $val = (string) ((int) ($u['id'] ?? 0));
+                $uname = (string) ($u['username'] ?? '');
+                if ($val === '0' || in_array($val, $exclude, true) || ($uname !== '' && in_array($uname, $exclude, true))) {
+                    continue;
+                }
+                $full = trim((string) ($u['full_name'] ?? ''));
+                $ext = trim((string) ($u['extension'] ?? ''));
+                $items[] = [
+                    'value' => $val,
+                    'label' => $full !== '' ? $full : $uname,
+                    'sub' => $ext !== '' ? $ext : $uname,
+                ];
+            }
+        } elseif ($type === 'extensions') {
+            $rows = $db->query("SELECT extension, full_name, username FROM sys_users WHERE is_active = 1 AND extension IS NOT NULL AND extension != '' ORDER BY extension ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as $u) {
+                $ext = trim((string) ($u['extension'] ?? ''));
+                if ($ext === '' || in_array($ext, $exclude, true)) {
+                    continue;
+                }
+                $full = trim((string) ($u['full_name'] ?? ''));
+                $uname = trim((string) ($u['username'] ?? ''));
+                $items[] = [
+                    'value' => $ext,
+                    'label' => $ext . ' — ' . ($full !== '' ? $full : $uname),
+                    'sub' => $uname,
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
      * Save settings for a plugin from its settings form or REST API.
      *
      * @param array<string, mixed> $input
@@ -936,6 +1052,33 @@ final class PluginManager
                     }
                     $val = (string)PBXHelper::boolFlag($input, $key, 0);
                     $changes[$key] = [$val, false];
+                    continue;
+                }
+
+                if (in_array($type, ['roles', 'users', 'extensions'], true)) {
+                    $presentKey = $key . '_present';
+                    if (!array_key_exists($key, $input) && !array_key_exists($presentKey, $input)) {
+                        continue;
+                    }
+                    $rawList = $input[$key] ?? [];
+                    if (is_array($rawList)) {
+                        $picked = array_values(array_unique(array_filter(
+                            array_map(static fn($v): string => trim((string) $v), $rawList),
+                            static fn(string $v): bool => $v !== ''
+                        )));
+                    } else {
+                        $picked = array_values(array_unique(array_filter(
+                            array_map('trim', explode(',', (string) $rawList)),
+                            static fn(string $v): bool => $v !== ''
+                        )));
+                    }
+                    $allowed = array_column(self::schemaPickerOptions($field), 'value');
+                    foreach ($picked as $v) {
+                        if (!in_array($v, $allowed, true)) {
+                            throw new \InvalidArgumentException("Invalid option for setting {$key}.");
+                        }
+                    }
+                    $changes[$key] = [implode(',', $picked), false];
                     continue;
                 }
 
@@ -1028,18 +1171,57 @@ final class PluginManager
      */
     private static function markPluginSyncDomain(array $hooks, string $slug, string $label, string $action = 'update'): void
     {
-        if (empty($hooks['sync_domain'])) {
-            return;
-        }
         try {
             require_once dirname(__DIR__) . '/pending_sync.php';
-            $dom = (string) $hooks['sync_domain'];
-            $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
-                ? $dom
-                : 'general_dialplan';
-            markPendingSync($targetDom, 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            if (!empty($hooks['sync_domain'])) {
+                $dom = (string) $hooks['sync_domain'];
+                $targetDom = defined('PENDING_SYNC_DOMAIN_MAP') && isset(PENDING_SYNC_DOMAIN_MAP[$dom])
+                    ? $dom
+                    : 'general_dialplan';
+                markPendingSync($targetDom, 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            }
+            if (!empty($hooks['destination'])) {
+                markPendingSync('internal_numbers', 'plugin', $slug, $label, $action, $_SESSION['user_id'] ?? null);
+            }
         } catch (\Throwable $e) {
         }
+    }
+
+    /**
+     * Load destination module objects from enabled plugins declaring
+     * `hooks.destination = true` and providing `destination/Destination.php`.
+     * Interface and key validation stays in L3 DestinationRegistry so PluginManager
+     * remains decoupled from the destination module layer.
+     *
+     * @return list<object>
+     */
+    public static function loadPluginDestinations(): array
+    {
+        $manifests = self::discoverManifests();
+        $out = [];
+        foreach (self::allPlugins() as $p) {
+            if (empty($p['enabled']) || empty($p['hooks']['destination'])) {
+                continue;
+            }
+            $slug = (string) $p['slug'];
+            $m = $manifests[$slug] ?? null;
+            if (!$m || empty($m['dir'])) {
+                continue;
+            }
+            $destFile = $m['dir'] . '/destination/Destination.php';
+            if (!is_file($destFile)) {
+                continue;
+            }
+            try {
+                $mod = require $destFile;
+                if (is_object($mod)) {
+                    $out[] = $mod;
+                }
+            } catch (\Throwable $e) {
+                error_log("plugin {$slug} destination/Destination.php: " . $e->getMessage());
+            }
+        }
+        return $out;
     }
 
     public static function getSetting(string $slug, string $key, string $default = ''): string
@@ -1275,6 +1457,7 @@ final class PluginManager
                     }
                 }
                 self::resetCache();
+                self::syncAiProvidersRegistry();
                 writeAuditLog('plugins', 'plugin_safe_mode', $slug, "Plugin auto-disabled (Safe Mode) after 5 consecutive errors: {$msg}", 'update', null);
             }
         } catch (\Throwable $ignore) {
@@ -1380,7 +1563,99 @@ final class PluginManager
         return $dir;
     }
 
-    /** Sidebar items of the plugins' user pages this user may open, filtered by menu group ('apps' or 'call_center'). */
+    /** A reference a plugin hands back for "open this item" (/apps/<slug>?focus=<ref>). */
+    public const FOCUS_REF_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/D';
+
+    /**
+     * Summary cards plugins show on Call Center → Operator (AiPBX 1.87+), declared inside the user
+     * page hook: `"user_page": {"operator_summary": {"label": "Open tickets", "icon": "fas fa-ticket-alt"}}`
+     * plus `user/summary.php`, which returns fn(string $slug, array $settings, array $user): array
+     * ['count' => int, 'items' => [['title' => …, 'subtitle' => …, 'badge' => …, 'focus' => ref]]].
+     *
+     * The page fetches /apps/<slug>?summary=1 (signed in, same checks as the user page) and draws the
+     * card with core JavaScript and textContent; every link is /apps/<slug> or /apps/<slug>?focus=<ref>,
+     * built here, never an address from the plugin. Label: `user_page.operator_summary` in the
+     * plugin's lang files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string, url: string}>
+     */
+    public static function operatorSummaryCards(array $user): array
+    {
+        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
+        $cards = [];
+        foreach (self::allPlugins() as $p) {
+            $slug = (string) ($p['slug'] ?? '');
+            $page = $p['hooks']['user_page'] ?? null;
+            $hook = is_array($page) ? ($page['operator_summary'] ?? null) : null;
+            if (!$p['enabled'] || !is_array($hook) || preg_match('/^[a-z0-9][a-z0-9-]{1,48}$/D', $slug) !== 1) {
+                continue;
+            }
+            $dir = self::userPageDir($slug, $user);
+            if ($dir === null || !is_file($dir . '/user/summary.php')) {
+                continue;
+            }
+            $label = self::localizeText(
+                $slug,
+                'user_page.operator_summary',
+                is_array($hook['label_i18n'] ?? null) ? $hook['label_i18n'] : null,
+                is_string($hook['label'] ?? null) ? $hook['label'] : (string) $p['name'],
+                $lang
+            );
+            $label = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $label));
+            $cards[] = [
+                'slug'  => $slug,
+                'label' => mb_substr($label !== '' ? $label : (string) $p['name'], 0, 60),
+                'icon'  => self::sanitizeIcon(is_string($hook['icon'] ?? null) ? $hook['icon'] : '', 'fas fa-list-ul'),
+                'href'  => '/apps/' . $slug,
+                'url'   => '/apps/' . $slug . '?summary=1',
+            ];
+        }
+        return $cards;
+    }
+
+    /**
+     * The summary of one plugin for this user, cleaned for the page: at most 10 items, short plain
+     * strings, links built from the plugin's slug and a checked reference. Null when the plugin has
+     * no summary for this user.
+     *
+     * @return array{count: int, items: list<array{title: string, subtitle: string, badge: string, href: string}>}|null
+     */
+    public static function operatorSummary(string $slug, array $user): ?array
+    {
+        $p = self::getPlugin($slug);
+        $page = is_array($p) ? ($p['hooks']['user_page'] ?? null) : null;
+        if (!is_array($page) || !is_array($page['operator_summary'] ?? null)) {
+            return null;
+        }
+        $dir = self::userPageDir($slug, $user);
+        if ($dir === null || !is_file($dir . '/user/summary.php')) {
+            return null;
+        }
+        $fn = require $dir . '/user/summary.php';
+        $raw = is_callable($fn) ? $fn($slug, self::getAllSettings($slug, false), $user) : null;
+        if (!is_array($raw)) {
+            return null;
+        }
+        $text = static function (mixed $v, int $max): string {
+            $v = is_scalar($v) ? (string) $v : '';
+            return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $v)), 0, $max);
+        };
+        $items = [];
+        $rawItems = array_values(array_filter(is_array($raw['items'] ?? null) ? $raw['items'] : [], 'is_array'));
+        foreach (array_slice($rawItems, 0, 10) as $it) {
+            $ref = is_scalar($it['focus'] ?? null) ? (string) $it['focus'] : '';
+            $items[] = [
+                'title'    => $text($it['title'] ?? '', 120),
+                'subtitle' => $text($it['subtitle'] ?? '', 120),
+                'badge'    => $text($it['badge'] ?? '', 40),
+                'href'     => '/apps/' . $slug . (preg_match(self::FOCUS_REF_PATTERN, $ref) === 1 ? '?focus=' . rawurlencode($ref) : ''),
+            ];
+        }
+        $count = is_numeric($raw['count'] ?? null) ? max(0, min(1000000, (int) $raw['count'])) : count($items);
+        return ['count' => max($count, count($items)), 'items' => $items];
+    }
+
+    /** Sidebar items of the plugins' user pages this user may open, filtered by menu group ('apps', 'dashboard', or 'call_center'). */
     public static function userSidebarItems(array $user, string $group = 'apps'): array
     {
         $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
@@ -1390,7 +1665,9 @@ final class PluginManager
             if (!$p['enabled'] || !is_array($hook) || self::userPageDir($p['slug'], $user) === null) {
                 continue;
             }
-            $itemGroup = (string) ($hook['group'] ?? (($p['hooks']['admin_page']['group'] ?? '') === 'call_center' ? 'call_center' : 'apps'));
+            $adminGroup = (string) ($p['hooks']['admin_page']['group'] ?? '');
+            $fallbackGroup = in_array($adminGroup, ['call_center', 'dashboard'], true) ? $adminGroup : 'apps';
+            $itemGroup = (string) ($hook['group'] ?? $fallbackGroup);
             if ($itemGroup !== $group) {
                 continue;
             }
@@ -1401,16 +1678,121 @@ final class PluginManager
                 (string) ($hook['label'] ?? $p['name']),
                 $lang
             );
+            $rawAfter = is_string($hook['after'] ?? null) ? trim($hook['after']) : '';
+            $after = preg_match('/^[a-z0-9_-]{1,40}$/D', $rawAfter) === 1 ? $rawAfter : '';
             $items[] = [
-                'href'  => '/apps/' . $p['slug'],
-                'icon'  => self::sanitizeIcon((string) ($hook['icon'] ?? $p['icon'])),
-                'label' => ['plugin.user.' . $p['slug'], $userPageLabel],
-                'show'  => true,
-                'pages' => ['app_' . $p['slug'] . '.php'],
-                'uri'   => '/apps/' . $p['slug'],
+                'href'      => '/apps/' . $p['slug'],
+                'icon'      => self::sanitizeIcon((string) ($hook['icon'] ?? $p['icon'])),
+                'label'     => ['plugin.user.' . $p['slug'], $userPageLabel],
+                'show'      => true,
+                'pages'     => ['app_' . $p['slug'] . '.php'],
+                'uri'       => '/apps/' . $p['slug'],
+                'after'     => $after,
+                'is_plugin' => true,
             ];
         }
         return $items;
+    }
+
+    /**
+     * Actions plugins add to each chat message (AiPBX 1.87+), declared inside the user page hook:
+     * `"user_page": {"label": "Support", "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+     *
+     * Kept inside `user_page` so older cores and validators ignore it. An action always opens the
+     * plugin's own user page (/apps/<slug>) with the message in the query string; the page's
+     * JavaScript (plugin_actions.js) builds that address, so no plugin code runs on the chat page and
+     * no address comes from the manifest. Shown on the chat page and in the operator panel's mini
+     * chat. Label: `user_page.chat_action` in the plugin's lang files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    public static function chatMessageActions(array $user): array
+    {
+        return self::userPageActions($user, 'chat_message_action', 'user_page.chat_action', 'fas fa-share-square');
+    }
+
+    /**
+     * Actions plugins add to calls on Call Center → Operator (AiPBX 1.87+), declared inside the user page
+     * hook: `"user_page": {"label": "Support", "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"}}`.
+     *
+     * A button on the call in progress (the web phone's call) and on each recent call opens the
+     * plugin's own user page (/apps/<slug>) with the call in the query string (number, name,
+     * direction, queue, started_at, duration, call_id, source=call, reference=call-<id>); the page's
+     * JavaScript (plugin_actions.js) builds that address, so no plugin code runs on the operator page
+     * and no address comes from the manifest. Label: `user_page.call_action` in the plugin's lang
+     * files, then `label_i18n`, then `label`.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    public static function callActions(array $user): array
+    {
+        return self::userPageActions($user, 'call_action', 'user_page.call_action', 'fas fa-share-square');
+    }
+
+    /**
+     * The actions one kind of `user_page` sub-hook declares, for enabled plugins whose user page this
+     * user may open (user/visible.php): a cut, control-character free label, a sanitized icon and
+     * the plugin page as the only address.
+     *
+     * @return list<array{slug: string, label: string, icon: string, href: string}>
+     */
+    private static function userPageActions(array $user, string $hookKey, string $langKey, string $fallbackIcon): array
+    {
+        $lang = function_exists('getUserLanguage') ? getUserLanguage() : 'en';
+        $actions = [];
+        foreach (self::allPlugins() as $p) {
+            $slug = (string) ($p['slug'] ?? '');
+            $page = $p['hooks']['user_page'] ?? null;
+            $hook = is_array($page) ? ($page[$hookKey] ?? null) : null;
+            if (!$p['enabled'] || !is_array($hook) || preg_match('/^[a-z0-9][a-z0-9_-]{0,63}$/D', $slug) !== 1
+                || self::userPageDir($slug, $user) === null) {
+                continue;
+            }
+            $label = self::localizeText(
+                $slug,
+                $langKey,
+                is_array($hook['label_i18n'] ?? null) ? $hook['label_i18n'] : null,
+                is_string($hook['label'] ?? null) ? $hook['label'] : (string) $p['name'],
+                $lang
+            );
+            $label = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $label));
+            $actions[] = [
+                'slug'  => $slug,
+                'label' => mb_substr($label !== '' ? $label : (string) $p['name'], 0, 40),
+                'icon'  => self::sanitizeIcon(is_string($hook['icon'] ?? null) ? $hook['icon'] : '', $fallbackIcon),
+                'href'  => '/apps/' . $slug,
+            ];
+        }
+        return $actions;
+    }
+
+    /**
+     * Resolve the effective admin-page sidebar group for a plugin.
+     *
+     * Supports an optional manifest-declared `hooks.admin_page.group_setting` key whose saved
+     * plugin setting overrides `hooks.admin_page.group` when it matches `ADMIN_SIDEBAR_GROUPS`.
+     *
+     * @param array<string, mixed> $plugin
+     */
+    public static function resolveAdminSidebarGroup(array $plugin): string
+    {
+        $adminHook = is_array($plugin['hooks']['admin_page'] ?? null) ? $plugin['hooks']['admin_page'] : [];
+        $manifestGroup = is_string($adminHook['group'] ?? null) ? trim($adminHook['group']) : '';
+        $fallbackGroup = in_array($manifestGroup, self::ADMIN_SIDEBAR_GROUPS, true)
+            ? $manifestGroup
+            : ((string) ($plugin['category'] ?? '') === 'ai' ? 'ai' : 'integrations');
+
+        $groupSettingKey = is_string($adminHook['group_setting'] ?? null) ? trim($adminHook['group_setting']) : '';
+        if ($groupSettingKey !== '' && preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $groupSettingKey) === 1) {
+            $slug = (string) ($plugin['slug'] ?? '');
+            if ($slug !== '') {
+                $override = trim(self::getSetting($slug, $groupSettingKey, ''));
+                if ($override !== '' && in_array($override, self::ADMIN_SIDEBAR_GROUPS, true)) {
+                    return $override;
+                }
+            }
+        }
+        return $fallbackGroup;
     }
 
     /**
@@ -1436,9 +1818,7 @@ final class PluginManager
             if (is_array($adminHook) && !empty($adminHook['route']) && $adminHook['route'] !== $genericRoute) {
                 continue;
             }
-            $pluginGroup = is_array($adminHook) && !empty($adminHook['group'])
-                ? (string)$adminHook['group']
-                : ($p['category'] === 'ai' ? 'ai' : 'integrations');
+            $pluginGroup = self::resolveAdminSidebarGroup($p);
             if ($pluginGroup !== $targetGroup) {
                 continue;
             }
@@ -1454,6 +1834,8 @@ final class PluginManager
                     $lang
                 );
                 $safeStyle = self::sanitizeIconStyle((string) $p['icon_style']);
+                $rawAfter = (is_array($adminHook) && is_string($adminHook['after'] ?? null)) ? trim($adminHook['after']) : '';
+                $after = preg_match('/^[a-z0-9_-]{1,40}$/D', $rawAfter) === 1 ? $rawAfter : '';
                 $items[] = [
                     'href'       => $genericRoute,
                     'icon'       => self::sanitizeIcon((string) $p['icon']),
@@ -1463,6 +1845,8 @@ final class PluginManager
                     'show'       => true,
                     'pages'      => ['plugin_' . $p['slug'] . '.php'],
                     'uri'        => '/plugins/' . $p['slug'],
+                    'after'      => $after,
+                    'is_plugin'  => true,
                 ];
             }
         }
@@ -1511,6 +1895,44 @@ final class PluginManager
                     @fwrite(STDERR, "[WARN] Plugin schema sync failed for '{$slug}': " . $e->getMessage() . "\n");
                 }
             }
+        }
+        self::syncAiProvidersRegistry();
+    }
+
+    /**
+     * Collect all enabled declarative `hooks.ai_provider` plugin definitions and write the shared
+     * JSON registry consumed by AiProviderManifest (PHP) and ai/aipbx_ai/providers.py (Python).
+     */
+    public static function syncAiProvidersRegistry(): void
+    {
+        $reserved = PluginAiProviderRegistry::reservedProviderIds();
+        $providers = [];
+        $all = self::allPlugins();
+        usort($all, static fn(array $a, array $b): int => strcmp((string) ($a['slug'] ?? ''), (string) ($b['slug'] ?? '')));
+        foreach ($all as $p) {
+            if (empty($p['enabled'])) {
+                continue;
+            }
+            $raw = $p['hooks']['ai_provider'] ?? null;
+            if (!is_array($raw)) {
+                continue;
+            }
+            $norm = PluginAiProviderRegistry::normalizeProvider($raw, $reserved);
+            if ($norm === null) {
+                continue;
+            }
+            $id = (string) $norm['id'];
+            if (isset($providers[$id])) {
+                continue;
+            }
+            $providers[$id] = $norm;
+        }
+        PluginAiProviderRegistry::writeRegistry($providers);
+        if (class_exists('AiProviderManifest', false)) {
+            AiProviderManifest::resetCache();
+        }
+        if (class_exists('PortalHooks', false)) {
+            PortalHooks::emit('plugins.cache_reset');
         }
     }
 

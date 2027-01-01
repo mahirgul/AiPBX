@@ -49,14 +49,6 @@ def _open_state_dir(create: bool = False) -> int | None:
     return dfd
 
 
-def _ensure_dir() -> bool:
-    dfd = _open_state_dir(create=True)
-    if dfd is None:
-        return False
-    os.close(dfd)
-    return True
-
-
 def _read_in_dir(dfd: int, name: str) -> str:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:

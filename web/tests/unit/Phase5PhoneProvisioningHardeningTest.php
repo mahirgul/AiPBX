@@ -276,6 +276,50 @@ final class Phase5PhoneProvisioningHardeningTest extends TestCase
         $this->assertSame(404, PhoneProvisionService::handleRequest($phone['token'] . "\n", self::MAC . '.cfg', '192.0.2.88', 'Yealink')['status']);
     }
 
+    public function testAPhoneThatUsedItsOwnUrlIsNotServedByMacNameAnyMore(): void
+    {
+        $db = getDB();
+        $db->prepare('REPLACE INTO sys_settings (setting_key, setting_value) VALUES (?, ?)')->execute(['provision_allowed_networks', '192.0.2.0/24']);
+        $db->prepare('REPLACE INTO sys_settings (setting_key, setting_value) VALUES (?, ?)')->execute(['provision_require_token', '0']);
+        resetSystemSettingsCache();
+        $id = PhoneProvisionService::upsertPhone(0, self::MAC, 'yealink-t46u', $this->userId, '', null, true);
+        $phone = PhoneProvisionService::getPhone($id);
+        $this->assertNotNull($phone);
+
+        // Zero-touch: before the phone uses its own URL, the MAC name works.
+        $byMac = PhoneProvisionService::handleRequest(null, self::MAC . '.cfg', '192.0.2.88', 'Yealink');
+        $this->assertSame(200, $byMac['status']);
+
+        // An administrator trying the URL in a browser does not switch the phone over.
+        $browser = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+        $this->assertSame(200, PhoneProvisionService::handleRequest($phone['token'], self::MAC . '.cfg', '192.0.2.88', $browser)['status']);
+        $this->assertSame(200, PhoneProvisionService::handleRequest(null, self::MAC . '.cfg', '192.0.2.88', 'Yealink')['status']);
+
+        // Once it has used its URL, someone who knows the MAC gets nothing (no SIP password).
+        $this->assertSame(200, PhoneProvisionService::handleRequest($phone['token'], self::MAC . '.cfg', '192.0.2.88', 'Yealink')['status']);
+        $refused = PhoneProvisionService::handleRequest(null, self::MAC . '.cfg', '192.0.2.89', 'Yealink');
+        $this->assertSame(403, $refused['status']);
+        $this->assertStringNotContainsString('P5-Secret!123', (string) ($refused['body'] ?? ''));
+        $this->assertSame('token_only', $db->query("SELECT result FROM pbx_phone_fetch_log WHERE ip = '192.0.2.89' ORDER BY id DESC LIMIT 1")->fetchColumn());
+        $this->assertSame(200, PhoneProvisionService::handleRequest($phone['token'], self::MAC . '.cfg', '192.0.2.88', 'Yealink')['status']);
+
+        // A new URL lets the MAC name work again until the phone uses it.
+        PhoneProvisionService::regenerateToken($id, self::CSRF);
+        $this->assertSame(200, PhoneProvisionService::handleRequest(null, self::MAC . '.cfg', '192.0.2.88', 'Yealink')['status']);
+    }
+
+    public function testRequireTokenCanBeSwitchedOnFromTheSettingsPage(): void
+    {
+        $tpl = (string) file_get_contents(__DIR__ . '/../../templates/views/phone_regions/index.php');
+        $this->assertStringContainsString('name="provision_require_token" value="1"', $tpl);
+        foreach (glob(__DIR__ . '/../../lang/*.php') ?: [] as $f) {
+            $l = require $f;
+            foreach (['phones.require_token', 'phones.require_token_help', 'phones.result_token_only'] as $k) {
+                $this->assertNotSame('', trim((string) ($l[$k] ?? '')), basename($f) . " $k");
+            }
+        }
+    }
+
     public function testRegionValidationRollbackAndDeletedRegionFallback(): void
     {
         foreach ([

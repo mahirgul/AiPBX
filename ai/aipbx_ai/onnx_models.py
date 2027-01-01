@@ -13,12 +13,12 @@ silence when there is none.
   16 kHz speech of many languages, Turkish included; telephone audio is 8 kHz widened to 16 kHz, so
   how well it does on our lines is measured, not assumed (docs/local-ai.md).
 """
-import hashlib
 import os
 import shutil
 from pathlib import Path
 
 from . import hf
+from .fsutil import sha256_file as _sha256
 
 REPO_URL = "https://huggingface.co/"
 SILERO_WINDOW = 256          # samples at 8 kHz (32 ms)
@@ -31,14 +31,6 @@ def _np():
     """numpy comes with the Local AI runtime; the gateway itself starts without it."""
     import numpy
     return numpy
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 class _OnnxBackend:

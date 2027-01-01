@@ -4,20 +4,43 @@
 <?php
 $latest = $check['latest'] ?? '';
 $available = !empty($check['available']);
+$activeChannel = ($channel ?? SystemUpdateService::channel()) === 'next' ? 'next' : 'stable';
+$currentCommit = (string) ($check['current_commit'] ?? '');
 // Older updaters did not say; then the update restarts Asterisk.
 $restart = !array_key_exists('restart', $check ?? []) || !empty($check['restart']);
 $state = $status['state'] ?? '';
 $aptState = $apt_status['state'] ?? '';
 $autoState = $auto_status['state'] ?? '';
 $policyData = $policy ?? SystemUpdateService::defaultPolicy();
-$anyRunning = ($state === 'running' || $aptState === 'running' || $autoState === 'running');
+$rebootRequired = !empty($reboot_required);
+$rebootPackages = is_array($reboot_packages ?? null) ? $reboot_packages : [];
+$rebootPolicyData = $reboot_policy ?? SystemUpdateService::defaultRebootPolicy();
+$rebootStatusData = is_array($reboot_status ?? null) ? $reboot_status : null;
+$rebootState = (string) ($rebootStatusData['state'] ?? '');
+$rebootActive = ($rebootState === 'rebooting' || $rebootState === 'waiting');
+$anyRunning = ($state === 'running' || $aptState === 'running' || $autoState === 'running' || $rebootActive);
 $state_labels = [
     'running' => t('system_update.state_running'),
     'done' => t('system_update.state_done'),
     'failed' => t('system_update.state_failed'),
     'rolled_back' => t('system_update.state_rolled_back'),
     'deferred' => t('system_update.auto_state_deferred'),
+    'waiting' => t('system_update.reboot_state_waiting'),
+    'rebooting' => t('system_update.reboot_state_rebooting'),
 ];
+$dayKeys = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+$rebootSchedLabel = '';
+if (($rebootPolicyData['mode'] ?? 'disabled') !== 'disabled') {
+    $rbTime = sprintf('%02d:%02d', (int) $rebootPolicyData['hour'], (int) $rebootPolicyData['minute']);
+    if ($rebootPolicyData['mode'] === 'once') {
+        $rebootSchedLabel = t('system_update.reboot_mode_once') . ' · ' . $rbTime;
+    } elseif ($rebootPolicyData['mode'] === 'weekly') {
+        $dayKey = $dayKeys[(int) $rebootPolicyData['weekday']] ?? 'sun';
+        $rebootSchedLabel = t('backup.frequency_weekly') . ' · ' . t('backup.day_' . $dayKey) . ' ' . $rbTime;
+    } else {
+        $rebootSchedLabel = t('backup.frequency_daily') . ' · ' . $rbTime;
+    }
+}
 $state_colors = ['running' => 'var(--info, #0ea5e9)', 'done' => 'var(--success)', 'failed' => 'var(--danger)', 'rolled_back' => 'var(--warning)'];
 $suTabs = [
     'update' => ['label' => t('system_update.page_title'), 'icon' => 'fa-cloud-arrow-down'],
@@ -38,11 +61,29 @@ if (!isset($suTabs[$activeSuTab])) {
         <?php echo t('system_update.help_body'); ?>
 <?php echo uiHelpBoxClose(); ?>
 
+    <div id="su-reboot-alert" class="alert alert-warning u-mb-16 u-flex-between u-wrap u-gap-12"<?php echo ($rebootRequired || $rebootActive) ? '' : ' hidden'; ?>>
+        <div class="u-flex-gap u-wrap u-ai-center">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i>
+            <span id="su-reboot-alert-text"><?php echo htmlspecialchars($rebootState === 'rebooting' ? t('system_update.reboot_state_rebooting') : t('system_update.auto_reboot_required')); ?></span>
+            <span id="su-reboot-pkgs" class="u-muted u-fs-12"<?php echo !empty($rebootPackages) ? '' : ' hidden'; ?>><?php if (!empty($rebootPackages)): ?>(<?php echo htmlspecialchars(implode(', ', $rebootPackages)); ?>)<?php endif; ?></span>
+            <span id="su-reboot-sched-badge" class="badge badge-info"<?php echo $rebootSchedLabel !== '' ? '' : ' hidden'; ?>><?php if ($rebootSchedLabel !== ''): ?><?php echo htmlspecialchars(sprintf(t('system_update.reboot_badge'), $rebootSchedLabel)); ?><?php endif; ?></span>
+        </div>
+        <button type="button" class="btn btn-danger btn-sm keep-label" id="su-reboot-now-btn" data-keep-label="1" onclick="suRebootNow()"<?php echo ($anyRunning || !$rebootRequired) ? ' disabled' : ''; ?>>
+            <i class="fas fa-power-off" aria-hidden="true"></i> <?php echo htmlspecialchars(t('system_update.reboot_now')); ?>
+        </button>
+    </div>
+
     <div data-tab-pane="update"<?php echo $activeSuTab === 'update' ? '' : ' hidden'; ?>>
         <div class="u-grid-2 u-mb-20">
             <div class="card u-p-16">
-                <div class="u-muted u-fs-12"><?php echo t('system_update.current'); ?></div>
+                <div class="u-muted u-fs-12 u-flex-gap u-ai-center">
+                    <span><?php echo t('system_update.current'); ?></span>
+                    <span class="badge badge-warning" id="su-channel-badge"<?php echo $activeChannel === 'next' ? '' : ' hidden'; ?>><?php echo htmlspecialchars(t('system_update.channel_badge_next')); ?></span>
+                </div>
                 <div class="u-fs-24 u-fw-800" id="su-current">v<?php echo htmlspecialchars($current); ?></div>
+                <div class="u-muted u-fs-11" id="su-current-commit"<?php echo ($activeChannel === 'next' && $currentCommit !== '') ? '' : ' hidden'; ?>>
+                    <?php if ($activeChannel === 'next' && $currentCommit !== ''): ?>next@<?php echo htmlspecialchars($currentCommit); ?><?php endif; ?>
+                </div>
             </div>
             <div class="card u-p-16">
                 <div class="u-muted u-fs-12"><?php echo t('system_update.latest'); ?></div>
@@ -57,7 +98,14 @@ if (!isset($suTabs[$activeSuTab])) {
             </div>
         </div>
 
-        <div class="u-flex-gap u-wrap u-ai-center u-mb-16">
+        <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-16">
+            <div class="form-group u-m-0">
+                <label class="form-label" for="su-channel"><?php echo htmlspecialchars(t('system_update.channel')); ?> <?php echo uiHint(t('system_update.channel_help')); ?></label>
+                <select class="form-control" id="su-channel" name="channel" <?php echo $anyRunning ? 'disabled' : ''; ?>>
+                    <option value="stable" <?php echo $activeChannel === 'stable' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_stable')); ?></option>
+                    <option value="next" <?php echo $activeChannel === 'next' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_next')); ?></option>
+                </select>
+            </div>
             <button type="button" class="btn btn-secondary" id="su-check-btn" onclick="suCheck()">
                 <i class="fas fa-rotate"></i> <?php echo t('system_update.btn_check'); ?>
             </button>
@@ -152,6 +200,13 @@ if (!isset($suTabs[$activeSuTab])) {
                         <option value="wait" <?php echo $policyData['calls_policy'] === 'wait' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_wait')); ?></option>
                     </select>
                 </div>
+                <div class="form-group u-m-0">
+                    <label class="form-label" for="su-auto-channel"><?php echo htmlspecialchars(t('system_update.channel')); ?> <?php echo uiHint(t('system_update.channel_help')); ?></label>
+                    <select class="form-control" id="su-auto-channel" <?php echo $anyRunning ? 'disabled' : ''; ?>>
+                        <option value="stable" <?php echo $activeChannel === 'stable' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_stable')); ?></option>
+                        <option value="next" <?php echo $activeChannel === 'next' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.channel_next')); ?></option>
+                    </select>
+                </div>
             </div>
             <div class="u-flex-gap u-wrap u-mb-12">
                 <label class="u-check-label">
@@ -182,8 +237,47 @@ if (!isset($suTabs[$activeSuTab])) {
             </div>
         </form>
 
-        <div id="su-reboot-alert" class="alert alert-warning u-mb-12"<?php echo !empty($auto_status['reboot_required']) ? '' : ' hidden'; ?>>
-            <i class="fas fa-rotate-right"></i> <?php echo htmlspecialchars(t('system_update.auto_reboot_required')); ?>
+        <div class="card u-p-16 u-mb-16">
+            <form id="su-reboot-policy-form">
+                <div class="u-flex-gap u-wrap u-ai-flex-end u-mb-12">
+                    <div class="form-group u-m-0">
+                        <label class="form-label" for="su-reboot-mode"><?php echo htmlspecialchars(t('system_update.reboot_auto_title')); ?> <?php echo uiHint(t('system_update.reboot_auto_help')); ?></label>
+                        <select class="form-control" id="su-reboot-mode" name="mode">
+                            <option value="disabled" <?php echo $rebootPolicyData['mode'] === 'disabled' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.frequency_disabled')); ?></option>
+                            <option value="once" <?php echo $rebootPolicyData['mode'] === 'once' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.reboot_mode_once')); ?></option>
+                            <option value="daily" <?php echo $rebootPolicyData['mode'] === 'daily' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.frequency_daily')); ?></option>
+                            <option value="weekly" <?php echo $rebootPolicyData['mode'] === 'weekly' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.frequency_weekly')); ?></option>
+                        </select>
+                    </div>
+                    <div class="form-group u-m-0" id="su-reboot-time-group"<?php echo $rebootPolicyData['mode'] === 'disabled' ? ' hidden' : ''; ?>>
+                        <label class="form-label" for="su-reboot-time"><?php echo htmlspecialchars(t('backup.schedule_time')); ?></label>
+                        <input type="time" id="su-reboot-time" class="form-control" required value="<?php echo sprintf('%02d:%02d', (int) $rebootPolicyData['hour'], (int) $rebootPolicyData['minute']); ?>">
+                    </div>
+                    <div class="form-group u-m-0" id="su-reboot-weekday-group"<?php echo $rebootPolicyData['mode'] !== 'weekly' ? ' hidden' : ''; ?>>
+                        <label class="form-label" for="su-reboot-weekday"><?php echo htmlspecialchars(t('backup.weekday')); ?></label>
+                        <select class="form-control" id="su-reboot-weekday" name="weekday">
+                            <?php foreach ($dayKeys as $number => $day): ?>
+                                <option value="<?php echo $number; ?>" <?php echo (int) $rebootPolicyData['weekday'] === $number ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('backup.day_' . $day)); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group u-m-0" id="su-reboot-calls-group"<?php echo $rebootPolicyData['mode'] === 'disabled' ? ' hidden' : ''; ?>>
+                        <label class="form-label" for="su-reboot-calls-policy"><?php echo htmlspecialchars(t('system_update.auto_calls_policy')); ?></label>
+                        <select class="form-control" id="su-reboot-calls-policy" name="calls_policy">
+                            <option value="skip" <?php echo $rebootPolicyData['calls_policy'] === 'skip' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_skip')); ?></option>
+                            <option value="wait" <?php echo $rebootPolicyData['calls_policy'] === 'wait' ? 'selected' : ''; ?>><?php echo htmlspecialchars(t('system_update.auto_calls_wait')); ?></option>
+                        </select>
+                    </div>
+                    <div class="form-group u-m-0">
+                        <?php echo uiSaveButton(); ?>
+                    </div>
+                </div>
+                <div id="su-reboot-state" class="u-fw-600 u-fs-12"<?php echo $rebootState !== '' ? '' : ' hidden'; ?>>
+                    <?php if ($rebootState !== ''): ?>
+                        <?php echo htmlspecialchars(($state_labels[$rebootState] ?? $rebootState) . (!empty($rebootStatusData['step']) ? ' — ' . $rebootStatusData['step'] : '') . (!empty($rebootStatusData['updated_at']) ? ' (' . formatDateTime($rebootStatusData['updated_at']) . ')' : '')); ?>
+                    <?php endif; ?>
+                </div>
+            </form>
         </div>
 
         <div id="su-auto-state" class="u-fw-600 u-mb-8">
@@ -204,13 +298,18 @@ window.SYSTEM_UPDATE_PAGE = {
     running: <?php echo jsValue($state === 'running'); ?>,
     apt_running: <?php echo jsValue($aptState === 'running'); ?>,
     auto_running: <?php echo jsValue($autoState === 'running'); ?>,
+    rebooting: <?php echo jsValue($rebootActive); ?>,
     restart: <?php echo jsValue($restart); ?>,
+    channel: <?php echo jsValue($activeChannel); ?>,
+    days: <?php echo jsValue(array_map(static fn(string $d): string => t('backup.day_' . $d), $dayKeys)); ?>,
     text: {
     running: <?php echo jsValue(t('system_update.state_running')); ?>,
     done: <?php echo jsValue(t('system_update.state_done')); ?>,
     failed: <?php echo jsValue(t('system_update.state_failed')); ?>,
     rolled_back: <?php echo jsValue(t('system_update.state_rolled_back')); ?>,
     deferred: <?php echo jsValue(t('system_update.auto_state_deferred')); ?>,
+    waiting: <?php echo jsValue(t('system_update.reboot_state_waiting')); ?>,
+    rebooting: <?php echo jsValue(t('system_update.reboot_state_rebooting')); ?>,
     confirm: <?php echo jsValue(t('system_update.confirm')); ?>,
     confirm_no_restart: <?php echo jsValue(t('system_update.confirm_no_restart')); ?>,
     confirm_end_calls: <?php echo jsValue(t('system_update.confirm_end_calls')); ?>,
@@ -220,6 +319,20 @@ window.SYSTEM_UPDATE_PAGE = {
     auto_started: <?php echo jsValue(t('system_update.auto_started')); ?>,
     policy_saved: <?php echo jsValue(t('system_update.auto_policy_saved')); ?>,
     policy_invalid: <?php echo jsValue(t('system_update.auto_policy_invalid')); ?>,
+    channel_saved: <?php echo jsValue(t('system_update.channel_saved')); ?>,
+    channel_invalid: <?php echo jsValue(t('system_update.channel_invalid')); ?>,
+    channel_confirm_next: <?php echo jsValue(t('system_update.channel_confirm_next')); ?>,
+    reboot_required: <?php echo jsValue(t('system_update.auto_reboot_required')); ?>,
+    reboot_confirm: <?php echo jsValue(t('system_update.reboot_confirm')); ?>,
+    reboot_started: <?php echo jsValue(t('system_update.reboot_started')); ?>,
+    reboot_failed: <?php echo jsValue(t('system_update.reboot_failed')); ?>,
+    reboot_complete: <?php echo jsValue(t('system_update.reboot_complete')); ?>,
+    reboot_policy_saved: <?php echo jsValue(t('system_update.reboot_policy_saved')); ?>,
+    reboot_policy_invalid: <?php echo jsValue(t('system_update.reboot_policy_invalid')); ?>,
+    reboot_badge: <?php echo jsValue(t('system_update.reboot_badge')); ?>,
+    reboot_mode_once: <?php echo jsValue(t('system_update.reboot_mode_once')); ?>,
+    freq_daily: <?php echo jsValue(t('backup.frequency_daily')); ?>,
+    freq_weekly: <?php echo jsValue(t('backup.frequency_weekly')); ?>,
     restart_yes: <?php echo jsValue(t('system_update.restart_yes')); ?>,
     restart_no: <?php echo jsValue(t('system_update.restart_no')); ?>,
     up_to_date: <?php echo jsValue(t('system_update.up_to_date')); ?>,

@@ -239,7 +239,11 @@ function ccHandleQueueAction(string $action, PDO $db, array $user, string $user_
             exit;
         }
 
-        QueueHelper::setMembership($user_ext, $q_name, $do_login);
+        if (!QueueHelper::setMembership($user_ext, $q_name, $do_login)) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'error' => t('common.action_failed')]);
+            exit;
+        }
         if (!$do_login && closeAgentPauseIfNotInAnyQueue($db, $user_ext)) {
             register_shutdown_function(static function (): void {
                 require_once __DIR__ . '/../../src/services/CcLiveSignal.php';

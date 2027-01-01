@@ -12,6 +12,9 @@ require_once dirname(__DIR__, 2) . '/src/services/WebhookService.php';
 
 final class PluginAndApiV1Test extends TestCase
 {
+    /** @var string|false */
+    private $prevCustomPluginsDir = false;
+
     private function installMovedPluginFixture(string $slug, ?string $asSlug = null): void
     {
         $targetSlug = $asSlug ?? $slug;
@@ -33,12 +36,17 @@ final class PluginAndApiV1Test extends TestCase
 
     protected function tearDown(): void
     {
-        putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        if ($this->prevCustomPluginsDir === false || $this->prevCustomPluginsDir === '') {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        } else {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $this->prevCustomPluginsDir);
+        }
         PluginManager::resetCache();
     }
 
     protected function setUp(): void
     {
+        $this->prevCustomPluginsDir = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         $_SESSION['user_id'] = 1;
         $_SESSION['username'] = 'admin';
         $_SESSION['role'] = 'admin';
@@ -593,6 +601,8 @@ final class PluginAndApiV1Test extends TestCase
             $this->assertFalse(PluginManager::isEnabled('zip-upload-test'));
             $this->assertSame('1.0.1', DBHelper::fetchColumn("SELECT version FROM sys_plugins WHERE slug = 'zip-upload-test'"));
             $this->assertSame(0, (int) DBHelper::fetchColumn("SELECT worker_enabled FROM sys_plugins WHERE slug = 'zip-upload-test'"));
+            // An uploaded plugin is marked as such: the catalog does not update it by itself.
+            $this->assertSame('upload', DBHelper::fetchColumn("SELECT origin FROM sys_plugins WHERE slug = 'zip-upload-test'"));
         } finally {
             PluginManager::uninstall('zip-upload-test', 'test-csrf-token');
             putenv($prev === false ? 'AIPBX_CUSTOM_PLUGINS_DIR' : 'AIPBX_CUSTOM_PLUGINS_DIR=' . $prev);

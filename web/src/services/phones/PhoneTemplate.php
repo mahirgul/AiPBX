@@ -61,6 +61,72 @@ abstract class PhoneTemplate
         return '';
     }
 
+    /**
+     * A file without secrets that every phone of this vendor may download from /provision/
+     * (Cisco MPP: Cisco's language files), as ['path' => absolute path, 'type' => content type],
+     * or null. The implementation must confine the name to its own folder and never return a
+     * script or anything outside that folder.
+     *
+     * @return array{path: string, type: string}|null
+     */
+    public function publicFile(string $file): ?array
+    {
+        return null;
+    }
+
+    /**
+     * The answer to a phone that asks for a vendor-default file name before it knows its own
+     * (Cisco MPP out of the box), told apart by its User-Agent; null when not one. The answer
+     * must hold no secrets: it only points the phone at its per-phone file.
+     */
+    public function bootstrapFor(string $file, string $userAgent, string $baseUrl): ?string
+    {
+        return null;
+    }
+
+    /**
+     * Files without secrets written into the TFTP/FTP folder for phones that ask by a vendor
+     * default name before they know their own (name => content).
+     *
+     * @return array<string, string>
+     */
+    public function staticExportFiles(string $baseUrl): array
+    {
+        return [];
+    }
+
+    /**
+     * The settings that keep this vendor's display lit ("Display always on" in Provisioning
+     * settings); [] when AiPBX does not know them. They go under the model's and the phone's own
+     * settings, so either can give another value.
+     *
+     * @return array<string, string>
+     */
+    public function alwaysOnDisplay(): array
+    {
+        return [];
+    }
+
+    /**
+     * The settings that point this vendor's phone at the AiPBX LDAP phonebook ("Phonebook on the
+     * phone" in Provisioning settings); [] when AiPBX does not know them. Like alwaysOnDisplay(),
+     * they go under the model's and the phone's own settings.
+     *
+     * @param array{host: string, base: string, bind_dn: string, password: string, name: string, work: string, mobile: string, other: string} $book
+     *        the server as the phone reaches it, and the words shown on the phone in its language
+     * @return array<string, string>
+     */
+    public function ldapPhonebook(array $book): array
+    {
+        return [];
+    }
+
+    /** A word for a phone's LDAP display list: no separators of that list in it. */
+    protected static function ldapLabel(string $word): string
+    {
+        return trim((string) preg_replace('/[;,=:()\x00-\x1F\x7F]+/u', ' ', $word));
+    }
+
     /** Can this vendor's file take "name = value" settings from the Phones page? */
     public function supportsExtraSettings(): bool
     {

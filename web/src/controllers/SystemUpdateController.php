@@ -15,6 +15,7 @@ class SystemUpdateController extends BaseController
 
         static::renderPage('system_update/index', [
             'current' => SystemUpdateService::currentVersion(),
+            'channel' => SystemUpdateService::channel(),
             'check' => SystemUpdateService::lastCheck(),
             'status' => SystemUpdateService::status(),
             'apt_status' => SystemUpdateService::aptStatus(),
@@ -22,6 +23,10 @@ class SystemUpdateController extends BaseController
             'auto_status' => SystemUpdateService::autoStatus(),
             'auto_log_tail' => SystemUpdateService::autoLogTail(),
             'policy' => SystemUpdateService::policy(),
+            'reboot_required' => SystemUpdateService::rebootRequired(),
+            'reboot_packages' => SystemUpdateService::rebootPackages(),
+            'reboot_policy' => SystemUpdateService::rebootPolicy(),
+            'reboot_status' => SystemUpdateService::rebootStatus(),
             'catalog_enabled' => PluginManager::communityCatalogOn(),
             'pageTestFailedAt' => SystemUpdateService::pageTestFailedAt(),
             'log_tail' => SystemUpdateService::logTail(),

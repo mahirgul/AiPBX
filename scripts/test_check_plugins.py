@@ -164,6 +164,36 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertTrue(v.validate(), v.errors)
 
+    def test_user_page_action_keys(self):
+        slug = "sample-plugin"
+        page = {"label": "Support",
+                "chat_message_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt", "label_i18n": {"it": "Apri ticket"}},
+                "call_action": {"label": "Open ticket", "icon": "fas fa-ticket-alt"},
+                "operator_summary": {"label": "Open tickets", "icon": "fas fa-list"}}
+        files = {"plugin.json": valid_manifest(slug, hooks={"user_page": page}),
+                 "user/page.php": "<?php echo 'Hello'; ?>", "user/summary.php": "<?php return static fn () => [];"}
+        with TempPluginTree(slug, files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_user_page_action_keys_refused(self):
+        slug = "sample-plugin"
+        cases = (
+            ({"chat_message_action": "Open ticket"}, "chat_message_action must be an object"),
+            ({"call_action": {"label": ""}}, "call_action.label must be a non-empty string"),
+            ({"call_action": {"label": "x" * 61}}, "call_action.label must be a non-empty string"),
+            ({"chat_message_action": {"label": "Open", "icon": "x\" onclick=\"alert(1)"}}, "chat_message_action.icon may contain only"),
+            ({"operator_summary": {"label": "Open", "label_i18n": ["it"]}}, "operator_summary.label_i18n must be an object"),
+            ({"operator_summary": {"label": "Open tickets"}}, "user/summary.php was not found"),
+        )
+        for extra, needle in cases:
+            files = {"plugin.json": valid_manifest(slug, hooks={"user_page": {"label": "Support", **extra}}),
+                     "user/page.php": "<?php echo 'Hello'; ?>"}
+            with TempPluginTree(slug, files) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), extra)
+                self.assertTrue(any(needle in e for e in v.errors), (needle, v.errors))
+
     def test_requires_aipbx_must_be_a_version(self):
         slug = "sample-plugin"
         for value, ok in (("1.71.0", True), ("1.72", True), ("latest", False), (171, False)):
@@ -236,6 +266,49 @@ class PluginValidatorTests(unittest.TestCase):
             v = PluginValidator(path, slug=slug, check_php_syntax=False)
             self.assertFalse(v.validate())
             self.assertTrue(any("requires an 'options' list" in e for e in v.errors))
+
+    def test_show_when_valid_conditions_pass(self):
+        slug = "sample-plugin"
+        manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "connector", "type": "select", "options": {"a": "A", "b": "B"}},
+                {"key": "enabled", "type": "boolean"},
+                {"key": "url", "type": "text", "show_when": {"connector": ["a", "b"]}},
+                {"key": "token", "type": "password", "secret": True, "show_when": {"connector": "a", "enabled": True}},
+                {"key": "extra", "type": "text", "show_when": {"url": "x"}},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            v.validate()
+            self.assertFalse(any("show_when" in e for e in v.errors), v.errors)
+
+    def test_show_when_invalid_conditions_rejected(self):
+        slug = "sample-plugin"
+        manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "connector", "type": "select", "options": {"a": "A"}},
+                {"key": "secret_key", "type": "password", "secret": True},
+                {"key": "self_ref", "type": "text", "show_when": {"self_ref": "x"}},
+                {"key": "unknown", "type": "text", "show_when": {"nope": "x"}},
+                {"key": "on_secret", "type": "text", "show_when": {"secret_key": "x"}},
+                {"key": "as_list", "type": "text", "show_when": ["connector"]},
+                {"key": "nested", "type": "text", "show_when": {"connector": [["a"]]}},
+                {"key": "empty", "type": "text", "show_when": {"connector": []}},
+                {"key": "cyc_a", "type": "text", "show_when": {"cyc_b": "1"}},
+                {"key": "cyc_b", "type": "text", "show_when": {"cyc_a": "1"}},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            joined = "\n".join(v.errors)
+            for needle in ("itself", "unknown field 'nope'", "secret field 'secret_key'", "must be an object",
+                           "values for 'connector'", "form a cycle"):
+                self.assertIn(needle, joined)
+            self.assertEqual(sum("values for 'connector'" in e for e in v.errors), 2)
 
     def test_code_reads_undeclared_setting(self):
         slug = "sample-plugin"
@@ -501,6 +574,172 @@ class PluginValidatorTests(unittest.TestCase):
                 v = PluginValidator(path, slug=slug, check_php_syntax=False)
                 self.assertFalse(v.validate(), f"Expected rejection for forbidden key={bad_key}")
                 self.assertTrue(any("Unix socket" in e for e in v.errors), v.errors)
+
+    def test_declarative_ai_provider_valid_and_invalid(self):
+        valid_hook = {
+            "id": "demo_router",
+            "title": "Demo Router",
+            "url": "https://demo-router.example/signup?ref=aipbx",
+            "free": False,
+            "caps": ["llm", "embed"],
+            "llm": {
+                "endpoint": "https://api.demo-router.example/v1/chat/completions",
+                "model": "google/gemini-3.5-flash-lite",
+                "headers": {"X-Title": "AiPBX"},
+                "model_list": "https://api.demo-router.example/v1/models",
+            },
+            "models": {"llm": ["google/gemini-3.5-flash-lite"]},
+            "test": {
+                "url": "https://api.demo-router.example/v1/balance",
+                "display_field": "available_usd",
+                "display_prefix": "$",
+                "display_decimals": 2,
+            },
+        }
+        with TempPluginTree("demo-router", {"plugin.json": valid_manifest("demo-router", category="ai", hooks={"ai_provider": valid_hook})}) as path:
+            v = PluginValidator(path, slug="demo-router", check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+        # Boolean flag allowed only for official bundled plugins.
+        with TempPluginTree("official-ai", {"plugin.json": valid_manifest("official-ai", type="official", hooks={"ai_provider": True})}) as path:
+            v = PluginValidator(path, slug="official-ai", check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+        with TempPluginTree("comm-bool", {"plugin.json": valid_manifest("comm-bool", type="community", hooks={"ai_provider": True})}) as path:
+            v = PluginValidator(path, slug="comm-bool", check_php_syntax=False)
+            self.assertFalse(v.validate())
+
+        bad_hooks = [
+            {**valid_hook, "id": "openai"},
+            {**valid_hook, "id": "groq"},
+            {**valid_hook, "caps": ["llm", "stt"]},
+            {**valid_hook, "caps": ["embed"]},
+            {**valid_hook, "url": "javascript:alert(1)"},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "http://api.demo-router.example/v1/chat/completions"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "https://127.0.0.1/v1/chat/completions"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "endpoint": "https://api.demo-router.example/v1/other"}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "headers": {"Authorization": "Bearer secret"}}},
+            {**valid_hook, "llm": {**valid_hook["llm"], "headers": {"X-Forwarded-For": "1.2.3.4"}}},
+            {**valid_hook, "test": {"url": "http://api.demo-router.example/v1/balance"}},
+            {**valid_hook, "private_ok": True},
+        ]
+        for idx, bad in enumerate(bad_hooks):
+            slug = f"bad-ai-{idx}"
+            with TempPluginTree(slug, {"plugin.json": valid_manifest(slug, hooks={"ai_provider": bad})}) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate(), f"Expected rejection for bad ai_provider case {idx}: {bad}")
+
+    def test_filesystem_hygiene_symlinks_and_cruft(self):
+        slug = "hygiene-plugin"
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug), ".DS_Store": "junk"}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("stray editor/OS artifact" in e for e in v.errors), v.errors)
+
+        # Broken symlink rejected
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+            os.symlink("/nonexistent/target.php", os.path.join(path, "broken.php"))
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("broken or non-regular symlink" in e for e in v.errors), v.errors)
+
+        # Escaping symlink outside plugin and plugins/shared rejected
+        with tempfile.NamedTemporaryFile("w", suffix=".php", delete=False) as ext_file:
+            ext_file.write("<?php\n")
+            ext_path = ext_file.name
+        try:
+            with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+                os.symlink(ext_path, os.path.join(path, "escape.php"))
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate())
+                self.assertTrue(any("escapes plugin and plugins/shared" in e for e in v.errors), v.errors)
+        finally:
+            os.unlink(ext_path)
+
+        # Symlink into sibling shared/ directory is allowed (community plugins/shared/* convention)
+        with TempPluginTree(slug, {"plugin.json": valid_manifest(slug)}) as path:
+            shared_dir = os.path.join(os.path.dirname(path), "shared")
+            os.makedirs(shared_dir, exist_ok=True)
+            shared_helper = os.path.join(shared_dir, "helper.php")
+            with open(shared_helper, "w", encoding="utf-8") as fh:
+                fh.write("<?php\n")
+            os.makedirs(os.path.join(path, "lib"), exist_ok=True)
+            os.symlink("../../shared/helper.php", os.path.join(path, "lib", "helper.php"))
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_core_rbac_and_audit_contract_checks(self):
+        slug = "contract-plugin"
+
+        # Valid core RBAC module/action and valid audit domains pass (including commented-out/test invalid refs)
+        valid_files = {
+            "plugin.json": valid_manifest(slug),
+            "lib/helper.php": (
+                "<?php\n"
+                "// hasModulePermission('cc_reports', 'view');\n"
+                "/* writeAuditLog('fake_domain', 'x', 1, 'y', 'update'); */\n"
+                "if (hasModulePermission('cdr_reports', 'access') && hasModulePermission('plugins', 'edit')) {\n"
+                "    writeAuditLog('plugins', 'item', 1, 'ok', 'update');\n"
+                "    writeAuditLog('ai-engineer', 'turn', 1, 'ok', 'create');\n"
+                "}\n"
+            ),
+            "tests/mock_test.php": "<?php hasModulePermission('nonexistent_mock', 'delete'); writeAuditLog('mock_dom', 'x', 1, 'y');\n",
+        }
+        with TempPluginTree(slug, valid_files) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+        # Unknown RBAC module key (e.g. 'cdr_reports.php' or stale 'cc_reports') is rejected
+        for bad_mod in ("cdr_reports.php", "cc_reports", "ivr_data_steps"):
+            with TempPluginTree(slug, {
+                "plugin.json": valid_manifest(slug),
+                "lib/bad.php": f"<?php hasModulePermission('{bad_mod}', 'access');\n",
+            }) as path:
+                v = PluginValidator(path, slug=slug, check_php_syntax=False)
+                self.assertFalse(v.validate())
+                self.assertTrue(any("unknown RBAC module key" in e and bad_mod in e for e in v.errors), v.errors)
+
+        # Unsupported action on a valid view/access-only module is rejected
+        with TempPluginTree(slug, {
+            "plugin.json": valid_manifest(slug),
+            "lib/bad_act.php": "<?php requireModulePermission('queue_reports', 'delete');\n",
+        }) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("unsupported RBAC action 'delete' for module 'queue_reports'" in e for e in v.errors), v.errors)
+
+        # Unknown audit domain is rejected
+        with TempPluginTree(slug, {
+            "plugin.json": valid_manifest(slug),
+            "lib/bad_audit.php": "<?php writeAuditLog('unregistered_plugin_domain', 'x', 1, 'label', 'update');\n",
+        }) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("unknown audit domain 'unregistered_plugin_domain'" in e for e in v.errors), v.errors)
+
+        # Shared picker types (roles, users, extensions) are accepted in settings_schema
+        picker_manifest = valid_manifest(
+            slug,
+            settings_schema=[
+                {"key": "allowed_roles", "label": "Roles", "type": "roles"},
+                {"key": "allowed_users", "label": "Users", "type": "users"},
+                {"key": "allowed_exts", "label": "Extensions", "type": "extensions"},
+            ],
+        )
+        with TempPluginTree(slug, {"plugin.json": picker_manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
+
+    def test_destination_hook_requires_destination_php(self):
+        slug = "dest-plugin"
+        manifest = valid_manifest(slug, hooks={"destination": True})
+        with TempPluginTree(slug, {"plugin.json": manifest}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertFalse(v.validate())
+            self.assertTrue(any("destination/Destination.php" in e for e in v.errors), v.errors)
+
+        with TempPluginTree(slug, {"plugin.json": manifest, "destination/Destination.php": "<?php return null;\n"}) as path:
+            v = PluginValidator(path, slug=slug, check_php_syntax=False)
+            self.assertTrue(v.validate(), v.errors)
 
 
 if __name__ == "__main__":

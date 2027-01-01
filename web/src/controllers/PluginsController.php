@@ -62,9 +62,10 @@ class PluginsController extends BaseController
 
         static::renderPage('plugins/index', [
             // Every visit asks for the current catalog; the cached list is the fallback when GitHub is unreachable.
-            'plugins'    => PluginManager::withCatalog(PluginManager::allPlugins(), true),
-            'catalog_on' => PluginManager::communityCatalogOn(),
-            'csrf_token' => getCSRFToken(),
+            'plugins'         => PluginManager::withCatalog(PluginManager::allPlugins(), true),
+            'catalog_on'      => PluginManager::communityCatalogOn(),
+            'catalog_channel' => PluginManager::catalogChannel(),
+            'csrf_token'      => getCSRFToken(),
             'new_token'  => $newToken,
         ], [
             'title'   => t('plugins.title', 'Plugin Catalog & Manager'),
@@ -107,19 +108,40 @@ class PluginsController extends BaseController
         }
 
         $csrfValid = true;
+        $prevSidebarGroup = PluginManager::resolveAdminSidebarGroup($plugin);
+        $isJsonBody = str_contains(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json');
         if (static::isPost()) {
-            if ($_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            $submittedCsrf = static::csrfToken();
+            if ($isJsonBody && $submittedCsrf === '') {
+                $headerCsrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+                if (is_string($headerCsrf) && $headerCsrf !== '') {
+                    $submittedCsrf = $headerCsrf;
+                } else {
+                    $rawJson = file_get_contents('php://input', false, null, 0, 2 * 1024 * 1024 + 1);
+                    if (is_string($rawJson) && strlen($rawJson) <= 2 * 1024 * 1024) {
+                        $decodedJson = json_decode($rawJson, true);
+                        if (is_array($decodedJson) && is_string($decodedJson['csrf_token'] ?? null)) {
+                            $submittedCsrf = $decodedJson['csrf_token'];
+                        }
+                    }
+                }
+            }
+            if (!$isJsonBody && $_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
                 $csrfValid = false;
                 $error = t('plugins.err_zip_too_large', 'Plugin archive exceeds the server upload limit.');
-            } elseif (!static::verifyCsrf()) {
+            } elseif (!verifyCSRFToken($submittedCsrf)) {
                 $csrfValid = false;
                 $error = t('common.invalid_csrf');
             } else {
-                $csrf = static::csrfToken();
+                $csrf = $submittedCsrf;
                 if (isset($_POST['save_plugin_settings'])) {
                     $res = PluginManager::savePluginSettings($slug, $_POST, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
                     $plugin = PluginManager::getPlugin($slug) ?? $plugin;
+                    if (!empty($res['success']) && PluginManager::resolveAdminSidebarGroup($plugin) !== $prevSidebarGroup) {
+                        PluginManager::$menuChanged = true;
+                        $prevSidebarGroup = PluginManager::resolveAdminSidebarGroup($plugin);
+                    }
                 } elseif (isset($_POST['restart_plugin_service'])) {
                     $res = PluginManager::restartService($slug, $csrf);
                     ['message' => $message, 'error' => $error] = static::notices($res);
@@ -127,12 +149,20 @@ class PluginsController extends BaseController
             }
         }
 
-        if ($csrfValid && !empty($manifest['dir']) && is_file($manifest['dir'] . '/admin/action.php')) {
+        $wantsJson = $isJsonBody || str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');
+        if (static::isPost() && !$csrfValid && $wantsJson) {
+            static::json(['success' => false, 'error' => $error ?: t('common.invalid_csrf')], 403);
+        }
+
+        if (static::isPost() && $csrfValid && !empty($plugin['enabled']) && !empty($manifest['dir']) && is_file($manifest['dir'] . '/admin/action.php')) {
             try {
                 $actionFn = require $manifest['dir'] . '/admin/action.php';
                 if (is_callable($actionFn)) {
                     $actionRes = $actionFn($slug, PluginManager::getAllSettings($slug, false));
                     if (is_array($actionRes)) {
+                        if (array_key_exists('json', $actionRes)) {
+                            static::json((array) $actionRes['json']);
+                        }
                         if (!empty($actionRes['message'])) {
                             $message = (string)$actionRes['message'];
                         }
@@ -141,8 +171,21 @@ class PluginsController extends BaseController
                         }
                     }
                 }
+                if ($wantsJson) {
+                    static::json([
+                        'success' => $error === '',
+                        'message' => $message !== '' ? $message : null,
+                        'error'   => $error !== '' ? $error : null,
+                    ], $error !== '' ? 400 : 200);
+                }
+                if (PluginManager::resolveAdminSidebarGroup($plugin) !== $prevSidebarGroup) {
+                    PluginManager::$menuChanged = true;
+                }
             } catch (\Throwable $e) {
                 $error = $e->getMessage();
+                if ($wantsJson) {
+                    static::json(['success' => false, 'error' => $error], 400);
+                }
             }
         }
 
@@ -186,11 +229,25 @@ class PluginsController extends BaseController
             static::renderPage('errors/404', [], ['title' => '404']);
             return;
         }
+        if (!static::isPost() && ($_GET['summary'] ?? '') === '1') {
+            // The plugin's card on Call Center → Operator (PluginManager::operatorSummary()).
+            try {
+                $summary = PluginManager::operatorSummary($slug, $user);
+            } catch (\Throwable $e) {
+                error_log("plugin {$slug} user/summary.php: " . $e->getMessage());
+                $summary = null;
+            }
+            if ($summary === null) {
+                static::json(['success' => false], 404);
+            }
+            static::json(['success' => true] + $summary);
+        }
         $settings = PluginManager::getAllSettings($slug, false);
         $message = $error = '';
         if (static::isPost() && is_file($dir . '/user/action.php')) {
+            $csrfOk = static::verifyCsrf();
             $res = ['error' => t('common.invalid_csrf')];
-            if (static::verifyCsrf()) {
+            if ($csrfOk) {
                 try {
                     $fn = require $dir . '/user/action.php';
                     $res = is_callable($fn) ? (array) $fn($slug, $settings, $user) : [];
@@ -203,7 +260,10 @@ class PluginsController extends BaseController
             }
             if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
                 // A script asked and the action gave no JSON (a refused token, an error): answer in JSON too.
-                static::json(['success' => !isset($res['error']), 'error' => $res['error'] ?? null, 'message' => $res['message'] ?? null]);
+                static::json(
+                    ['success' => !isset($res['error']), 'error' => $res['error'] ?? null, 'message' => $res['message'] ?? null],
+                    $csrfOk ? 200 : 403
+                );
             }
             $message = (string) ($res['message'] ?? '');
             $error = (string) ($res['error'] ?? '');

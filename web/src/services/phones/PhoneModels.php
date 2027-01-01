@@ -163,9 +163,13 @@ final class PhoneModels
         'snom-c620' => ['vendor' => 'snom', 'label' => 'Snom C620', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Cisco SPA (Linksys-style XML; SPA500S: 32 keys per module)
         'cisco-spa303' => ['vendor' => 'cisco', 'label' => 'Cisco SPA303', 'keys' => 3, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-spa501g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA501G', 'keys' => 8, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa502g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA502G', 'keys' => 1, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa504g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA504G', 'keys' => 4, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa508g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA508G', 'keys' => 8, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa509g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA509G', 'keys' => 12, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa512g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA512G', 'keys' => 1, 'exp_keys' => 32, 'exp_max' => 2],
+        'cisco-spa514g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA514G', 'keys' => 4, 'exp_keys' => 32, 'exp_max' => 2],
         'cisco-spa525g' => ['vendor' => 'cisco', 'label' => 'Cisco SPA525G2', 'keys' => 5, 'exp_keys' => 32, 'exp_max' => 2],
         // Cisco CallManager-series phones running Cisco's SIP firmware (the "enterprise"
         // 7900/8800 sets, not the SPA/Linksys line above). Their keys are the programmable
@@ -188,6 +192,28 @@ final class PhoneModels
         'cisco-cm-8851' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8851', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
         'cisco-cm-8861' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8861', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
         'cisco-cm-8865' => ['vendor' => 'cisco-cm', 'label' => 'Cisco 8865', 'keys' => 5, 'exp_keys' => 0, 'exp_max' => 0],
+        // Cisco Multiplatform (MPP / 3PCC) firmware: the same hardware as the CallManager entries above,
+        // with Cisco's firmware for third-party SIP platforms (CiscoMppTemplate). Line keys as on Cisco's
+        // data sheets and Cisco's MPP sample profile (Extension_1_..10_ on the 8800); key expansion
+        // modules: 6851 one, 8851 two, 8861/8865 three; 28 keys each (14 x 2 pages, the dual-screen
+        // module; the single-screen module's keys 29-36 stay unconfigured).
+        'cisco-mpp-6821' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6821 MPP', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6841 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6851' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6851 MPP', 'keys' => 4, 'exp_keys' => 28, 'exp_max' => 1],
+        'cisco-mpp-6861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6861 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-6871' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 6871 MPP', 'keys' => 6, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7811' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7811 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7821' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7821 MPP', 'keys' => 2, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7841 MPP', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7861 MPP', 'keys' => 16, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-7832' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 7832 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8811' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8811 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8841' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8841 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8845' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8845 MPP', 'keys' => 10, 'exp_keys' => 0, 'exp_max' => 0],
+        'cisco-mpp-8851' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8851 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 2],
+        'cisco-mpp-8861' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8861 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 3],
+        'cisco-mpp-8865' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8865 MPP', 'keys' => 10, 'exp_keys' => 28, 'exp_max' => 3],
+        'cisco-mpp-8832' => ['vendor' => 'cisco-mpp', 'label' => 'Cisco 8832 MPP', 'keys' => 0, 'exp_keys' => 0, 'exp_max' => 0],
         // Poly (VVX Color Expansion Module: 28 keys x 3 pages, numbered after the phone's keys)
         'poly-vvx250' => ['vendor' => 'poly', 'label' => 'Poly VVX 250', 'keys' => 4, 'exp_keys' => 0, 'exp_max' => 0],
         'poly-vvx350' => ['vendor' => 'poly', 'label' => 'Poly VVX 350', 'keys' => 6, 'exp_keys' => 0, 'exp_max' => 0],
@@ -219,7 +245,7 @@ final class PhoneModels
 
     public const VENDORS = [
         'yealink' => 'Yealink', 'grandstream' => 'Grandstream', 'fanvil' => 'Fanvil',
-        'snom' => 'Snom', 'cisco' => 'Cisco SPA', 'cisco-cm' => 'Cisco (CallManager)',
+        'snom' => 'Snom', 'cisco' => 'Cisco SPA', 'cisco-cm' => 'Cisco (CallManager)', 'cisco-mpp' => 'Cisco MPP (3PCC)',
         'poly' => 'Poly', 'nec' => 'NEC', 'gigaset' => 'Gigaset',
     ];
 
@@ -245,9 +271,10 @@ final class PhoneModels
 
     /**
      * SIP accounts (identities) a model registers, from the vendors' data sheets; a model not
-     * listed has one. Grandstream: from its configuration templates (GrandstreamAccounts); the DECT
-     * bases have no keys to put a second account on, so one is written.
-     * More than one lets a "line" key carry a device-only extension (docs/phones.md).
+     * listed has one. Multi-account phones and DECT base stations/managers (Yealink W60B–W90B,
+     * Snom M400–M900, Gigaset N510–N870, Grandstream DP755) accept accounts 2..N directly on
+     * the phone (pbx_phone_accounts) as well as device-only extensions on DSS "line" keys.
+     * Grandstream DP750/DP752 keep server settings in a separate profile and remain single-account.
      */
     private const ACCOUNTS = [
         'yealink-t19pe2' => 1, 'yealink-t21p' => 2, 'yealink-t21pe2' => 2, 'yealink-t23g' => 3, 'yealink-t27g' => 6,
@@ -260,7 +287,7 @@ final class PhoneModels
         'yealink-t57w' => 16, 'yealink-t58a' => 16, 'yealink-t58w' => 16,
         'yealink-t73u' => 12, 'yealink-t73w' => 12, 'yealink-t74u' => 16, 'yealink-t74w' => 16, 'yealink-t77u' => 16,
         'yealink-ax83h' => 4,
-        'yealink-w60b' => 8, 'yealink-w70b' => 10, 'yealink-w80b' => 10, 'yealink-w90b' => 10,
+        'yealink-w60b' => 8, 'yealink-w70b' => 10, 'yealink-w80b' => 100, 'yealink-w90b' => 250,
         'grandstream-gxp1610' => 1, 'grandstream-gxp1615' => 1, 'grandstream-gxp1620' => 2,
         'grandstream-gxp1625' => 2, 'grandstream-gxp1628' => 2, 'grandstream-gxp1630' => 3,
         'grandstream-gxp1760' => 3, 'grandstream-gxp1780' => 4, 'grandstream-gxp1782' => 4,
@@ -272,7 +299,7 @@ final class PhoneModels
         'grandstream-grp2634' => 12, 'grandstream-grp2636' => 16, 'grandstream-grp2650' => 16,
         'grandstream-grp2670' => 16, 'grandstream-wp810' => 2, 'grandstream-wp820' => 2,
         'grandstream-wp822' => 2, 'grandstream-wp825' => 2, 'grandstream-dp750' => 1,
-        'grandstream-dp752' => 1, 'grandstream-dp755' => 1, 'grandstream-gac2500' => 4,
+        'grandstream-dp752' => 1, 'grandstream-dp755' => 20, 'grandstream-gac2500' => 4,
         'grandstream-gxv3350' => 16, 'grandstream-gxv3370' => 16, 'grandstream-gxv3380' => 16,
         'grandstream-grp2610' => 2, 'grandstream-grp2610p' => 2, 'grandstream-grp2611g' => 3,
         'grandstream-grp2612g' => 4, 'grandstream-grp2612p' => 4, 'grandstream-grp2612w' => 4,
@@ -289,10 +316,11 @@ final class PhoneModels
         'snom-d717' => 6, 'snom-d725' => 12, 'snom-d735' => 12, 'snom-d745' => 12,
         'snom-d765' => 12, 'snom-d785' => 12, 'snom-d812' => 8, 'snom-d815' => 8,
         'snom-d862' => 12, 'snom-d865' => 12, 'snom-d892' => 12, 'snom-d895' => 12,
-        'snom-m400' => 10, 'snom-m700' => 10, 'snom-m900' => 10, 'snom-c520' => 3, 'snom-c620' => 3,
-        'gigaset-n510' => 6, 'gigaset-n670' => 20, 'gigaset-n720' => 20, 'gigaset-n870' => 20,
+        'snom-m400' => 20, 'snom-m700' => 40, 'snom-m900' => 100, 'snom-c520' => 3, 'snom-c620' => 3,
+        'gigaset-n510' => 6, 'gigaset-n670' => 20, 'gigaset-n720' => 30, 'gigaset-n870' => 60,
         'gigaset-maxwell-basic' => 4, 'gigaset-maxwell-2' => 6, 'gigaset-maxwell-3' => 6,
         'gigaset-maxwell-4' => 6, 'gigaset-maxwell-10' => 12, 'gigaset-c530ip' => 6, 'gigaset-dx800a' => 6,
+        'cisco-mpp-6821' => 2, 'cisco-mpp-6841' => 4, 'cisco-mpp-6851' => 4, 'cisco-mpp-6861' => 4, 'cisco-mpp-6871' => 6, 'cisco-mpp-7811' => 1, 'cisco-mpp-7821' => 2, 'cisco-mpp-7841' => 4, 'cisco-mpp-7861' => 16, 'cisco-mpp-7832' => 1, 'cisco-mpp-8811' => 10, 'cisco-mpp-8841' => 10, 'cisco-mpp-8845' => 10, 'cisco-mpp-8851' => 10, 'cisco-mpp-8861' => 10, 'cisco-mpp-8865' => 10, 'cisco-mpp-8832' => 1,
     ];
 
     /**
@@ -318,6 +346,22 @@ final class PhoneModels
     public static function accountCount(string $model): int
     {
         return self::ACCOUNTS[$model] ?? 1;
+    }
+
+    /** True when the model is a DECT base station or multi-cell DECT manager. */
+    public static function isDect(string $model): bool
+    {
+        return preg_match('/^(?:yealink-w\d+b|snom-m\d+|gigaset-n\d+|grandstream-dp\d+)$/D', $model) === 1;
+    }
+
+    /** @return array<string, int> model key => max SIP accounts */
+    public static function accountCapacities(): array
+    {
+        $out = [];
+        foreach (array_keys(self::MODELS) as $key) {
+            $out[$key] = self::accountCount($key);
+        }
+        return $out;
     }
 
     public static function get(string $model): ?array
@@ -350,6 +394,13 @@ final class PhoneModels
     /** Vendor of an unknown phone: its file/User-Agent first, the MAC prefix second ('' when unsure). */
     public static function guessVendor(string $mac, string $userAgent, string $file = ''): string
     {
+        // Multiplatform first: its User-Agent also starts with Cisco-CP and a model number.
+        if (
+            ($file !== '' && preg_match('/^mpp[0-9a-fA-F]{12}\.xml$/i', $file))
+            || preg_match('/Cisco[-\/ ]?CP-?\d{4}[A-Z]{0,3}-3PCC|Cisco.{0,40}MPP/i', $userAgent)
+        ) {
+            return 'cisco-mpp';
+        }
         if (
             ($file !== '' && preg_match('/^SEP[0-9a-fA-F]{12}\.cnf\.xml$/i', $file))
             || preg_match('/Cisco-CP[ -]?(?:7841|79|88)/i', $userAgent)

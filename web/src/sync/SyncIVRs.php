@@ -6,10 +6,6 @@
 
 require_once __DIR__ . '/ConfWriter.php';
 
-function syncIVR($ivr_id) {
-    return syncAllIVRs();
-}
-
 function syncAllIVRs() {
     return withSyncLock('ivrs', '__syncAllIVRsBody');
 }

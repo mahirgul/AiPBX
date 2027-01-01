@@ -17,7 +17,7 @@ require_once __DIR__ . '/../../secret_box.php';
  * Mobile Notifications page:
  *   - push_apns_key_id      10-character Key ID of the .p8 key
  *   - push_apns_team_id     10-character Apple Developer Team ID
- *   - push_apns_bundle_id   the app's bundle id (default com.mhrgl.AiPBX)
+ *   - push_apns_bundle_id   the app's bundle id (default mhrgl.AiPBX.bid)
  *   - push_apns_key         contents of AuthKey_XXXXXXXXXX.p8
  *   - push_apns_environment 'production' (App Store / TestFlight / ad hoc / enterprise)
  *                           or 'sandbox' (builds signed with a development profile)
@@ -49,7 +49,7 @@ class ApnsPushProvider implements PushProviderInterface
     ) {
         $this->keyId = strtoupper(trim($keyId ?: (string)getSystemSetting('push_apns_key_id', '')));
         $this->teamId = strtoupper(trim($teamId ?: (string)getSystemSetting('push_apns_team_id', '')));
-        $this->bundleId = trim($bundleId ?: (string)getSystemSetting('push_apns_bundle_id', 'com.mhrgl.AiPBX'));
+        $this->bundleId = trim($bundleId ?: (string)getSystemSetting('push_apns_bundle_id', 'mhrgl.AiPBX.bid'));
         $rawKey = trim($privateKey ?: (string)getSystemSetting('push_apns_key', ''));
         if (str_starts_with($rawKey, 'sb1:')) {
             $rawKey = \SecretBox::decrypt($rawKey);
@@ -94,12 +94,18 @@ class ApnsPushProvider implements PushProviderInterface
             return ['success' => false, 'delivered' => 0, 'failed' => 0, 'errors' => ['Invalid extension number.']];
         }
 
-        $stmt = getDB()->prepare("SELECT id, fcm_token, voip_token
-                                  FROM sys_mobile_devices
-                                  WHERE extension = ? AND is_active = 1 AND push_type = 'apns'
-                                  ORDER BY updated_at DESC");
+        $db = getDB();
+        $stmt = $db->prepare("SELECT id, fcm_token, voip_token
+                              FROM sys_mobile_devices
+                              WHERE extension = ? AND is_active = 1 AND push_type = 'apns'
+                              ORDER BY updated_at DESC");
         $stmt->execute([$cleanExt]);
         $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        if ($devices !== [] && !isset($payload['badge'])) {
+            require_once __DIR__ . '/PushBadgeService.php';
+            $payload = PushBadgeService::enrichApnsPayload($cleanExt, $payload, $db);
+        }
 
         $delivered = 0;
         $failed = 0;
@@ -198,11 +204,36 @@ class ApnsPushProvider implements PushProviderInterface
 
         $aps['alert'] = ['title' => $title, 'body' => $body];
 
+        if (isset($payload['badge']) && is_scalar($payload['badge'])) {
+            $badgeRaw = trim((string)$payload['badge']);
+            if ($badgeRaw !== '' && ctype_digit($badgeRaw)) {
+                $badge = (int)$badgeRaw;
+                if ($badge >= 0 && $badge <= 99999) {
+                    $aps['badge'] = $badge;
+                }
+            }
+        }
+
+        $extChannel = trim((string)($payload['external_channel'] ?? ($action === 'external_message' ? ($payload['channel'] ?? '') : '')));
+        $extThreadId = trim((string)($payload['external_thread_id'] ?? ($action === 'external_message' ? ($payload['thread_id'] ?? '') : '')));
+        $systemEvent = trim((string)($payload['system_event'] ?? ''));
+
         $convId = (int)($payload['conversation_id'] ?? 0);
-        if ($convId > 0) {
-            // Same category and thread as ChatNotifications.swift, so the
-            // Reply action works from the lock screen.
-            $aps['category'] = 'CHAT_MESSAGE';
+        if ($extChannel !== '' && $extThreadId !== '') {
+            $aps['category'] = 'EXTERNAL_MESSAGE';
+            $aps['thread-id'] = 'ext_' . preg_replace('/[^a-zA-Z0-9._:-]/', '_', $extChannel . '_' . $extThreadId);
+            $custom['external_channel'] = $extChannel;
+            $custom['external_thread_id'] = $extThreadId;
+            if ($convId > 0) {
+                $custom['conversation_id'] = $convId;
+            }
+            $custom['chat_title'] = $title;
+        } elseif ($convId > 0) {
+            if ($systemEvent !== 'app_notice') {
+                // Same category and thread as ChatNotifications.swift, so the
+                // Reply action works from the lock screen.
+                $aps['category'] = 'CHAT_MESSAGE';
+            }
             $aps['thread-id'] = 'conv_' . $convId;
             $headers['apns-collapse-id'] = 'chat_' . $convId;
             $custom['conversation_id'] = $convId;
@@ -234,45 +265,22 @@ class ApnsPushProvider implements PushProviderInterface
             $httpHeaders[] = $k . ': ' . $v;
         }
 
+        require_once dirname(__DIR__, 2) . '/core/OutboundHttpClient.php';
         $host = $this->environment === 'sandbox' ? self::HOST_SANDBOX : self::HOST_PRODUCTION;
-        $ch = curl_init($host . '/3/device/' . $token);
-        if ($ch === false) {
-            return ['success' => false, 'message' => 'Failed to initialize cURL.', 'error' => 'NETWORK_ERROR'];
-        }
-        $response = '';
-        $receivedBytes = 0;
-        $maxBytes = 65536;
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_2_0,
-            CURLOPT_HTTPHEADER => $httpHeaders,
-            CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROXY => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_TIMEOUT => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$response, &$receivedBytes, $maxBytes): int {
-                $len = strlen($chunk);
-                $receivedBytes += $len;
-                if ($receivedBytes > $maxBytes) {
-                    return 0;
-                }
-                $response .= $chunk;
-                return $len;
-            },
+        $http = \OutboundHttpClient::request('POST', $host . '/3/device/' . $token, [
+            'http_version' => CURL_HTTP_VERSION_2_0,
+            'headers' => $httpHeaders,
+            'body' => json_encode($body, JSON_UNESCAPED_UNICODE),
+            'timeout' => 10,
+            'connect_timeout' => 5,
+            'max_bytes' => 65536,
         ]);
-        $ok = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
 
-        if ($ok === false) {
-            return ['success' => false, 'message' => 'CURL network error: ' . $curlErr, 'error' => 'NETWORK_ERROR'];
+        if (!$http['ok']) {
+            return ['success' => false, 'message' => 'CURL network error: ' . $http['error'], 'error' => 'NETWORK_ERROR'];
         }
+        $httpCode = $http['status'];
+        $response = $http['body'];
         if ($httpCode === 200) {
             return ['success' => true, 'message' => 'APNs message delivered successfully.'];
         }

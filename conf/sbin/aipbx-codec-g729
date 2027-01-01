@@ -33,7 +33,7 @@ export LC_ALL=C.UTF-8
 RELEASE_URL=https://github.com/mahirgul/AiPBX-g729/releases/latest/download
 REPO=https://github.com/mahirgul/AiPBX-g729.git
 # Pinned AiPBX-g729 source-fallback commit (v2.0.3).
-COMMIT=181902af06a8fa2c12f2a450accc569c2886865a
+COMMIT=030e1316db7899c72511d4b61dfdc5ef81f30b07
 MODULE=codec_g729.so
 MIN_MODULE_GEN=3
 STAMP_DIR=/var/lib/aipbx-system
@@ -228,6 +228,13 @@ fetch_prebuilt() {
 
     match_line="$(awk -F'\t' -v v="$ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
         '$1==v && $2==o && $3==r && $4==a { print $5 "\t" $6; exit }' "$work/MANIFEST.tsv")"
+    if [ -z "$match_line" ] && [[ "$ast_version" == *ubuntu0~aipbx* ]]; then
+        # AiPBX-asterisk only patches main/translate.c (2016_opus_plc.patch) with
+        # zero module ABI change; reuse the matching stock prebuilt codec_g729.so.
+        local base_ast_version="${ast_version%%ubuntu0~aipbx*}"
+        match_line="$(awk -F'\t' -v v="$base_ast_version" -v o="$os_id" -v r="$os_ver" -v a="$arch" \
+            '$1==v && $2==o && $3==r && $4==a { print $5 "\t" $6; exit }' "$work/MANIFEST.tsv")"
+    fi
     [ -n "$match_line" ] || return 1
 
     file="${match_line%%$'\t'*}"
@@ -263,10 +270,12 @@ fetch_prebuilt() {
 }
 
 ast_dev_matches() {
-    local ast_ver="$1" dev_ver="$2"
+    local ast_ver="$1" dev_ver="$2" base_ast base_dev
     [ -z "$ast_ver" ] && return 0
     [ -n "$dev_ver" ] || return 1
-    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" ]]
+    base_ast="${ast_ver%%ubuntu0~aipbx*}"
+    base_dev="${dev_ver%%ubuntu0~aipbx*}"
+    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" || "$base_dev" == "$base_ast" || "$base_dev" == "${base_ast%%+b*}" ]]
 }
 
 build_local() {

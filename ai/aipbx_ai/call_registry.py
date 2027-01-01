@@ -195,6 +195,16 @@ class CallRegistry:
                 raise Refused(f"model {model} has the wrong kind")
             if info["state"] != "ready":
                 raise Refused(f"model {model} is not ready ({info['state']})")
+        stt_model = config.get("stt_model") or ""
+        if not realtime and stt_model and not stt_model.startswith("cloud:"):
+            try:
+                stt_info = self.manager.describe(stt_model)
+            except UnknownModel:
+                raise Refused(f"unknown model {stt_model}") from None
+            if stt_info["kind"] != "stt":
+                raise Refused(f"model {stt_model} has the wrong kind")
+            if stt_info["state"] != "ready":
+                raise Refused(f"model {stt_model} is not ready ({stt_info['state']})")
         session = CallSession(app, config["tts_model"], _id_field(form, "caller", _ID_FIELD, MAX_ID_FIELD),
                               _id_field(form, "did", _ID_FIELD, MAX_ID_FIELD),
                               _id_field(form, "uniqueid", _UNIQUEID, MAX_UNIQUEID), kind=VOICE_REQUESTS)

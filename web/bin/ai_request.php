@@ -19,8 +19,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/services/ai/AiAppService.php';
-require_once dirname(__DIR__) . '/src/services/MailTemplateService.php';
-require_once dirname(__DIR__) . '/src/services/PrivacyService.php';
+require_once dirname(__DIR__) . '/src/services/ai/AiRequestIngestService.php';
 require_once dirname(__DIR__) . '/src/internal_dispatch.php';
 
 $appId = (int) ($argv[1] ?? 0);
@@ -49,124 +48,15 @@ if ($key === '') {
     }
 }
 
-$get = function (string $path) use ($key): array {
-    $ch = curl_init('http://127.0.0.1:8790' . $path . (str_contains($path, '?') ? '&' : '?') . 'key=' . $key);
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_PROXY => '']);
-    $body = curl_exec($ch);
-    return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), is_string($body) ? $body : ''];
-};
-
 try {
-    $app = AiAppService::get($appId);
-    if ($app === null) {
-        exit(0);
-    }
-    $status = 0;
-    $body = '';
-    for ($try = 0; $try < 10; $try++) {
-        [$status, $body] = $get('/v1/calls/' . $uuid);
-        if ($status !== 404) {
-            break;
+    AiRequestIngestService::ingestFinishedCall(
+        $appId,
+        $uuid,
+        $key,
+        static function (string $err): void {
+            fwrite(STDERR, "ai_request: {$err}\n");
         }
-        usleep(500000);
-    }
-    $call = $status === 200 ? json_decode($body, true) : null;
-    if (!is_array($call)) {
-        fwrite(STDERR, "ai_request: no result for {$uuid} (HTTP {$status})\n");
-        exit(0);
-    }
-    $intentId = (string) ($call['intent'] ?? '');
-    $intent = null;
-    $cfg = AiAppService::config($app);
-    foreach ($cfg['intents'] ?? [] as $i) {
-        if ($i['id'] === $intentId) {
-            $intent = $i;
-        }
-    }
-    $builtin = ($app['app_type'] ?? '') === AiAppService::BUILTIN_AGENT;
-    if ($intent === null && $builtin && $intentId !== '') {
-        foreach ($cfg['transfers'] ?? [] as $t) {
-            if (($t['id'] ?? '') === $intentId) {
-                $intent = ['id' => $intentId, 'name' => (string) ($t['usage'] ?? $intentId)];
-                break;
-            }
-        }
-    }
-    $transcript = PrivacyService::redactTranscriptIfEnabled(AiAppService::callText($call, $builtin, MailTemplateService::systemLanguage()));
-    $caller = mb_substr((string) ($call['caller'] ?? ''), 0, 40);
-    $callerName = mb_substr((string) ($call['caller_name'] ?? ''), 0, 80);
-    $result = preg_replace('/[^a-z_]/', '', (string) ($call['result'] ?? '')) ?? '';
-    $turns = count(array_filter((array) ($call['conversation'] ?? []), static fn ($t) => is_array($t) && ($t['role'] ?? '') === 'caller'))
-        ?: count(array_filter(array_map('strval', (array) ($call['transcripts'] ?? []))));
-    getDB()->prepare('INSERT IGNORE INTO ai_requests (app_id, call_uuid, caller, caller_name, intent_id, intent_name, transcript, score, result, turns)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        ->execute([$appId, $uuid, $caller, $callerName, $intent ? $intentId : 'none',
-                   $intent['name'] ?? '', $transcript, (float) ($call['score'] ?? 0), substr($result, 0, 20), min(255, $turns)]);
-
-    if ($builtin && $caller !== '' && $transcript !== '') {
-        try {
-            $memLang = (string) ($cfg['stt_lang'] ?? MailTemplateService::systemLanguage());
-            if (internalDispatchIsPortalUser()) {
-                require_once dirname(__DIR__) . '/src/services/ai/AiMemoryService.php';
-                if (AiMemoryService::isEnabled()) {
-                    AiMemoryService::extractAndStore('caller', $caller, $transcript, 'ai_call:' . $uuid, $memLang);
-                }
-            } else {
-                $resp = internalDispatchCall('ai_memory', [
-                    'entity_type' => 'caller',
-                    'entity_key' => $caller,
-                    'transcript' => $transcript,
-                    'source' => 'ai_call:' . $uuid,
-                    'lang' => $memLang,
-                ], 30);
-                if ($resp === null || empty($resp['ok'])) {
-                    fwrite(STDERR, "ai_request: memory dispatch failed\n");
-                }
-            }
-        } catch (\Throwable $e) {
-            fwrite(STDERR, 'ai_request: memory extract failed: ' . $e->getMessage() . "\n");
-        }
-    }
-
-    $to = (string) ($intent['email'] ?? '');
-    if ($to === '' && $builtin) {                                  // the agent's "send each call to" address
-        $to = (string) (AiAppService::config($app)['summary_email'] ?? '');
-    }
-    if ($to !== '') {
-        $attachments = [];
-        $tmp = null;
-        try {
-            if (!empty($call['audio'])) {
-                [$st, $wav] = $get('/v1/calls/' . $uuid . '/audio');
-                if ($st === 200 && str_starts_with($wav, 'RIFF')) {
-                    $tmp = tempnam(sys_get_temp_dir(), 'aireq');
-                    if ($tmp !== false) {
-                        @chmod($tmp, 0600);
-                        file_put_contents($tmp, $wav);
-                        $attachments[] = ['path' => $tmp, 'name' => 'request-' . date('Ymd-His') . '.wav', 'type' => 'audio/wav'];
-                    } else {
-                        $tmp = null;
-                    }
-                }
-            }
-            $lang = MailTemplateService::systemLanguage();
-            $domain = getSystemSetting('pjsip_external_domain', '') ?: portalEnv('PORTAL_DOMAIN', gethostname() ?: 'localhost');
-            $res = MailTemplateService::send('ai_request', $to, $lang, [
-                'request' => $intent['name'] ?? (string) $app['title'], 'caller' => trim($callerName . ' ' . $caller), 'caller_name' => $callerName,
-                'caller_number' => $caller, 'transcript' => $transcript !== '' ? $transcript : '—', 'app' => (string) $app['title'],
-                'date' => formatDateTime(), 'portal_link' => 'https://' . $domain . '/ai-agent',
-            ], [], $attachments);
-            if (!empty($res['success'])) {
-                getDB()->prepare('UPDATE ai_requests SET mail_sent = 1 WHERE call_uuid = ?')->execute([$uuid]);
-            } else {
-                fwrite(STDERR, 'ai_request: mail failed: ' . ($res['error'] ?? '?') . "\n");
-            }
-        } finally {
-            if ($tmp) {
-                @unlink($tmp);
-            }
-        }
-    }
+    );
 } catch (\Throwable $e) {
     fwrite(STDERR, 'ai_request: ' . $e->getMessage() . "\n");
 }

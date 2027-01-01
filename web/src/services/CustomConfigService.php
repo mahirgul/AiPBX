@@ -49,7 +49,7 @@ final class CustomConfigService
         ],
         'manager' => [
             'filename' => 'manager_custom.conf',
-            'reload' => 'module reload manager',
+            'reload' => 'manager reload',
             'first_value_wins' => false,
         ],
         'cdr' => [
@@ -59,7 +59,7 @@ final class CustomConfigService
         ],
         'logger' => [
             'filename' => 'logger_custom.conf',
-            'reload' => 'module reload logger',
+            'reload' => 'logger reload',
             'first_value_wins' => true,
         ],
         'rtp' => [

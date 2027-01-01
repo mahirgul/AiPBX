@@ -48,7 +48,6 @@ function uiResolveShortPageTitle(string $title): array {
         '/advanced-config'      => 'sidebar.item_advanced_config',
         '/ai-cloud'             => 'sidebar.item_ai_cloud',
         '/ai-tts'               => 'sidebar.item_ai_tts',
-        '/api-keys'             => 'sidebar.item_api_keys',
         '/audit-log'            => 'sidebar.item_audit_log',
         '/backup'               => 'sidebar.item_backup',
         '/blacklist'            => 'sidebar.item_blacklist',
@@ -65,8 +64,6 @@ function uiResolveShortPageTitle(string $title): array {
         '/extensions'           => 'sidebar.item_extensions',
         '/external-dbs'         => 'sidebar.item_external_dbs',
         '/fail2ban'             => 'sidebar.item_fail2ban',
-        '/fax-inbox'            => 'sidebar.item_fax_inbox',
-        '/fax-sent'             => 'sidebar.item_fax_sent',
         '/feature-codes'        => 'sidebar.item_feature_codes',
         '/feature-codes-status' => 'sidebar.item_feature_codes_status',
         '/file-storage'         => 'sidebar.item_file_storage',
@@ -80,6 +77,7 @@ function uiResolveShortPageTitle(string $title): array {
         '/ms-teams'             => 'sidebar.item_ms_teams',
         '/network-services'     => 'sidebar.item_network_services',
         '/pause-reports'        => 'sidebar.item_pause_reports',
+        '/pause-reasons'        => 'sidebar.item_pause_reports',
         '/pending-sync'         => 'sidebar.item_pending_sync',
         '/plugins'              => 'sidebar.item_plugins',
         '/privacy'              => 'sidebar.item_privacy',
@@ -95,7 +93,8 @@ function uiResolveShortPageTitle(string $title): array {
     ];
 
     if ($path !== '' && isset($routeShortKey[$path]) && function_exists('t')) {
-        $skip = ($path === '/system-users' && $plain !== trim(html_entity_decode(strip_tags((string) t('system_users.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $skip = ($path === '/system-users' && $plain !== trim(html_entity_decode(strip_tags((string) t('system_users.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
+            || ($path === '/extensions' && $plain !== trim(html_entity_decode(strip_tags((string) t('extensions.title')), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
         if (!$skip) {
             $key = $routeShortKey[$path];
             $short = trim((string) t($key));
@@ -258,10 +257,10 @@ function uiTabs(array $items, string $active): string {
     return $html . '</div>';
 }
 
-function uiSaveButton($title = null, $extra_attr = '', $icon = 'fa-save') {
+function uiSaveButton($title = null, $extra_attr = '', $icon = 'fa-save', ?bool $canEdit = null) {
     $title = $title ?? t('common.save');
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'edit')) {
+    $allowed = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
+    if (!$allowed) {
         return '';
     }
     $safe = htmlspecialchars($title, ENT_QUOTES);
@@ -275,9 +274,8 @@ function uiCancelButton($onclick = '', $title = null) {
     return '<button type="button" class="btn btn-secondary" ' . $click_attr . ' data-tip="' . $safe . '" aria-label="' . $safe . '"><i class="fas fa-times" aria-hidden="true"></i><span class="btn-label">' . $safe . '</span></button>';
 }
 
-function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null) {
-    $module = getModuleKeyForPage();
-    $can_edit = hasModulePermission($module, 'edit');
+function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $save_icon = 'fa-save', ?string $customActionsHtml = null, ?bool $canEdit = null) {
+    $can_edit = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
     if ($customActionsHtml !== null) {
         $close_btn = ($close_fn !== false && $close_fn !== '') ? uiCancelButton($close_fn, t('common.cancel')) : '';
         return '<div class="modal-footer">' . $close_btn . $customActionsHtml . '</div>';
@@ -287,7 +285,7 @@ function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $sav
     $close_label = (!$has_save || !$can_edit) ? t('common.close') : t('common.cancel');
     return '<div class="modal-footer">' .
                uiCancelButton($close_fn, $close_label) .
-               ($has_save && $can_edit ? uiSaveButton($save_title, $save_attr, $save_icon) : '') .
+               ($has_save && $can_edit ? uiSaveButton($save_title, $save_attr, $save_icon, $can_edit) : '') .
            '</div>';
 }
 
@@ -296,14 +294,14 @@ function uiModalFooter($close_fn = '', $save_title = null, $save_attr = '', $sav
  * Posts to each page's existing 'toggle_status' handler (PBXHelper::toggleStatus()) — $idFieldName
  * is passed in rather than assumed, so no page's POST handler needs to change to adopt this.
  */
-function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status', $toggleValue = '1') {
+function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle_status', $toggleValue = '1', ?bool $canEdit = null) {
     $active = ((int)$isActive === 1);
     $icon = $active ? 'fa-check-circle' : 'fa-times-circle';
     $label = $active ? t('common.active') : t('common.passive');
     $safeLabel = htmlspecialchars($label, ENT_QUOTES);
     $stateClass = $active ? 'is-active' : 'is-inactive';
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'edit')) {
+    $allowed = $canEdit ?? hasModulePermission(getModuleKeyForPage(), 'edit');
+    if (!$allowed) {
         return '<span class="ui-status-icon ' . $stateClass . '" data-tip="' . $safeLabel . '" data-tip-tap="1" aria-label="' . $safeLabel . '">'
             . '<i class="fas ' . $icon . '" aria-hidden="true"></i>'
             . '</span>';
@@ -323,11 +321,11 @@ function uiStatusToggleForm($id, $isActive, $idFieldName, $toggleField = 'toggle
  * $extraHidden lets pages with a compound delete key (e.g. roles.php's role_key) add extra hidden
  * fields after the id field, in insertion order, without needing their own copy of this form.
  */
-function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = '') {
+function uiDeleteForm($id, $idFieldName, $deleteField, $confirmMessage = null, $title = null, $icon = 'fa-trash-alt', array $extraHidden = [], $formStyle = '', ?bool $canDelete = null) {
     $confirmMessage = $confirmMessage ?? t('common.confirm_delete');
     $title = $title ?? t('common.delete');
-    $module = getModuleKeyForPage();
-    if (!hasModulePermission($module, 'delete')) {
+    $allowed = $canDelete ?? hasModulePermission(getModuleKeyForPage(), 'delete');
+    if (!$allowed) {
         return '';
     }
     $extraHtml = '';
@@ -455,4 +453,257 @@ function uiTableEmptyRow($colspan = 1, $message = null, $icon = 'fa-inbox') {
                    '<span>' . htmlspecialchars($message) . '</span>' .
                '</div>' .
            '</td></tr>';
+}
+
+/**
+ * Unified audio announcement picker (single or multi-select) with inline audio preview
+ * and an optional quick link to /sounds to upload or manage announcements.
+ *
+ * @param array<string, mixed> $config
+ */
+function uiAudioPicker(array $config): string {
+    $name = (string) ($config['name'] ?? '');
+    $id = (string) ($config['id'] ?? '');
+    $mode = (($config['mode'] ?? 'single') === 'multiple') ? 'multiple' : 'single';
+    $valueField = (string) ($config['value_field'] ?? 'audio_file');
+    $announcements = is_array($config['announcements'] ?? null) ? $config['announcements'] : [];
+    $selectedRaw = $config['selected'] ?? ($mode === 'multiple' ? [] : '');
+    if (is_array($selectedRaw)) {
+        $selectedList = array_map('strval', $selectedRaw);
+    } elseif ((string) $selectedRaw !== '') {
+        $selectedList = [(string) $selectedRaw];
+    } else {
+        $selectedList = [];
+    }
+    $selectClass = trim('form-control ' . (string) ($config['select_class'] ?? ''));
+    $requiredAttr = !empty($config['required']) ? ' required' : '';
+    $onchangeAttr = !empty($config['onchange']) ? ' onchange="' . h((string) $config['onchange']) . '"' : '';
+    $multipleAttr = $mode === 'multiple'
+        ? ' multiple size="' . max(2, min(10, (int) ($config['size'] ?? 4))) . '"'
+        : '';
+
+    $optionsHtml = '';
+    if ($mode === 'single' && isset($config['empty_option'])) {
+        $emptyVal = (string) ($config['empty_value'] ?? '');
+        $isSel = in_array($emptyVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($emptyVal) . '" data-audio-file=""' . $isSel . '>'
+            . h((string) $config['empty_option']) . '</option>';
+    }
+    if ($mode === 'single' && is_array($config['default_option'] ?? null)) {
+        $defVal = (string) ($config['default_option']['value'] ?? '');
+        $defLbl = (string) ($config['default_option']['label'] ?? $defVal);
+        $defAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $defVal));
+        $isSel = in_array($defVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($defVal) . '" data-audio-file="' . h($defAudio) . '"' . $isSel . '>'
+            . h($defLbl) . '</option>';
+    }
+    $showPath = !empty($config['show_audio_path']);
+    foreach ($announcements as $anc) {
+        $audioFile = (string) ($anc['audio_file'] ?? '');
+        $cleanAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $audioFile));
+        $optVal = match ($valueField) {
+            'id' => (string) ($anc['id'] ?? ''),
+            'basename' => $cleanAudio,
+            default => $audioFile,
+        };
+        $optLabel = (string) ($anc['title'] ?? $audioFile);
+        if ($showPath && $audioFile !== '') {
+            $optLabel .= ' (' . $audioFile . ')';
+        }
+        $isSel = in_array($optVal, $selectedList, true) ? ' selected' : '';
+        $optionsHtml .= '<option value="' . h($optVal) . '" data-audio-file="' . h($cleanAudio) . '"' . $isSel . '>'
+            . h($optLabel) . '</option>';
+    }
+
+    $previewTip = h(t('sounds.listen_tooltip'));
+    $manageTip = h(t('sounds.manage_sounds_tooltip'));
+    $showManage = ($config['show_manage_link'] ?? true)
+        && function_exists('hasModulePermission')
+        && hasModulePermission('sounds', 'view');
+
+    $actionsHtml = '<div class="ui-audio-picker-actions">'
+        . '<button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="UIHelper.toggleAudioPickerPreview(' . jsArg($id) . ', this)" data-tip="' . $previewTip . '" aria-label="' . $previewTip . '">'
+        . '<i class="fas fa-play" aria-hidden="true"></i>'
+        . '</button>';
+    if ($showManage) {
+        $actionsHtml .= '<a href="/sounds" class="btn btn-icon btn-secondary btn-sm" data-tip="' . $manageTip . '" aria-label="' . $manageTip . '">'
+            . '<i class="fas fa-folder-open" aria-hidden="true"></i>'
+            . '</a>';
+    }
+    $actionsHtml .= '</div>';
+
+    $randomHtml = '';
+    if ($mode === 'multiple' && !empty($config['random_name'])) {
+        $rndName = h((string) $config['random_name']);
+        $rndIdAttr = !empty($config['random_id']) ? ' id="' . h((string) $config['random_id']) . '"' : '';
+        $rndChecked = !empty($config['random_checked']) ? ' checked' : '';
+        $rndLabel = h((string) ($config['random_label'] ?? ''));
+        $randomHtml = '<label class="ui-audio-picker-random">'
+            . '<input type="hidden" name="' . $rndName . '" value="0">'
+            . '<input type="checkbox" name="' . $rndName . '"' . $rndIdAttr . ' value="1" class="u-accent"' . $rndChecked . '>'
+            . '<span>' . $rndLabel . '</span>'
+            . '</label>';
+    }
+
+    if ($mode === 'multiple') {
+        $labelledByAttr = !empty($config['labelled_by'])
+            ? ' aria-labelledby="' . h((string) $config['labelled_by']) . '"'
+            : '';
+        $itemsHtml = '';
+        foreach ($announcements as $anc) {
+            $audioFile = (string) ($anc['audio_file'] ?? '');
+            $cleanAudio = (string) preg_replace('/\.wav$/i', '', str_replace('custom/', '', $audioFile));
+            $optVal = match ($valueField) {
+                'id' => (string) ($anc['id'] ?? ''),
+                'basename' => $cleanAudio,
+                default => $audioFile,
+            };
+            $optLabel = (string) ($anc['title'] ?? $audioFile);
+            if ($showPath && $audioFile !== '') {
+                $optLabel .= ' (' . $audioFile . ')';
+            }
+            $isChecked = in_array($optVal, $selectedList, true) ? ' checked' : '';
+            $itemsHtml .= '<div class="ui-audio-picker-item">'
+                . '<label class="ui-audio-picker-check">'
+                . '<input type="checkbox" name="' . h($name) . '" value="' . h($optVal) . '" data-audio-file="' . h($cleanAudio) . '" class="u-accent"' . $isChecked . '>'
+                . '<span class="ui-audio-picker-label">' . h($optLabel) . '</span>'
+                . '</label>'
+                . '<button type="button" class="btn btn-icon btn-secondary btn-sm ui-audio-picker-item-play" onclick="UIHelper.toggleAudioFilePreview(' . jsArg($cleanAudio) . ', this)" data-tip="' . $previewTip . '" aria-label="' . $previewTip . '">'
+                . '<i class="fas fa-play" aria-hidden="true"></i>'
+                . '</button>'
+                . '</div>';
+        }
+        if ($itemsHtml === '') {
+            $itemsHtml = '<div class="ui-audio-picker-empty">' . h(t('common.no_records')) . '</div>';
+        }
+        $controlHtml = '<div id="' . h($id) . '" class="ui-audio-picker-list" role="group"' . $labelledByAttr . ' data-audio-picker-list>'
+            . $itemsHtml
+            . '</div>';
+    } else {
+        $controlHtml = '<select name="' . h($name) . '" id="' . h($id) . '" class="' . h($selectClass) . '"' . $multipleAttr . $requiredAttr . $onchangeAttr . '>'
+            . $optionsHtml
+            . '</select>';
+    }
+
+    return '<div class="ui-audio-picker" data-audio-picker>'
+        . '<div class="ui-audio-picker-row">'
+        . $controlHtml
+        . $actionsHtml
+        . '</div>'
+        . $randomHtml
+        . '</div>';
+}
+
+/**
+ * Unified searchable checkbox-card multi-picker for roles, users, and extensions.
+ * Matches the Queues supervisor card grid & uiAudioPicker active styling across core
+ * pages and plugins while submitting standard checkbox arrays (`name[]`).
+ *
+ * @param array<string, mixed> $config
+ */
+function uiCheckPicker(array $config): string {
+    $name = (string) ($config['name'] ?? '');
+    $id = (string) ($config['id'] ?? '');
+    $items = is_array($config['items'] ?? null) ? $config['items'] : [];
+    $selectedRaw = $config['selected'] ?? [];
+    if (is_array($selectedRaw)) {
+        $selectedList = array_values(array_filter(array_map(static fn($v): string => trim((string) $v), $selectedRaw), static fn(string $v): bool => $v !== ''));
+    } else {
+        $selectedList = array_values(array_filter(array_map('trim', explode(',', (string) $selectedRaw)), static fn(string $v): bool => $v !== ''));
+    }
+    $selectedMap = array_fill_keys($selectedList, true);
+
+    $total = count($items);
+    $searchable = array_key_exists('searchable', $config) ? !empty($config['searchable']) : ($total >= 7);
+    $showActions = array_key_exists('show_actions', $config) ? !empty($config['show_actions']) : ($total >= 4);
+    $columns = (string) ($config['columns'] ?? '2');
+    $maxHeight = max(100, min(420, (int) ($config['max_height'] ?? 200)));
+    $checkboxClass = trim('u-accent ' . (string) ($config['checkbox_class'] ?? ''));
+    $sentField = trim((string) ($config['sent_field'] ?? ''));
+    $emptyText = (string) ($config['empty_text'] ?? t('common.no_records'));
+    $searchPh = (string) ($config['search_placeholder'] ?? t('common.filter_placeholder', 'Filter…'));
+    $labelledByAttr = !empty($config['labelled_by']) ? ' aria-labelledby="' . h((string) $config['labelled_by']) . '"' : '';
+    $idAttr = $id !== '' ? ' id="' . h($id) . '"' : '';
+
+    $gridClass = 'ui-check-picker-grid';
+    if ($columns === '1') {
+        $gridClass .= ' ui-check-picker-cols-1';
+    } elseif ($columns === 'compact') {
+        $gridClass .= ' ui-check-picker-cols-compact';
+    }
+
+    $checkedCount = 0;
+    $itemsHtml = '';
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $val = (string) ($item['value'] ?? '');
+        $label = (string) ($item['label'] ?? $val);
+        $sub = (string) ($item['sub'] ?? '');
+        $badge = (string) ($item['badge'] ?? '');
+        $badgeClass = (string) ($item['badge_class'] ?? 'badge-secondary');
+        $disabled = !empty($item['disabled']);
+        $isChecked = !$disabled && isset($selectedMap[$val]);
+        if ($isChecked) {
+            $checkedCount++;
+        }
+        $searchHay = mb_strtolower(trim($label . ' ' . $sub . ' ' . $val . ' ' . $badge), 'UTF-8');
+
+        $metaHtml = '<span class="ui-check-picker-text">'
+            . '<span class="ui-check-picker-title">' . h($label) . '</span>'
+            . ($sub !== '' && $sub !== $label ? '<span class="ui-check-picker-sub">' . h($sub) . '</span>' : '')
+            . '</span>';
+        $badgeHtml = $badge !== ''
+            ? '<span class="badge ' . h($badgeClass) . ' ui-check-picker-badge">' . h($badge) . '</span>'
+            : '';
+
+        $itemsHtml .= '<label class="ui-check-picker-item" data-check-search="' . h($searchHay) . '">'
+            . '<input type="checkbox" name="' . h($name) . '" value="' . h($val) . '" class="' . h($checkboxClass) . '"'
+            . ($isChecked ? ' checked' : '')
+            . ($disabled ? ' disabled' : '')
+            . '>'
+            . $metaHtml
+            . $badgeHtml
+            . '</label>';
+    }
+
+    if ($itemsHtml === '') {
+        $itemsHtml = '<div class="ui-check-picker-empty">' . h($emptyText) . '</div>';
+    }
+
+    $barHtml = '';
+    if ($total > 0 && ($searchable || $showActions)) {
+        $searchHtml = '';
+        if ($searchable) {
+            $searchHtml = '<div class="ui-check-picker-search">'
+                . '<i class="fas fa-search" aria-hidden="true"></i>'
+                . '<input type="search" class="form-control ui-check-picker-filter" placeholder="' . h($searchPh) . '" aria-label="' . h($searchPh) . '" data-check-picker-search>'
+                . '</div>';
+        }
+        $selectAllTip = h(t('common.select_all', 'Select all'));
+        $clearTip = h(t('common.clear_selection', 'Clear selection'));
+        $actionsHtml = '<div class="ui-check-picker-meta">'
+            . '<span class="ui-check-picker-count" data-check-picker-count>' . $checkedCount . ' / ' . $total . '</span>';
+        if ($showActions) {
+            $actionsHtml .= '<button type="button" class="btn btn-icon btn-secondary btn-xs" data-check-picker-all data-tip="' . $selectAllTip . '" aria-label="' . $selectAllTip . '">'
+                . '<i class="fas fa-check-double" aria-hidden="true"></i></button>'
+                . '<button type="button" class="btn btn-icon btn-secondary btn-xs" data-check-picker-none data-tip="' . $clearTip . '" aria-label="' . $clearTip . '">'
+                . '<i class="fas fa-times" aria-hidden="true"></i></button>';
+        }
+        $actionsHtml .= '</div>';
+        $barHtml = '<div class="ui-check-picker-bar">' . $searchHtml . $actionsHtml . '</div>';
+    }
+
+    $sentHtml = $sentField !== ''
+        ? '<input type="hidden" name="' . h($sentField) . '" value="1">'
+        : '';
+
+    return '<div' . $idAttr . ' class="ui-check-picker" data-check-picker>'
+        . $sentHtml
+        . $barHtml
+        . '<div class="' . $gridClass . '" role="group"' . $labelledByAttr . ' data-check-picker-grid style="--ui-cp-maxh:' . $maxHeight . 'px">'
+        . $itemsHtml
+        . '</div>'
+        . '</div>';
 }

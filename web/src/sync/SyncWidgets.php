@@ -20,6 +20,7 @@
  */
 
 require_once __DIR__ . '/ConfWriter.php';
+require_once __DIR__ . '/DialplanBuilders.php';
 
 function syncWidgets() {
     return withSyncLock('widgets', '__syncWidgetsBody');

@@ -41,6 +41,17 @@ try {
     } catch (\Throwable $e) {
         $appendLog('/var/log/asterisk/sync_queue_logs_error.log', date('[Y-m-d H:i:s] ') . 'auto_unpause: ' . $e->getMessage() . "\n");
     }
+    try {
+        // Breaks and DND states read live by the extension dialplan (LampService BREAK & DND states).
+        require_once dirname(__DIR__) . '/src/services/LampService.php';
+        LampService::refreshBreaks();
+        LampService::refreshDnds();
+        // Working time of agents whose session ran out (browser closed): ended at their last activity.
+        require_once dirname(__DIR__) . '/src/services/AgentShiftService.php';
+        AgentShiftService::closeIdle($db);
+    } catch (\Throwable $e) {
+        $appendLog('/var/log/asterisk/sync_queue_logs_error.log', date('[Y-m-d H:i:s] ') . 'breaks/shifts: ' . $e->getMessage() . "\n");
+    }
 
     $inserted = QueueLogSyncService::syncFromAsterisk($db);
     if ($inserted > 0) {

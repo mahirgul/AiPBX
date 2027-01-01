@@ -499,21 +499,6 @@ final class BuiltinAiAgentService
         return $out;
     }
 
-    /** The agents that transfer to a destination (deleting it is refused while they do): their titles. @return list<string> */
-    public static function agentsUsing(string $type, array $ids): array
-    {
-        $out = [];
-        foreach (AiAppService::all(true) as $agent) {
-            foreach ((array) (AiAppService::config($agent)['transfers'] ?? []) as $t) {
-                if (($t['type'] ?? '') === $type && in_array((string) ($t['target'] ?? ''), array_map('strval', $ids), true)) {
-                    $out[] = (string) $agent['title'];
-                    break;
-                }
-            }
-        }
-        return $out;
-    }
-
     /** The knowledge bases an agent may search: [{id, name, description}], the model chooses one by its description. */
     public static function knowledgeSources(array $c): array
     {
@@ -610,8 +595,11 @@ final class BuiltinAiAgentService
                     $out['stt_model'] = $stt;
                     $out['stt_cloud'] = AiAppService::cloudSttPayload($sttId, $lang);
                 }
+            } elseif (str_starts_with($stt, 'local:') && AiAppService::isScopeEnabled('local')) {
+                $out['stt_model'] = substr($stt, 6);
             }
-            if (($out['stt_cloud']['provider'] ?? '') === 'deepgram' && isset($out['stt_cloud'])) {
+            if ((($out['stt_cloud']['provider'] ?? '') === 'deepgram' && isset($out['stt_cloud']))
+                || ($out['stt_model'] !== '' && !str_starts_with($out['stt_model'], 'cloud:'))) {
                 $out['stt_keyterms'] = self::keyterms($c, $sources);
             }
             $llm = (string) ($c['understand'] ?? '');
@@ -638,10 +626,15 @@ final class BuiltinAiAgentService
                     $out['llm_cloud'] = $llmCfg;
                 }
             }
-        } elseif ($mode === 'cascade') {          // cloud blocked or off: only a local voice can still speak
+        } elseif ($mode === 'cascade') {          // cloud blocked or off: local voices and local STT still work
             $tts = (string) ($app['model_id'] ?? '');
             if (str_starts_with($tts, 'local:') && AiAppService::isScopeEnabled('local')) {
                 $out['tts_model'] = substr($tts, 6);
+            }
+            $stt = (string) ($c['stt_model'] ?? '');
+            if (str_starts_with($stt, 'local:') && AiAppService::isScopeEnabled('local')) {
+                $out['stt_model'] = substr($stt, 6);
+                $out['stt_keyterms'] = self::keyterms($c, $sources);
             }
         }
         if (!$resolveCredentials) {
@@ -655,6 +648,18 @@ final class BuiltinAiAgentService
             }
         }
         return $out;
+    }
+
+    /** The voice an account uses when it names none: Qwen's models each have their own voice set. */
+    private static function defaultRealtimeVoice(string $type, string $model): string
+    {
+        if ($type === 'google_ai') {
+            return 'Kore';
+        }
+        if ($type === 'qwen') {
+            return str_contains(strtolower($model), 'qwen-audio') ? 'longanqian' : 'Chelsie';
+        }
+        return 'alloy';
     }
 
     /** The Realtime connection of an account: provider, key, model, the agent's voice and the speech-detection settings. */
@@ -683,7 +688,7 @@ final class BuiltinAiAgentService
         $payload = [
             'provider' => $type, 'api_key' => (string) ($pc['api_key'] ?? ''), 'model' => $model,
             // the voice and the speech detection are the account's (two settings = two accounts, "Copy")
-            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: ($type === 'google_ai' ? 'Kore' : 'alloy'), 'lang' => $lang,
+            'voice' => trim((string) ($pc['realtime_voice'] ?? '')) ?: self::defaultRealtimeVoice($type, $model), 'lang' => $lang,
             'vad' => ['threshold' => max(0.1, min(0.99, (float) ($pc['realtime_vad_threshold'] ?? '') ?: 0.5)),
                       'silence_ms' => max(200, min(3000, (int) ($pc['realtime_silence_ms'] ?? '') ?: 500))],
             'noise_reduction' => in_array($pc['realtime_noise_reduction'] ?? '', self::NOISE_REDUCTION, true) ? (string) $pc['realtime_noise_reduction'] : 'off',

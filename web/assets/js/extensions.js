@@ -14,6 +14,14 @@ function closeExtensionModal() {
     UIHelper.closeOverlayModal('extensionModal');
 }
 
+function openExtensionImportModal() {
+    UIHelper.openOverlayModal('extensionImportModal');
+}
+
+function closeExtensionImportModal() {
+    UIHelper.closeOverlayModal('extensionImportModal');
+}
+
 function switchExtensionTab(tabKey, btn) {
     const panes = document.querySelectorAll('.ext-tab-pane');
     panes.forEach(pane => {
@@ -119,7 +127,7 @@ function openCreateExtensionModal() {
     if (recPolicyEl) recPolicyEl.value = '';
 
     const permEl = document.getElementById('modal_permission_group_id');
-    if (permEl) permEl.value = '1';
+    if (permEl) permEl.value = permEl.dataset.defaultGroup || '1';
     const bsgEl = document.getElementById('modal_boss_secretary_group_id');
     if (bsgEl) bsgEl.value = '';
 
@@ -198,7 +206,7 @@ function openEditExtensionModal(item) {
     if (recPolicyEl) recPolicyEl.value = item.record_policy || '';
 
     const permEl = document.getElementById('modal_permission_group_id');
-    if (permEl) permEl.value = item.permission_group_id || '1';
+    if (permEl) permEl.value = item.permission_group_id || permEl.dataset.defaultGroup || '1';
     const bsgEl = document.getElementById('modal_boss_secretary_group_id');
     if (bsgEl) bsgEl.value = item.boss_secretary_group_id || '';
 

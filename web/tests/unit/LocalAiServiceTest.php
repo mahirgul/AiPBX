@@ -163,4 +163,37 @@ final class LocalAiServiceTest extends TestCase
         $this->assertSame(['ema-lightning', 'Merhaba', 24000], [$req['model'], $req['text'], $req['sample_rate']]);
     }
 
+    public function testLocalSttAndTinyasrCatalog(): void
+    {
+        $pcm = str_repeat(pack('v', 0), 1600);
+        $wav = 'RIFF' . pack('V', 36 + strlen($pcm)) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16) . 'data' . pack('V', strlen($pcm)) . $pcm;
+        $this->fake(function (string $method, string $url, ?string $body) {
+            if (str_contains($url, '/v1/stt?')) {
+                return self::json(['text' => 'Merhaba dünya', 'language' => 'tr', 'audio_seconds' => 0.2, 'elapsed_ms' => 14, 'realtime_factor' => 14.3]);
+            }
+            if (str_ends_with($url, '/v1/catalog/tinyasr')) {
+                return self::json(['models' => [['key' => 'pl-cs-sk', 'id' => 'tinyasr-pl-cs-sk', 'title' => 'TinyASR Polish / Czech / Slovak']]]);
+            }
+            if (str_ends_with($url, '/v1/models/add')) {
+                return self::json(['id' => 'tinyasr-pl-cs-sk', 'state' => 'downloading'], 202);
+            }
+            return self::json(['models' => [
+                ['id' => 'tinyasr-tr-az', 'title' => 'TinyASR Turkish / Azerbaijani', 'kind' => 'stt', 'state' => 'ready', 'languages' => ['tr', 'az']],
+            ]]);
+        });
+
+        $this->assertCount(1, LocalAiService::readySttModels());
+        $res = LocalAiService::stt('tinyasr-tr-az', $wav, 'tr-TR', ['AiPBX']);
+        $this->assertSame('Merhaba dünya', $res['text']);
+        $this->assertSame('tr', $res['language']);
+        $this->assertStringContainsString('/v1/stt?model=tinyasr-tr-az&beam=4&lang=tr-TR&keyterm=AiPBX', $this->calls[1]['url']);
+        $this->assertSame('audio/wav', $this->calls[1]['headers']['Content-Type']);
+
+        $cat = LocalAiService::tinyasrCatalog();
+        $this->assertSame('pl-cs-sk', $cat[0]['key']);
+        $_SESSION['user_id'] = null;
+        $added = LocalAiService::addTinyasrModel('pl-cs-sk', true);
+        $this->assertSame('tinyasr-pl-cs-sk', $added);
+    }
+
 }

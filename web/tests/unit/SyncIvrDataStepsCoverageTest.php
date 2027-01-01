@@ -25,7 +25,6 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
             $this->db->exec("DELETE FROM pbx_ivr_data_steps WHERE id IN ({$ids})");
         }
         $this->db->exec("DELETE FROM pbx_ivr_data_steps WHERE name LIKE 'zz_cov_%' OR id BETWEEN 7931 AND 7939");
-        syncIvrDataSteps();
     }
 
     public function testDtmfInputSourceWithPromptFile(): void
@@ -42,11 +41,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         );
         $stmt->execute([$id]);
 
-        $this->assertTrue(syncIvrDataSteps());
-
-        $file = ASTERISK_PBX_DIR . '/extensions_ivrdata.conf';
-        $this->assertFileExists($file);
-        $conf = (string)file_get_contents($file);
+        $conf = buildIvrDataStepsConf($this->db);
 
         $this->assertStringContainsString("[aipbx-ivr-data-{$id}]", $conf);
         $this->assertStringContainsString("exten => s,1,NoOp(Dynamic Routing {$id}: zz_cov_step_{$id})", $conf);
@@ -79,9 +74,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         );
         $stmt->execute([$id]);
 
-        syncIvrDataSteps();
-
-        $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_ivrdata.conf');
+        $conf = buildIvrDataStepsConf($this->db);
         $this->assertStringContainsString("[aipbx-ivr-data-{$id}]", $conf);
         // Prompt is empty, so double comma
         $this->assertStringContainsString('same => n(ask),Read(DR_INPUT,,10,,,5)', $conf);
@@ -98,9 +91,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         );
         $stmt->execute([$id]);
 
-        syncIvrDataSteps();
-
-        $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_ivrdata.conf');
+        $conf = buildIvrDataStepsConf($this->db);
         $section = substr($conf, (int)strpos($conf, "[aipbx-ivr-data-{$id}]"));
         $this->assertStringContainsString('same => n,Set(DR_INPUT=${CALLERID(num)})', $section);
         $this->assertStringNotContainsString('Read(DR_INPUT', $section);
@@ -117,9 +108,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         );
         $stmt->execute([$id]);
 
-        syncIvrDataSteps();
-
-        $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_ivrdata.conf');
+        $conf = buildIvrDataStepsConf($this->db);
         $this->assertStringNotContainsString("[aipbx-ivr-data-{$id}]", $conf);
     }
 
@@ -135,9 +124,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
         );
         $stmt->execute([$id]);
 
-        syncIvrDataSteps();
-
-        $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_ivrdata.conf');
+        $conf = buildIvrDataStepsConf($this->db);
         $this->assertStringContainsString('same => n(ask),Read(DR_INPUT,,30,,,1)', $conf);
     }
 
@@ -157,9 +144,7 @@ final class SyncIvrDataStepsCoverageTest extends TestCase
             "../../etc/passwd\n same => n,System(evil)",
         ]);
 
-        syncIvrDataSteps();
-
-        $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/extensions_ivrdata.conf');
+        $conf = buildIvrDataStepsConf($this->db);
 
         // Verify no arbitrary dialplan lines were injected
         $this->assertDoesNotMatchRegularExpression('/^\s*same => n,System/m', $conf);

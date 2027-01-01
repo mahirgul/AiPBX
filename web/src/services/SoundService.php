@@ -6,6 +6,9 @@ require_once dirname(__DIR__, 2) . '/modules/destinations/DestinationRegistry.ph
  */
 
 class SoundService {
+    /** Whitelisted audio extensions allowed inside Music on Hold class directories. */
+    public const MOH_ALLOWED_EXTENSIONS = ['wav', 'mp3', 'gsm', 'alaw', 'ulaw'];
+
     /**
      * Sync domains whose generators copy an announcement, and the destination
      * after it, into their own dialplan (buildDestinationLines('announcement')).
@@ -247,7 +250,7 @@ class SoundService {
                         UNION ALL
                         SELECT id FROM pbx_ivr_data_steps WHERE prompt_file = ?
                         UNION ALL
-                        SELECT id FROM pbx_queues WHERE periodic_announce = ? OR callback_announce = ? OR join_announce = ? OR agent_announce = ?
+                        SELECT id FROM pbx_queues WHERE periodic_announce = ? OR callback_announce = ? OR join_announce = ? OR agent_announce = ? OR survey_announce = ?
                         UNION ALL
                         SELECT id FROM pbx_hangup_actions WHERE announcement_id = ?
                         UNION ALL
@@ -255,8 +258,23 @@ class SoundService {
                         UNION ALL
                         SELECT 1 AS id FROM sys_settings WHERE setting_key = 'privacy_notice_sound_id' AND setting_value = ?
                     ) refs",
-                    [$afile, $afile, $afile, $afile, $afile, $afile, $anc_id, $anc_id, $sid]
+                    [$afile, $afile, $afile, $afile, $afile, $afile, $afile, $anc_id, $anc_id, $sid]
                 );
+                if ($refs === 0 && $afile !== '') {
+                    require_once __DIR__ . '/AudioSelectionHelper.php';
+                    $queueAudioRows = DBHelper::fetchAll(
+                        'SELECT periodic_announce, fallback_announcements_json FROM pbx_queues WHERE periodic_announce IS NOT NULL OR fallback_announcements_json IS NOT NULL'
+                    );
+                    foreach ($queueAudioRows as $qRow) {
+                        if (
+                            AudioSelectionHelper::containsFile($qRow['periodic_announce'] ?? '', $afile)
+                            || AudioSelectionHelper::containsFile($qRow['fallback_announcements_json'] ?? null, $afile)
+                        ) {
+                            $refs++;
+                            break;
+                        }
+                    }
+                }
                 if ($refs > 0) {
                     throw new \Exception(t('srv_tc.err_in_use'));
                 }
@@ -408,6 +426,232 @@ class SoundService {
     }
 
     /**
+     * Resolves a Music on Hold class name to its canonical on-disk directory strictly inside
+     * MOH_BASE_DIR (refusing symlinks and path traversal). Returns null when the directory
+     * does not exist on disk yet; throws \InvalidArgumentException for an unknown/invalid class.
+     */
+    public static function resolveMohClassDir(string $className): ?string
+    {
+        $className = trim($className);
+        if (preg_match('/^[a-zA-Z0-9_-]{1,64}$/D', $className) !== 1) {
+            throw new \InvalidArgumentException(t('srv_sound.err_moh_name'));
+        }
+        $dbDir = null;
+        if ($className !== 'default') {
+            $row = DBHelper::fetchOne('SELECT directory FROM pbx_moh_classes WHERE name = ? LIMIT 1', [$className]);
+            if (!$row) {
+                throw new \InvalidArgumentException(t('srv_sound.err_moh_name'));
+            }
+            $dbDir = trim((string) ($row['directory'] ?? ''));
+        } else {
+            $row = DBHelper::fetchOne("SELECT directory FROM pbx_moh_classes WHERE name = 'default' LIMIT 1");
+            if ($row && !empty($row['directory'])) {
+                $dbDir = trim((string) $row['directory']);
+            }
+        }
+
+        $mohBaseReal = realpath(MOH_BASE_DIR);
+        if ($mohBaseReal === false) {
+            return null;
+        }
+
+        $candidate = ($className === 'default') ? $mohBaseReal : ($mohBaseReal . '/' . $className);
+        if ($dbDir !== null && $dbDir !== '' && !is_link($dbDir)) {
+            $realDbDir = realpath($dbDir);
+            if ($realDbDir !== false) {
+                $isContained = ($className === 'default' && $realDbDir === $mohBaseReal)
+                    || ($className !== 'default' && str_starts_with($realDbDir, $mohBaseReal . '/'));
+                if ($isContained) {
+                    $candidate = $realDbDir;
+                }
+            }
+        }
+
+        if (is_link($candidate) || !is_dir($candidate)) {
+            return null;
+        }
+        $realDir = realpath($candidate);
+        if ($realDir === false) {
+            return null;
+        }
+        $allowed = ($className === 'default' && $realDir === $mohBaseReal)
+            || ($className !== 'default' && str_starts_with($realDir, $mohBaseReal . '/'));
+        return $allowed ? $realDir : null;
+    }
+
+    /**
+     * Parses duration in seconds from a PCM/RIFF WAV header without spawning external processes.
+     * Returns null for non-WAV files or malformed headers.
+     */
+    public static function audioDurationSeconds(string $filePath): ?float
+    {
+        $fh = @fopen($filePath, 'rb');
+        if ($fh === false) {
+            return null;
+        }
+        try {
+            $header = fread($fh, 12);
+            if (!is_string($header) || strlen($header) < 12) {
+                return null;
+            }
+            if (substr($header, 0, 4) !== 'RIFF' || substr($header, 8, 4) !== 'WAVE') {
+                return null;
+            }
+            $byteRate = 0;
+            $dataSize = 0;
+            for ($i = 0; $i < 64 && !feof($fh); $i++) {
+                $chunkHdr = fread($fh, 8);
+                if (!is_string($chunkHdr) || strlen($chunkHdr) < 8) {
+                    break;
+                }
+                $chunkId = substr($chunkHdr, 0, 4);
+                $unpacked = unpack('Vsize', substr($chunkHdr, 4, 4));
+                $chunkSize = (int) ($unpacked['size'] ?? 0);
+                if ($chunkSize < 0) {
+                    break;
+                }
+                if ($chunkId === 'fmt ' && $chunkSize >= 16) {
+                    $fmt = fread($fh, 16);
+                    if (is_string($fmt) && strlen($fmt) === 16) {
+                        $fmtData = unpack('vformat/vchannels/VsampleRate/VbyteRate', $fmt);
+                        $byteRate = (int) ($fmtData['byteRate'] ?? 0);
+                    }
+                    $remaining = $chunkSize - 16 + ($chunkSize % 2);
+                    if ($remaining > 0) {
+                        fseek($fh, $remaining, SEEK_CUR);
+                    }
+                } elseif ($chunkId === 'data') {
+                    $dataSize = $chunkSize;
+                    break;
+                } else {
+                    $skip = $chunkSize + ($chunkSize % 2);
+                    if ($skip > 0) {
+                        fseek($fh, $skip, SEEK_CUR);
+                    }
+                }
+            }
+            if ($byteRate > 0 && $dataSize > 0) {
+                return round($dataSize / $byteRate, 1);
+            }
+            return null;
+        } finally {
+            fclose($fh);
+        }
+    }
+
+    /**
+     * Lists regular audio files inside a Music on Hold class directory.
+     * Refuses symlinks, dotfiles, subdirectories, and non-whitelisted extensions.
+     *
+     * @return list<array{name: string, ext: string, playable: bool, size: int, duration: ?float, mtime: int, play_url: string, download_url: string}>
+     */
+    public static function listMohTracks(string $className): array
+    {
+        $realDir = self::resolveMohClassDir($className);
+        if ($realDir === null) {
+            return [];
+        }
+        $entries = @scandir($realDir);
+        if (!is_array($entries)) {
+            return [];
+        }
+        $tracks = [];
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
+                continue;
+            }
+            if (preg_match('/^[A-Za-z0-9._-]{1,120}$/D', $entry) !== 1 || str_contains($entry, '..')) {
+                continue;
+            }
+            $ext = strtolower(pathinfo($entry, PATHINFO_EXTENSION));
+            if (!in_array($ext, self::MOH_ALLOWED_EXTENSIONS, true)) {
+                continue;
+            }
+            $fullPath = $realDir . '/' . $entry;
+            if (is_link($fullPath) || !is_file($fullPath)) {
+                continue;
+            }
+            $realFile = realpath($fullPath);
+            if ($realFile === false || dirname($realFile) !== $realDir) {
+                continue;
+            }
+            $size = (int) (@filesize($realFile) ?: 0);
+            $mtime = (int) (@filemtime($realFile) ?: 0);
+            $playUrl = '/api/sound_play.php?moh=' . rawurlencode($className) . '&file=' . rawurlencode($entry);
+            $tracks[] = [
+                'name' => $entry,
+                'ext' => $ext,
+                'playable' => in_array($ext, ['wav', 'mp3'], true),
+                'size' => $size,
+                'duration' => $ext === 'wav' ? self::audioDurationSeconds($realFile) : null,
+                'mtime' => $mtime,
+                'play_url' => $playUrl,
+                'download_url' => $playUrl . '&download=1',
+            ];
+        }
+        usort($tracks, static fn(array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+        return $tracks;
+    }
+
+    /**
+     * Resolves a single audio file inside a valid Music on Hold class directory.
+     * Returns canonical realpath, or null when invalid, symlinked, or outside the class dir.
+     */
+    public static function resolveMohTrackFile(string $className, string $fileName): ?string
+    {
+        $fileName = trim($fileName);
+        if (
+            $fileName === ''
+            || str_starts_with($fileName, '.')
+            || str_contains($fileName, '..')
+            || preg_match('/^[A-Za-z0-9._-]{1,120}$/D', $fileName) !== 1
+        ) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if (!in_array($ext, self::MOH_ALLOWED_EXTENSIONS, true)) {
+            return null;
+        }
+        try {
+            $realDir = self::resolveMohClassDir($className);
+        } catch (\InvalidArgumentException $e) {
+            return null;
+        }
+        if ($realDir === null) {
+            return null;
+        }
+        $candidate = $realDir . '/' . $fileName;
+        if (is_link($candidate) || !is_file($candidate)) {
+            return null;
+        }
+        $realFile = realpath($candidate);
+        if ($realFile === false || dirname($realFile) !== $realDir) {
+            return null;
+        }
+        return $realFile;
+    }
+
+    /**
+     * Deletes a single audio track from a Music on Hold class directory and marks MOH pending sync.
+     *
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public static function deleteMohTrack(string $className, string $fileName, string $csrfToken): array
+    {
+        return PBXHelper::handleAction($csrfToken, function () use ($className, $fileName) {
+            $realFile = self::resolveMohTrackFile($className, $fileName);
+            if ($realFile === null) {
+                throw new \Exception(t('srv_sound.err_not_found'));
+            }
+            if (!@unlink($realFile)) {
+                throw new \Exception(t('srv_sound.err_moh_delete_file'));
+            }
+            markPendingSync('moh', 'moh_class', $className, "MOH class: {$className} (deleted file: {$fileName})", 'update', $_SESSION['user_id'] ?? null);
+            return sprintf(t('srv_sound.moh_file_deleted'), $fileName, $className);
+        });
+    }
+
+    /**
      * A hold-music folder the portal can write into: group-writable, group
      * asterisk (www-data is a member). The setgid bit comes from the MOH folder
      * (install sets 2775): Apache runs with RestrictSUIDSGID, so asking for it
@@ -445,6 +689,13 @@ class SoundService {
             'status_prompt_unavail'  => (($post['status_prompt_unavail'] ?? '0') === '1') ? '1' : '0',
         ];
 
+        $ringChanged = false;
+        foreach (['webrtc_ring_incoming', 'webrtc_ring_outgoing'] as $k) {
+            if (getSystemSetting($k, '') !== $new[$k]) {
+                $ringChanged = true;
+                break;
+            }
+        }
         $promptChanged = false;
         foreach (['status_prompt_busy', 'status_prompt_noanswer', 'status_prompt_unavail'] as $k) {
             if (getSystemSetting($k, '0') !== $new[$k]) {
@@ -465,6 +716,8 @@ class SoundService {
             // pending-sync domain: markPendingSync() threw after the settings were stored, the page
             // showed an error and Apply had nothing to apply.
             markPendingSync('general_dialplan', 'settings', 'status_prompts', 'Call status prompts updated', 'update', $_SESSION['user_id'] ?? null);
+        } elseif ($ringChanged && function_exists('writeAuditLog')) {
+            writeAuditLog('sounds', 'ring_settings', 'webrtc_ring', 'WebRTC ring tones updated', 'update', $_SESSION['user_id'] ?? null);
         }
 
         return ['success' => true, 'message' => t('srv_asterisk.saved')];

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/src/core/PluginState.php';
+require_once __DIR__ . '/src/core/AuthReturnTo.php';
 
 /**
  * Per-request auth cache store (memoizes session epoch, current user, and
@@ -65,6 +66,10 @@ function destroySessionAndCookie(): void {
             'httponly' => (bool) $params['httponly'],
             'samesite' => (string) $params['samesite'],
         ]);
+        // The web chat's token cookie (ChatController) goes with the session.
+        if (isset($_COOKIE['chat_token'])) {
+            setcookie('chat_token', '', ['expires' => time() - 42000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => true]);
+        }
     }
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_destroy();
@@ -136,6 +141,11 @@ function establishUserSession(array $user, array $extra = []): void {
     }
 
     resetAuthRequestCache();
+
+    // Whatever the sign-in method (bootstrap_hooks.php: a call center agent's shift starts here).
+    if ($userId > 0) {
+        PortalHooks::emit('auth.session_established', ['user_id' => $userId]);
+    }
 }
 
 /**
@@ -202,7 +212,7 @@ function countOtherActiveAdmins(int $excludeUserId): int {
 
 function requireLogin() {
     if (!isset($_SESSION['user_id'])) {
-        header('Location: /login');
+        header('Location: ' . AuthReturnTo::loginUrl(false, AuthReturnTo::currentRequestTarget()));
         exit;
     }
 
@@ -214,13 +224,15 @@ function requireLogin() {
     // cc_agent etc. — therefore never time out while "in use", exactly the
     // desired behaviour).
     if (!_isSessionActivityFresh()) {
+        $returnTo = AuthReturnTo::currentRequestTarget();
         destroySessionAndCookie();
-        header('Location: /login?timeout=1');
+        header('Location: ' . AuthReturnTo::loginUrl(true, $returnTo));
         exit;
     }
     if (!_isSessionEpochCurrent()) {
+        $returnTo = AuthReturnTo::currentRequestTarget();
         destroySessionAndCookie();
-        header('Location: /login');
+        header('Location: ' . AuthReturnTo::loginUrl(false, $returnTo));
         exit;
     }
     $_SESSION['last_activity'] = time();
@@ -398,8 +410,8 @@ function getModuleKeyForPage($page = null) {
         'dial_permissions.php' => 'dial_permissions',
         'time_conditions.php'   => 'time_conditions',
         'ivrs.php'              => 'ivrs',
-        // SQL against the external databases: administrators only, like them.
-        'ivr_data_steps.php'    => 'external_dbs',
+        // Dynamic Routing (/dynamic-routing): admin-only under PBX Management.
+        'ivr_data_steps.php'    => 'dynamic_routing',
         // Code that runs on the server: administrators only, like scheduled tasks.
         'agi_scripts.php'       => 'scheduled_tasks',
         'extensions.php'        => 'extensions',
@@ -710,7 +722,7 @@ function roleHasModulePermission(string $role, $module_key, $action = 'access') 
     // 'ai_local', 'ai_cloud': installs software as root, downloads models, and holds paid cloud AI API keys.
     // 'builtin_ai_agent': the built-in agent runs database queries and tools for callers.
     // Keep in sync with RoleRepository::modulesDefinition() 'admin_only' (RbacTest checks it).
-    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
+    if (in_array($module_key, ['advanced_config', 'roles', 'system_users', 'firewall', 'fail2ban', 'mail_settings', 'system_update', 'backup', 'high_availability', 'scheduled_tasks', 'certificates', 'privacy', 'plugins', 'api_keys', 'webhooks', 'connections', 'external_dbs', 'dynamic_routing', 'directory_sync', 'google_integration', 'phones', 'web_widgets', 'file_storage', 'ai_local', 'ai_cloud', 'builtin_ai_agent', 'ai_voicemail', 'ai_call_analysis', 'ai_knowledge', 'health', 'call_quality', 'custom_dialplan', 'custom_configs', 'troubleshooting', 'call_modifiers', 'parking', 'paging', 'voicemail_blast'], true)) {
         return $role === 'admin';
     }
 
@@ -931,7 +943,7 @@ function requireRole($allowed_roles) {
         }
         $readOnlyAllowed = in_array('read_only_admin', $allowed_roles, true);
         if ($readOnlyAllowed) {
-            $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'cc_reports'];
+            $cc_modules = ['cc_agent', 'queue_monitor', 'cc_board', 'queue_reports', 'queue_logs', 'pause_reports'];
             foreach ($cc_modules as $cm) {
                 if (hasModulePermission($cm, 'access') || hasModulePermission($cm, 'view')) {
                     return;

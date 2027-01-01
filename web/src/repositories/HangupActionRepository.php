@@ -21,6 +21,6 @@ class HangupActionRepository extends BaseRepository
 
     public static function allAnnouncementsForDropdown(): array
     {
-        return static::db()->query("SELECT id, title FROM pbx_announcements ORDER BY title ASC")->fetchAll();
+        return static::db()->query("SELECT id, title, audio_file FROM pbx_announcements ORDER BY title ASC")->fetchAll();
     }
 }

@@ -151,6 +151,7 @@
 }
 
 .contact-presence-dot.is-available { background: var(--success); }
+.contact-presence-dot.is-standby { background: var(--info, #0ea5e9); }
 .contact-presence-dot.is-busy { background: var(--danger); }
 .contact-presence-dot.is-dnd { background: var(--danger); }
 .contact-presence-dot.is-ringing { background: var(--warning); }
@@ -220,6 +221,7 @@
 }
 
 .contact-state-label.is-available { color: var(--success); }
+.contact-state-label.is-standby { color: var(--info, #0ea5e9); }
 .contact-state-label.is-busy,
 .contact-state-label.is-dnd { color: var(--danger); }
 .contact-state-label.is-ringing { color: var(--warning); }

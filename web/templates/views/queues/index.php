@@ -22,7 +22,7 @@
         ['label' => t('queues.col_supervisor'), 'class' => 'col-hide-mobile'],
         ['label' => t('queues.col_timings'), 'class' => 'col-hide-mobile'],
         t('queues.col_agent'),
-        ['label' => t('queues.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($queues)): ?>
                     <?php echo uiTableEmptyRow(8, t('queues.empty'), 'fa-layer-group'); ?>
@@ -117,14 +117,13 @@
                         <small class="u-hint"><?php echo t('queues.callback_auto_help'); ?></small>
                     </div>
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('queues.callback_announce'); ?></label>
-                        <select name="callback_announce" id="modal_callback_announce" class="form-control">
-                            <option value=""><?php echo t('queues.callback_announce_choose'); ?></option>
-                            <?php foreach (($announcements ?? []) as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <small class="u-hint"><?php echo t('queues.callback_announce_help'); ?></small>
+                        <label class="form-label" for="modal_callback_announce"><?php echo t('queues.callback_announce'); ?> <?php echo uiHint(t('queues.callback_announce_help')); ?></label>
+                        <?php echo uiAudioPicker([
+                            'name' => 'callback_announce',
+                            'id' => 'modal_callback_announce',
+                            'announcements' => $announcements ?? [],
+                            'empty_option' => t('queues.callback_announce_choose'),
+                        ]); ?>
                     </div>
                     <div class="form-group u-mb-10">
                         <label class="form-label u-check-label">
@@ -250,39 +249,38 @@
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('queues.field_join_announce'); ?></label>
-                        <select name="join_announce" id="modal_join_announce" class="form-control">
-                            <option value=""><?php echo t('queues.join_announce_none'); ?></option>
-                            <?php foreach (($announcements ?? []) as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label class="form-label" for="modal_join_announce"><?php echo t('queues.field_join_announce'); ?></label>
+                        <?php echo uiAudioPicker([
+                            'name' => 'join_announce',
+                            'id' => 'modal_join_announce',
+                            'announcements' => $announcements ?? [],
+                            'empty_option' => t('queues.join_announce_none'),
+                        ]); ?>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label" for="modal_agent_announce"><?php echo h(t('queues.field_agent_announce')); ?></label>
-                        <select name="agent_announce" id="modal_agent_announce" class="form-control">
-                            <option value=""><?php echo h(t('queues.agent_announce_none')); ?></option>
-                            <?php foreach (($announcements ?? []) as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <small class="u-hint"><?php echo h(t('queues.agent_announce_help')); ?></small>
+                        <label class="form-label" for="modal_agent_announce"><?php echo h(t('queues.field_agent_announce')); ?> <?php echo uiHint(t('queues.agent_announce_help')); ?></label>
+                        <?php echo uiAudioPicker([
+                            'name' => 'agent_announce',
+                            'id' => 'modal_agent_announce',
+                            'announcements' => $announcements ?? [],
+                            'empty_option' => t('queues.agent_announce_none'),
+                        ]); ?>
                     </div>
 
                     <div class="form-group">
-                        <label class="form-label"><?php echo t('queues.field_periodic_announce'); ?></label>
-                        <select name="periodic_announce[]" id="modal_periodic_announce" class="form-control" multiple size="4">
-                            <?php foreach (($announcements ?? []) as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <small class="u-hint"><?php echo t('queues.periodic_announce_multi_help'); ?></small>
-                        <label class="u-d-inline-flex u-ai-center u-gap-6 u-fs-12 u-pointer u-mt-6">
-                            <input type="hidden" name="periodic_random" value="0">
-                            <input type="checkbox" name="periodic_random" id="modal_periodic_random" value="1" class="u-accent">
-                            <span><?php echo t('queues.periodic_random'); ?></span>
-                        </label>
+                        <span class="form-label" id="label_modal_periodic_announce"><?php echo t('queues.field_periodic_announce'); ?> <?php echo uiHint(t('queues.periodic_announce_multi_help')); ?></span>
+                        <?php echo uiAudioPicker([
+                            'name' => 'periodic_announce[]',
+                            'id' => 'modal_periodic_announce',
+                            'labelled_by' => 'label_modal_periodic_announce',
+                            'announcements' => $announcements ?? [],
+                            'mode' => 'multiple',
+                            'size' => 4,
+                            'random_name' => 'periodic_random',
+                            'random_id' => 'modal_periodic_random',
+                            'random_label' => t('queues.periodic_random'),
+                        ]); ?>
                     </div>
 
                     <div class="u-grid-2">
@@ -333,10 +331,25 @@
                             <label class="form-label"><?php echo t('queues.field_fallback_action'); ?></label>
                             <select name="fallback_action" id="modal_fallback_action" class="form-control" onchange="toggleQueueFallbackTarget()">
                                 <option value="hangup"><?php echo t('queues.fallback_hangup'); ?></option>
-                                <option value="closed_msg"><?php echo t('queues.fallback_closed_msg'); ?></option>
+                                <option value="announcement"><?php echo t('queues.fallback_closed_msg'); ?></option>
                                 <option value="forward"><?php echo t('queues.fallback_forward'); ?></option>
                             </select>
                         </div>
+                    </div>
+
+                    <div class="form-group" id="modal_fallback_announcements_group" style="display:none;">
+                        <span class="form-label" id="label_modal_fallback_announcements"><?php echo t('queues.field_fallback_announcements'); ?> <?php echo uiHint(t('queues.fallback_announcements_help')); ?></span>
+                        <?php echo uiAudioPicker([
+                            'name' => 'fallback_announcements[]',
+                            'id' => 'modal_fallback_announcements',
+                            'labelled_by' => 'label_modal_fallback_announcements',
+                            'announcements' => $announcements ?? [],
+                            'mode' => 'multiple',
+                            'size' => 4,
+                            'random_name' => 'fallback_random',
+                            'random_id' => 'modal_fallback_random',
+                            'random_label' => t('queues.fallback_random'),
+                        ]); ?>
                     </div>
 
                     <div class="u-grid-2">
@@ -433,18 +446,18 @@
                 <!-- 7. After-call survey -->
                 <div role="tabpanel" data-tab-pane="survey" hidden>
                     <div class="form-group u-bg-bg-card u-p-12 u-r-8 u-bd-1-solid-border-color">
-                        <label class="u-d-inline-flex u-ai-center u-gap-6 u-fs-12 u-pointer u-fw-600">
+                        <label class="u-d-inline-flex u-ai-center u-gap-6 u-fs-12 u-pointer u-fw-600 u-mb-6">
                             <input type="hidden" name="survey_enabled" value="0">
                             <input type="checkbox" name="survey_enabled" id="modal_survey_enabled" value="1" class="u-accent">
                             <span><i class="fas fa-star u-warning"></i> <?php echo t('queues.survey_enabled'); ?></span>
+                            <?php echo uiHint(t('queues.survey_help')); ?>
                         </label>
-                        <select name="survey_announce" id="modal_survey_announce" class="form-control u-mt-6">
-                            <option value=""><?php echo t('queues.survey_announce_pick'); ?></option>
-                            <?php foreach (($announcements ?? []) as $anc): ?>
-                                <option value="<?php echo htmlspecialchars($anc['audio_file']); ?>"><?php echo htmlspecialchars($anc['title']); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <small class="u-hint"><?php echo t('queues.survey_help'); ?></small>
+                        <?php echo uiAudioPicker([
+                            'name' => 'survey_announce',
+                            'id' => 'modal_survey_announce',
+                            'announcements' => $announcements ?? [],
+                            'empty_option' => t('queues.survey_announce_pick'),
+                        ]); ?>
                     </div>
                 </div>
 

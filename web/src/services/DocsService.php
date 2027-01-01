@@ -105,7 +105,7 @@ class DocsService
         'cloud-ai' => 'Cloud AI',
         'cloud-tts' => 'Cloud TTS',
         'cnam' => 'CNAM Lookup',
-        'local-ai' => 'Local TTS',
+        'local-ai' => 'Local AI',
         'pbx-mcp' => 'PBX MCP Server',
         'provider-templates' => 'SIP Templates',
         'signaling' => 'Signaling Capture',

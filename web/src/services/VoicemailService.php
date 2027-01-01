@@ -13,49 +13,6 @@ require_once dirname(__DIR__) . '/audit_log.php';
  * deleting; heard messages moved to S3 storage are listed from voicemail_archive.
  */
 class VoicemailService {
-    public static function getUserVoicemailSettings($userId) {
-        $db = getDB();
-        $stmt = $db->prepare("SELECT id, extension, full_name, email, voicemail_enabled, voicemail_pin, voicemail_email, voicemail_attach_audio, vm_on_noanswer, vm_on_busy, vm_on_unavail, vm_always FROM sys_users WHERE id = ?");
-        $stmt->execute([$userId]);
-        return $stmt->fetch(PDO::FETCH_ASSOC);
-    }
-
-    public static function saveUserVoicemailSettings($userId, $data) {
-        return PBXHelper::handleAction($data['csrf_token'] ?? '', function() use ($userId, $data) {
-            $db = getDB();
-            $pin = preg_replace('/[^0-9]/', '', trim($data['voicemail_pin'] ?? ''));
-            $email = trim($data['voicemail_email'] ?? '');
-            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw new \Exception(t('my_phone.vm_email_invalid'));
-            }
-            $attach = isset($data['voicemail_attach_audio']) ? intval($data['voicemail_attach_audio']) : 1;
-            $vm_on_noanswer = isset($data['vm_on_noanswer']) ? intval($data['vm_on_noanswer']) : 0;
-            $vm_on_busy = isset($data['vm_on_busy']) ? intval($data['vm_on_busy']) : 0;
-            $vm_on_unavail = isset($data['vm_on_unavail']) ? intval($data['vm_on_unavail']) : 0;
-            $vm_always = isset($data['vm_always']) ? intval($data['vm_always']) : 0;
-            $voicemail_enabled = isset($data['voicemail_enabled']) ? intval($data['voicemail_enabled']) : 1;
-            // A mailbox in use needs a PIN that passes the rules (PBX settings → Voicemail).
-            if ($voicemail_enabled) {
-                require_once __DIR__ . '/VoicemailPolicy.php';
-                $ext = (string) $db->query('SELECT extension FROM sys_users WHERE id = ' . (int) $userId)->fetchColumn();
-                if (($pinError = VoicemailPolicy::pinError($pin, $ext)) !== null) {
-                    throw new \Exception($pinError);
-                }
-            }
-
-            $stmt = $db->prepare("UPDATE sys_users SET voicemail_enabled = ?, voicemail_pin = ?, voicemail_email = ?, voicemail_attach_audio = ?, vm_on_noanswer = ?, vm_on_busy = ?, vm_on_unavail = ?, vm_always = ? WHERE id = ?");
-            $stmt->execute([$voicemail_enabled, $pin, $email, $attach, $vm_on_noanswer, $vm_on_busy, $vm_on_unavail, $vm_always, $userId]);
-
-            // Voicemail, general dialplan, and extension MWI (mailboxes=<ext>@default) need an Apply
-            $uid = $_SESSION['user_id'] ?? null;
-            markPendingSync('voicemail', 'voicemail', 'mailbox', "Voicemail settings (#{$userId})", 'update', $uid);
-            markPendingSync('general_dialplan', 'general_dialplan', 'dialplan', "Extension dialplan (voicemail)", 'update', $uid);
-            markPendingSync('extensions', 'voicemail', (string) $userId, "Extension MWI (#{$userId})", 'update', $uid);
-
-            return t('srv_vm.saved');
-        });
-    }
-
     public static function getVoicemailMessages($ext) {
         $ext = preg_replace('/[^0-9]/', '', (string)$ext);
         if ($ext === '') return [];

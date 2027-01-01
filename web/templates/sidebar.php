@@ -16,8 +16,8 @@ $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar
     <div class="brand">
         <div class="brand-icon">
             <?php if ($site_logo_type === 'image' && !empty($site_logo_image)): ?>
-                <img src="<?php echo htmlspecialchars($site_logo_image); ?>" alt="Logo" class="<?php echo !empty($site_logo_image_dark) ? 'brand-logo-light' : ''; ?>" style="max-width: 100%; max-height: 100%; object-fit: contain;">
-                <?php if (!empty($site_logo_image_dark)): ?><img src="<?php echo htmlspecialchars($site_logo_image_dark); ?>" alt="Logo" class="brand-logo-dark" style="max-width: 100%; max-height: 100%; object-fit: contain;"><?php endif; ?>
+                <img src="<?php echo htmlspecialchars($site_logo_image); ?>" alt="Logo" class="brand-preview-image<?php echo !empty($site_logo_image_dark) ? ' brand-logo-light' : ''; ?>">
+                <?php if (!empty($site_logo_image_dark)): ?><img src="<?php echo htmlspecialchars($site_logo_image_dark); ?>" alt="Logo" class="brand-preview-image brand-logo-dark"><?php endif; ?>
             <?php else: ?>
                 <i class="fas <?php echo htmlspecialchars($site_logo_icon); ?>"></i>
             <?php endif; ?>
@@ -45,7 +45,7 @@ $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar
              is OUTSIDE the SPA content area (in the sidebar), so a normal SPA
              content swap never refreshed it — after pressing "Apply" it kept
              the old count until the page was reloaded (2026-08-31, user finding). -->
-        <a href="/pending-sync" class="nav-link" id="pending-sync-badge" style="display: <?php echo $pending_sync_count > 0 ? 'flex' : 'none'; ?>; align-items: center; justify-content: center; gap: 8px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 8px; background: var(--warning); color: #1a1a1a; font-weight: 700; font-size: 13px; text-decoration: none;" title="<?php echo t('sidebar.pending_sync_tooltip'); ?>">
+        <a href="/pending-sync" class="nav-link sidebar-pending-sync-badge" id="pending-sync-badge" style="display: <?php echo $pending_sync_count > 0 ? 'flex' : 'none'; ?>;" title="<?php echo t('sidebar.pending_sync_tooltip'); ?>">
             <i class="fas fa-cloud-upload-alt"></i>
             <span class="nav-text"><?php echo t('sidebar.pending_sync_label'); ?> (<span id="pending-sync-count"><?php echo $pending_sync_count; ?></span>)</span>
         </a>
@@ -63,7 +63,7 @@ $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar
         <?php
             $other_names = array_map(fn($a) => $a['full_name'], $other_active_admins);
         ?>
-        <div class="nav-link" style="display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 8px; background: var(--nav-active-bg); color: var(--primary); font-weight: 700; font-size: 12px; text-align: center;" title="<?php echo htmlspecialchars(implode(', ', $other_names)); ?>">
+        <div class="nav-link sidebar-other-admin-notice" title="<?php echo htmlspecialchars(implode(', ', $other_names)); ?>">
             <i class="fas fa-user-clock"></i>
             <span class="nav-text"><?php echo t('sidebar.other_admin_active'); ?></span>
         </div>
@@ -168,7 +168,7 @@ $is_collapsed_cookie = isset($_COOKIE['sidebar_collapsed']) && $_COOKIE['sidebar
                 <ul class="nav-submenu">
                     <?php foreach ($items as $item): ?>
                         <li>
-                            <a href="<?php echo $sidebar_esc((string) $item['href']); ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="nav-link <?php echo $is_active($item) ? 'active' : ''; ?>" title="<?php echo $sidebar_esc($sidebar_label($item['title'] ?? $item['label'])); ?>">
+                            <a href="<?php echo $sidebar_esc((string) $item['href']); ?>"<?php echo uiNavMatchPathsAttr($item); ?> class="nav-link<?php echo !empty($item['is_plugin']) ? ' is-plugin' : ''; ?><?php echo $is_active($item) ? ' active' : ''; ?>" title="<?php echo $sidebar_esc($sidebar_label($item['title'] ?? $item['label'])); ?>">
                                 <?php echo $sidebar_icon($item); ?> <span class="nav-text"><?php echo $sidebar_esc($sidebar_label($item['label'])); ?><?php echo !empty($item['experimental']) ? ' ' . uiExperimentalBadge() : ''; ?></span>
                             </a>
                         </li>

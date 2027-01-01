@@ -46,9 +46,13 @@ class PhoneProvisionService
         'provision_ntp' => 'pool.ntp.org',
         'provision_timezone' => '',
         'provision_language' => 'en',
+        // Keep the display lit (PhoneTemplate::alwaysOnDisplay); '0' = the phone's own timer.
+        'provision_display_always_on' => '0',
+        'provision_phonebook' => '0',
         'provision_allowed_networks' => '',
         'provision_allow_http' => '0',
-        // Opt-in hardening: when '1', refuse tokenless /provision/<file> MAC requests.
+        // Opt-in hardening (Phone regions → settings): when '1', refuse tokenless /provision/<file>
+        // MAC requests. A phone that has used its own URL is refused by MAC name in any case.
         'provision_require_token' => '0',
         'provision_rate_limit' => '60',
         // Addresses written to the phones; empty = the installation's domain.
@@ -238,6 +242,8 @@ class PhoneProvisionService
                 'provision_codecs' => implode(',', $codecs),
                 'provision_timezone' => $tz,
                 'provision_language' => $lang,
+                'provision_display_always_on' => (string) PBXHelper::boolFlag($data, 'provision_display_always_on'),
+                'provision_phonebook' => (string) PBXHelper::boolFlag($data, 'provision_phonebook'),
                 'provision_rate_limit' => (string) $rate,
                 'provision_require_token' => (string) PBXHelper::boolFlag($data, 'provision_require_token'),
                 'provision_tftp_export' => !empty($data['provision_tftp_export']) ? '1' : '0',
@@ -308,11 +314,53 @@ class PhoneProvisionService
 
     public static function listPhones(): array
     {
-        return getDB()->query(
-            "SELECT p.*, u.full_name, u.extension
+        $db = getDB();
+        $phones = $db->query(
+            "SELECT p.*, u.full_name, u.extension, u.is_active AS primary_is_active
              FROM pbx_phones p LEFT JOIN sys_users u ON u.id = p.user_id
              ORDER BY u.extension IS NULL, u.extension, p.mac"
         )->fetchAll(PDO::FETCH_ASSOC);
+        if ($phones === []) {
+            return [];
+        }
+        $extraByPhone = [];
+        $idsByPhone = [];
+        $inactiveByPhone = [];
+        $inactiveTag = function_exists('t') ? (string) t('common.inactive') : 'Inactive';
+        $rows = $db->query(
+            "SELECT pa.phone_id, pa.slot, pa.user_id, u.extension, u.full_name, u.is_active
+             FROM pbx_phone_accounts pa
+             JOIN sys_users u ON u.id = pa.user_id
+             WHERE u.extension_type = 'sip' AND u.extension IS NOT NULL AND u.extension != ''
+             ORDER BY pa.phone_id, pa.slot"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $pid = (int) $r['phone_id'];
+            $uid = (int) $r['user_id'];
+            $idsByPhone[$pid][] = $uid;
+            if ((int) $r['is_active'] === 1) {
+                $extraByPhone[$pid][] = [
+                    'slot' => (int) $r['slot'],
+                    'user_id' => $uid,
+                    'extension' => (string) $r['extension'],
+                    'full_name' => (string) $r['full_name'],
+                ];
+            } else {
+                $inactiveByPhone[$pid][(string) $uid] = (string) $r['extension'] . ' — ' . (string) $r['full_name'] . ' (' . $inactiveTag . ')';
+            }
+        }
+        foreach ($phones as &$p) {
+            $pid = (int) $p['id'];
+            $p['extra_user_ids'] = $idsByPhone[$pid] ?? [];
+            $p['extra_accounts'] = $extraByPhone[$pid] ?? [];
+            $inactive = $inactiveByPhone[$pid] ?? [];
+            if (!empty($p['user_id']) && isset($p['primary_is_active']) && (int) $p['primary_is_active'] !== 1 && $p['extension'] !== null) {
+                $inactive[(string) (int) $p['user_id']] = (string) $p['extension'] . ' — ' . (string) $p['full_name'] . ' (' . $inactiveTag . ')';
+            }
+            $p['inactive_users'] = $inactive;
+        }
+        unset($p);
+        return $phones;
     }
 
     public static function getPhone(int $id): ?array
@@ -357,14 +405,43 @@ class PhoneProvisionService
     public static function savePhone(array $data): array
     {
         return PBXHelper::handleAction($data['csrf_token'] ?? '', function () use ($data) {
+            $model = (string) ($data['model'] ?? '');
+            // The phone's own settings are checked before anything is saved.
+            $own = array_key_exists('extra_settings', $data)
+                ? PhoneModelSettingsService::checkPhoneText((string) $data['extra_settings'], $model)
+                : null;
+            $primaryUserId = (int) ($data['user_id'] ?? 0);
+            $hasExtraField = !empty($data['has_extra_accounts']) || array_key_exists('extra_user_ids', $data);
+            $extraUserIds = [];
+            if ($hasExtraField) {
+                $rawExtra = is_array($data['extra_user_ids'] ?? null) ? $data['extra_user_ids'] : [];
+                foreach ($rawExtra as $rawUid) {
+                    $uid = (int) $rawUid;
+                    if ($uid > 0) {
+                        $extraUserIds[] = $uid;
+                    }
+                }
+                $extraUserIds = array_values(array_unique($extraUserIds));
+                if ($primaryUserId <= 0 && $extraUserIds !== []) {
+                    $primaryUserId = (int) array_shift($extraUserIds);
+                }
+                $extraUserIds = array_values(array_filter($extraUserIds, static fn(int $uid): bool => $uid !== $primaryUserId));
+                self::validateExtraAccounts($model, $primaryUserId > 0 ? $primaryUserId : null, $extraUserIds);
+            }
             $id = self::upsertPhone(
                 (int) ($data['id'] ?? 0),
                 (string) ($data['mac'] ?? ''),
-                (string) ($data['model'] ?? ''),
-                (int) ($data['user_id'] ?? 0),
+                $model,
+                $primaryUserId,
                 (string) ($data['notes'] ?? ''),
                 isset($data['region_id']) ? (int) $data['region_id'] : null
             );
+            if ($own !== null) {
+                getDB()->prepare('UPDATE pbx_phones SET extra_settings = ? WHERE id = ?')->execute([$own === '' ? null : $own, $id]);
+            }
+            if ($hasExtraField) {
+                self::writePhoneAccounts($id, $primaryUserId > 0 ? $primaryUserId : null, $extraUserIds);
+            }
             self::exportTftpQuietly();
             return sprintf(t('phones.saved'), PhoneModels::formatMac((string) self::getPhone($id)['mac']));
         });
@@ -423,6 +500,7 @@ class PhoneProvisionService
             $action = 'create';
         }
         $db->prepare('DELETE FROM pbx_phones_waiting WHERE mac = ?')->execute([$mac]);
+        self::trimPhoneAccountsToModel($id, $model, $userId);
         writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($mac), $action, $_SESSION['user_id'] ?? null);
         // Models whose SIP AOR needs single-contact enforcement (e.g. NEC DT820/DT830)
         // affect pjsip_endpoints.conf whenever they are assigned, reassigned, or switched.
@@ -444,6 +522,143 @@ class PhoneProvisionService
         $stmt = getDB()->prepare("SELECT 1 FROM sys_users WHERE id = ? AND extension_type = 'sip' AND extension IS NOT NULL AND extension != ''");
         $stmt->execute([$userId]);
         return (bool) $stmt->fetchColumn();
+    }
+
+    /**
+     * Validates secondary account user IDs (slots 2..N) against the model's SIP account capacity.
+     *
+     * @param list<int> $extraUserIds
+     */
+    public static function validateExtraAccounts(string $model, ?int $primaryUserId, array $extraUserIds): void
+    {
+        if ($extraUserIds === []) {
+            return;
+        }
+        if (PhoneModels::get($model) === null) {
+            throw new \Exception(t('phones.err_model'));
+        }
+        $maxAccounts = PhoneModels::accountCount($model);
+        if ($primaryUserId === null || count($extraUserIds) + 1 > $maxAccounts) {
+            $label = PhoneModels::get($model)['label'] ?? $model;
+            throw new \Exception(sprintf(t('phones.err_too_many_accounts'), $label, $maxAccounts));
+        }
+        foreach ($extraUserIds as $uid) {
+            if ($uid <= 0 || !self::isAssignableUser($uid)) {
+                throw new \Exception(t('phones.err_user'));
+            }
+        }
+    }
+
+    /**
+     * Atomically replaces secondary accounts (slots 2..N) for a phone in `pbx_phone_accounts`.
+     *
+     * @param list<int> $extraUserIds
+     */
+    public static function writePhoneAccounts(int $phoneId, ?int $primaryUserId, array $extraUserIds): void
+    {
+        $db = getDB();
+        $ownTx = !$db->inTransaction();
+        if ($ownTx) {
+            $db->beginTransaction();
+        }
+        try {
+            $db->prepare('DELETE FROM pbx_phone_accounts WHERE phone_id = ?')->execute([$phoneId]);
+            if ($primaryUserId !== null && $extraUserIds !== []) {
+                $ins = $db->prepare('INSERT INTO pbx_phone_accounts (phone_id, slot, user_id) VALUES (?, ?, ?)');
+                $slot = 2;
+                $seen = [$primaryUserId => true];
+                foreach ($extraUserIds as $uid) {
+                    $uid = (int) $uid;
+                    if ($uid <= 0 || isset($seen[$uid])) {
+                        continue;
+                    }
+                    $seen[$uid] = true;
+                    $ins->execute([$phoneId, $slot++, $uid]);
+                }
+            }
+            if ($ownTx) {
+                $db->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($ownTx) {
+                try {
+                    $db->rollBack();
+                } catch (\Throwable $ignored) {
+                }
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Ensures stored secondary accounts never duplicate the primary user or exceed the model's capacity.
+     */
+    private static function trimPhoneAccountsToModel(int $phoneId, string $model, ?int $primaryUserId): void
+    {
+        if ($phoneId <= 0) {
+            return;
+        }
+        $db = getDB();
+        $maxExtra = $primaryUserId === null ? 0 : max(0, PhoneModels::accountCount($model) - 1);
+        if ($maxExtra === 0) {
+            $db->prepare('DELETE FROM pbx_phone_accounts WHERE phone_id = ?')->execute([$phoneId]);
+            return;
+        }
+        $st = $db->prepare('SELECT user_id FROM pbx_phone_accounts WHERE phone_id = ? ORDER BY slot, id');
+        $st->execute([$phoneId]);
+        $current = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+        if ($current === []) {
+            return;
+        }
+        $filtered = [];
+        foreach ($current as $uid) {
+            if ($uid > 0 && $uid !== $primaryUserId && !in_array($uid, $filtered, true)) {
+                $filtered[] = $uid;
+                if (count($filtered) >= $maxExtra) {
+                    break;
+                }
+            }
+        }
+        if ($filtered !== $current) {
+            self::writePhoneAccounts($phoneId, $primaryUserId, $filtered);
+        }
+    }
+
+    /**
+     * Ordered user IDs assigned to secondary account slots (2..N) on a phone.
+     *
+     * @return list<int>
+     */
+    public static function getPhoneAccountUserIds(int $phoneId): array
+    {
+        if ($phoneId <= 0) {
+            return [];
+        }
+        $st = getDB()->prepare('SELECT user_id FROM pbx_phone_accounts WHERE phone_id = ? ORDER BY slot, id');
+        $st->execute([$phoneId]);
+        return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Active secondary SIP accounts (slots 2..N) explicitly assigned to a phone/DECT base.
+     *
+     * @return list<array{id: int, extension: string, full_name: string, sip_password: string, slot: int}>
+     */
+    public static function getPhoneAccounts(int $phoneId): array
+    {
+        if ($phoneId <= 0) {
+             return [];
+        }
+        $st = getDB()->prepare(
+            "SELECT u.id, u.extension, u.full_name, u.sip_password, pa.slot
+             FROM pbx_phone_accounts pa
+             JOIN sys_users u ON u.id = pa.user_id
+             WHERE pa.phone_id = ? AND u.is_active = 1 AND COALESCE(u.extension_type, 'sip') = 'sip'
+               AND u.extension IS NOT NULL AND u.extension != ''
+             ORDER BY pa.slot, pa.id"
+        );
+        $st->execute([$phoneId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public static function deletePhone(int $id, string $csrf): array
@@ -471,7 +686,8 @@ class PhoneProvisionService
             if ($phone === null) {
                 throw new \Exception(t('phones.err_not_found'));
             }
-            getDB()->prepare('UPDATE pbx_phones SET token = ? WHERE id = ?')->execute([self::newToken(), $id]);
+            // A new URL: until the phone uses it, its MAC file name works again.
+            getDB()->prepare('UPDATE pbx_phones SET token = ?, token_used_at = NULL WHERE id = ?')->execute([self::newToken(), $id]);
             writeAuditLog('phones', 'phone', $id, PhoneModels::formatMac($phone['mac']), 'new_url', $_SESSION['user_id'] ?? null);
             return t('phones.url_regenerated');
         });
@@ -528,7 +744,8 @@ class PhoneProvisionService
             if ($i === 0 && PhoneModels::normalizeMac($cols[0]) === '' && stripos($line, 'mac') !== false) {
                 continue; // header
             }
-            [$rawMac, $rawModel, $ext] = array_pad($cols, 3, '');
+            [$rawMac, $rawModel] = array_pad($cols, 2, '');
+            $extCols = array_slice($cols, 2);
             try {
                 $mac = PhoneModels::normalizeMac((string) $rawMac);
                 if ($mac === '') {
@@ -538,19 +755,15 @@ class PhoneProvisionService
                 if ($model === '') {
                     throw new \Exception(t('phones.err_model'));
                 }
-                $userId = 0;
-                if ($ext !== '') {
-                    $stmt = getDB()->prepare("SELECT id FROM sys_users WHERE extension = ? AND extension_type = 'sip'");
-                    $stmt->execute([$ext]);
-                    $userId = (int) ($stmt->fetchColumn() ?: 0);
-                    if ($userId === 0) {
-                        throw new \Exception(sprintf(t('phones.err_extension'), $ext));
-                    }
-                }
+                $resolvedIds = self::resolveCsvExtensionUserIds($extCols);
+                $userId = $resolvedIds[0] ?? 0;
+                $extraIds = array_slice($resolvedIds, 1);
+                self::validateExtraAccounts($model, $userId > 0 ? $userId : null, $extraIds);
                 $known = getDB()->prepare('SELECT 1 FROM pbx_phones WHERE mac = ?');
                 $known->execute([$mac]);
                 $isUpdate = (bool) $known->fetchColumn();
-                self::upsertPhone(0, $mac, $model, $userId);
+                $phoneId = self::upsertPhone(0, $mac, $model, $userId);
+                self::writePhoneAccounts($phoneId, $userId > 0 ? $userId : null, $extraIds);
                 $isUpdate ? $updated++ : $added++;
             } catch (\Exception $e) {
                 $errors[] = sprintf(t('phones.import_line_error'), $lineNo, $e->getMessage());
@@ -579,6 +792,67 @@ class PhoneProvisionService
         return ['success' => true, 'message' => $msg];
     }
 
+    /**
+     * Resolves one or more extensions from CSV columns 3..N (supports single extension,
+     * `+`/`|`/` ` separated lists like `1001+1002+1003`, numeric ranges like `1001-1020`,
+     * or additional CSV columns) into unique `sys_users.id` values in order.
+     *
+     * @param list<string> $extCols
+     * @return list<int>
+     */
+    private static function resolveCsvExtensionUserIds(array $extCols): array
+    {
+        $db = getDB();
+        $userIds = [];
+        $exactStmt = null;
+        $rangeStmt = null;
+        foreach ($extCols as $col) {
+            $col = trim((string) $col);
+            if ($col === '') {
+                continue;
+            }
+            foreach (preg_split('/[\s+|]+/', $col) ?: [] as $token) {
+                $token = trim($token);
+                if ($token === '') {
+                    continue;
+                }
+                if (preg_match('/^(\d{1,10})-(\d{1,10})$/D', $token, $m) === 1
+                    && (int) $m[1] <= (int) $m[2]
+                    && ((int) $m[2] - (int) $m[1]) <= 500
+                ) {
+                    $rangeStmt ??= $db->prepare(
+                        "SELECT id FROM sys_users
+                         WHERE extension_type = 'sip' AND is_active = 1
+                           AND extension REGEXP '^[0-9]+$'
+                           AND CAST(extension AS UNSIGNED) BETWEEN ? AND ?
+                         ORDER BY CAST(extension AS UNSIGNED), id"
+                    );
+                    $rangeStmt->execute([(int) $m[1], (int) $m[2]]);
+                    $found = array_map('intval', $rangeStmt->fetchAll(PDO::FETCH_COLUMN));
+                    if ($found === []) {
+                        throw new \Exception(sprintf(t('phones.err_extension'), $token));
+                    }
+                    foreach ($found as $uid) {
+                        if (!in_array($uid, $userIds, true)) {
+                            $userIds[] = $uid;
+                        }
+                    }
+                    continue;
+                }
+                $exactStmt ??= $db->prepare("SELECT id FROM sys_users WHERE extension = ? AND extension_type = 'sip'");
+                $exactStmt->execute([$token]);
+                $uid = (int) ($exactStmt->fetchColumn() ?: 0);
+                if ($uid === 0) {
+                    throw new \Exception(sprintf(t('phones.err_extension'), $token));
+                }
+                if (!in_array($uid, $userIds, true)) {
+                    $userIds[] = $uid;
+                }
+            }
+        }
+        return $userIds;
+    }
+
     private static function csvSeparator(string $line): string
     {
         foreach ([',', ';', "\t"] as $sep) {
@@ -593,6 +867,7 @@ class PhoneProvisionService
     public static function modelFromText(string $text): string
     {
         $norm = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $text));
+        $norm = (string) preg_replace('/^(cp\d{4}[a-z]{0,3}3pcc)k9$/', '$1', $norm);
         if ($norm === '') {
             return '';
         }
@@ -607,7 +882,17 @@ class PhoneProvisionService
             $short = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $shortKey));
             if ($norm === $keyNorm || $norm === $labelNorm || $norm === $short) {
                 $hits[] = $key;
+            } elseif ($m['vendor'] === 'cisco-mpp' && $norm === 'cp' . $short . '3pcc') {
+                // Cisco's part number as on the box: CP-8841-3PCC(-K9).
+                $hits[] = $key;
             }
+        }
+        if (count($hits) > 1) {
+            // A bare Cisco number (8861) is the same hardware under two firmwares: it keeps meaning
+            // the CallManager entry it always did; "MPP"/"3PCC" in the text picks Multiplatform.
+            $mpp = (bool) preg_match('/mpp|3pcc/', $norm);
+            $hits = array_values(array_filter($hits, static fn(string $k): bool
+                => (PhoneModels::vendorOf($k) === 'cisco-mpp') === $mpp));
         }
         return count($hits) === 1 ? $hits[0] : '';
     }
@@ -763,6 +1048,21 @@ class PhoneProvisionService
                 return self::answer(404, 'not_found');
             }
 
+            // Vendor files without secrets (Cisco MPP language files): the same for every phone.
+            if ($token === null) {
+                foreach (PhoneTemplates::all() as $t) {
+                    $shared = $t->publicFile($file);
+                    if ($shared !== null) {
+                        $body = @file_get_contents($shared['path']);
+                        if (!is_string($body)) {
+                            break;
+                        }
+                        self::log(null, '', $file, 'shared', $ip, $ua);
+                        return ['status' => 200, 'body' => $body, 'type' => $shared['type'], 'result' => 'shared'];
+                    }
+                }
+            }
+
             if ($token !== null) {
                 $phone = preg_match('/^[0-9a-f]{40}$/D', $token) ? self::phoneBy('token', $token) : null;
                 if ($phone === null || !hash_equals((string) $phone['token'], $token)) {
@@ -779,6 +1079,11 @@ class PhoneProvisionService
                     self::log((int) $phone['id'], $mac, $file, 'mac_mismatch', $ip, $ua);
                     return self::answer(404, 'mac_mismatch');
                 }
+                // From now on this phone is served only through its own URL (see below). Not when a
+                // browser opens the URL (an administrator trying it): the phone may still use its MAC name.
+                if (empty($phone['token_used_at']) && !preg_match('~^Mozilla/5\.0 \((?:Windows|Macintosh|X11|Linux|iPhone|iPad)~', $ua)) {
+                    getDB()->prepare('UPDATE pbx_phones SET token_used_at = NOW() WHERE id = ? AND token_used_at IS NULL')->execute([(int) $phone['id']]);
+                }
                 return self::serve($phone, $tpl, $file, $ip, $ua);
             }
 
@@ -793,6 +1098,14 @@ class PhoneProvisionService
                 $mac = $mac ?: $t->macFromFile($file);
             }
             if ($mac === '') {
+                // A phone fresh from the box asking for its vendor's default file (Cisco MPP).
+                foreach (PhoneTemplates::all() as $t) {
+                    $boot = $t->bootstrapFor($file, $ua, self::baseUrl());
+                    if ($boot !== null) {
+                        self::log(null, '', $file, 'bootstrap', $ip, $ua);
+                        return ['status' => 200, 'body' => $boot, 'type' => $t->contentType(), 'result' => 'bootstrap'];
+                    }
+                }
                 self::log(null, '', $file, 'not_found', $ip, $ua);
                 return self::answer(404, 'not_found');
             }
@@ -801,6 +1114,11 @@ class PhoneProvisionService
                 self::recordWaiting($mac, PhoneModels::guessVendor($mac, $ua, $file), $ip, $ua);
                 self::log(null, $mac, $file, 'unknown', $ip, $ua);
                 return self::answer(404, 'unknown');
+            }
+            // A phone that uses its own URL is not served by MAC name: the MAC is no secret.
+            if (!empty($phone['token_used_at'])) {
+                self::log((int) $phone['id'], $mac, $file, 'token_only', $ip, $ua);
+                return self::answer(403, 'denied');
             }
             $tpl = PhoneTemplates::forModel($phone['model']);
             if ($tpl === null || $tpl->macFromFile($file) !== $mac) {
@@ -824,6 +1142,11 @@ class PhoneProvisionService
         if ($user === null || (int) $user['is_active'] !== 1) {
             self::log((int) $phone['id'], $phone['mac'], $file, 'unassigned', $ip, $ua);
             return self::answer(404, 'unassigned');
+        }
+        // What the phone says now (its firmware, after an upgrade) beats what it said last time:
+        // the Cisco MPP dictionary has to match the firmware of this very request.
+        if ($ua !== '') {
+            $phone['last_user_agent'] = $ua;
         }
         $body = $tpl->renderFile($file, self::withConfigVersion($phone, $tpl, self::buildContext($phone, $user), true));
         getDB()->prepare('UPDATE pbx_phones SET last_fetch_at = NOW(), last_ip = ?, last_user_agent = ? WHERE id = ?')
@@ -856,7 +1179,17 @@ class PhoneProvisionService
         } catch (\Exception $e) {
             $offset = 0;
         }
-        [$keys, $accounts] = self::lineAccounts(self::getKeys((int) $user['id']), (string) $phone['model'], $ext);
+        $assignedAccounts = isset($phone['id']) ? self::getPhoneAccounts((int) $phone['id']) : [];
+        [$keys, $accounts] = self::lineAccounts(self::getKeys((int) $user['id']), (string) $phone['model'], $ext, $assignedAccounts);
+        $tpl = PhoneTemplates::forModel((string) $phone['model']);
+        $vendor = [];
+        $book = null;
+        if ($tpl !== null) {
+            $vendor = $s['provision_display_always_on'] === '1' ? $tpl->alwaysOnDisplay() : [];
+            $book = self::ldapPhonebook($phone, $s);
+            $vendor += $book !== null ? $tpl->ldapPhonebook($book) : [];
+        }
+        $extra = PhoneModelSettingsService::forPhone($phone, $vendor);
         return [
             'mac' => $phone['mac'],
             'model' => $phone['model'],
@@ -878,6 +1211,10 @@ class PhoneProvisionService
             'language' => $s['provision_language'],
             'voicemail' => self::VOICEMAIL_CODE,
             'pickup_prefix' => self::PICKUP_PREFIX,
+            // Where this phone fetches its files (Cisco MPP points its language files there) and
+            // what it last said it was (its firmware version, for the matching dictionary).
+            'provision_base' => self::baseUrl($phone),
+            'user_agent' => (string) ($phone['last_user_agent'] ?? ''),
             // Cisco CallManager-series phones only (CiscoCallManagerTemplate):
             // the model's own load first, else the single fallback field.
             'cisco_load' => PhoneFirmwareService::loadForPhoneFile($phone),
@@ -886,24 +1223,79 @@ class PhoneProvisionService
             // extensions of its line keys, listed in 'accounts' (index => extension, name, password).
             'keys' => $keys,
             'accounts' => $accounts,
-            'extra_settings' => PhoneModelSettingsService::forModel((string) $phone['model']),
-            'extra_attributes' => PhoneModelSettingsService::attributesForModel((string) $phone['model']),
+            // Display always on and the LDAP phonebook, then the model's settings, then the phone's own: the later wins.
+            'extra_settings' => $extra['settings'],
+            'extra_attributes' => $extra['attributes'],
+            'ldap_password' => $book !== null ? $book['password'] : '',
         ];
     }
 
     /**
-     * A "line" key whose target is a device-only extension makes the phone register that
-     * extension as one more account. A target that is no such extension (any more), or one
-     * beyond what the model registers, falls back to the user's own line.
+     * The AiPBX LDAP phonebook as this phone reaches it, when "Phonebook on the phone" is on and
+     * the phonebook is served over LDAP (Phonebook page); else null. The host is the one the phone
+     * fetches its files from (its region's address first); the words are in the phone's language.
+     *
+     * @param array<string, mixed> $s the settings with the phone's region applied
+     * @return array{host: string, base: string, bind_dn: string, password: string, name: string, work: string, mobile: string, other: string}|null
+     */
+    public static function ldapPhonebook(array $phone, array $s): ?array
+    {
+        if (($s['provision_phonebook'] ?? '0') !== '1') {
+            return null;
+        }
+        require_once __DIR__ . '/PhonebookService.php';
+        $ldap = PhonebookService::ldapSettings();
+        $host = (string) parse_url(self::baseUrl($phone), PHP_URL_HOST);
+        if (!$ldap['enabled'] || $ldap['password'] === '' || $host === '') {
+            return null;
+        }
+        $lang = (string) ($s['provision_language'] ?? 'en');
+        $words = preg_match('/^[a-z]{2,3}$/D', $lang) && is_file(__DIR__ . '/../../lang/' . $lang . '.php') ? langStrings($lang) : [];
+        $en = langStrings('en');
+        $word = static fn(string $key): string => (string) ($words[$key] ?? $en[$key] ?? '');
+        return [
+            'host' => trim($host, '[]'),
+            'base' => PhonebookService::BASE_DN,
+            'bind_dn' => PhonebookService::BIND_DN,
+            'password' => $ldap['password'],
+            'name' => $word('phonebook.title'),
+            'work' => $word('phonebook.label_work'),
+            'mobile' => $word('phonebook.label_mobile'),
+            'other' => $word('phonebook.label_other'),
+        ];
+    }
+
+    /**
+     * Builds secondary SIP accounts (2..max) from:
+     *  1. Explicit accounts assigned to the phone/DECT base by an administrator ($assignedAccounts), and
+     *  2. Any remaining "line" keys whose target is a device-only extension.
      *
      * @param list<array<string, mixed>> $keys
+     * @param list<array<string, mixed>> $assignedAccounts
      * @return array{0: list<array<string, mixed>>, 1: array<int, array{extension: string, display_name: string, sip_password: string}>}
      */
-    public static function lineAccounts(array $keys, string $model, string $ownExt): array
+    public static function lineAccounts(array $keys, string $model, string $ownExt, array $assignedAccounts = []): array
     {
         $max = PhoneModels::accountCount($model);
         $accounts = [];
         $index = [];
+        foreach ($assignedAccounts as $assigned) {
+            if (count($accounts) + 2 > $max) {
+                break;
+            }
+            $target = (string) preg_replace('/[^0-9]/', '', (string) ($assigned['extension'] ?? ''));
+            if ($target === '' || $target === $ownExt || isset($index[$target])) {
+                continue;
+            }
+            $sipMap = SIPHelper::getSettingsMap($target);
+            $slot = count($accounts) + 2;
+            $index[$target] = $slot;
+            $accounts[$slot] = [
+                'extension' => $target,
+                'display_name' => toCleanAscii((string) ($assigned['full_name'] ?? '')) ?: $target,
+                'sip_password' => !empty($sipMap['secret']) ? (string) $sipMap['secret'] : (string) ($assigned['sip_password'] ?? ''),
+            ];
+        }
         foreach ($keys as $i => $k) {
             $keys[$i]['account'] = 1;
             $target = (string) ($k['target'] ?? '');
@@ -1032,6 +1424,14 @@ class PhoneProvisionService
         // The number the phone gets at its next fetch; showing it changes nothing.
         $ctx = self::withConfigVersion($phone, $tpl, self::buildContext($phone, $user), false);
         $passwords = [(string) $ctx['sip_password'], (string) $ctx['admin_password']];
+        if (!empty($ctx['ldap_password'])) {
+            $passwords[] = (string) $ctx['ldap_password'];
+        }
+        foreach ((array) ($ctx['extra_settings'] ?? []) as $k => $v) {
+            if (is_string($v) && $v !== '' && in_array(strtolower((string) $k), ['ldap_password', 'ldap.password'], true)) {
+                $passwords[] = $v;
+            }
+        }
         foreach ((array) ($ctx['accounts'] ?? []) as $acct) {
             if (is_array($acct) && isset($acct['sip_password']) && (string) $acct['sip_password'] !== '') {
                 $passwords[] = (string) $acct['sip_password'];
@@ -1125,11 +1525,21 @@ class PhoneProvisionService
     /** Phone web admin password: 16 characters without look-alikes. */
     private static function newPassword(): string
     {
-        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-        $out = '';
-        for ($i = 0; $i < 16; $i++) {
-            $out .= $chars[random_int(0, strlen($chars) - 1)];
+        // Upper case, lower case and a digit, always: some phones (Cisco MPP) refuse an admin
+        // password with fewer than three kinds of characters.
+        $sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789'];
+        $all = implode('', $sets);
+        $chars = [];
+        foreach ($sets as $set) {
+            $chars[] = $set[random_int(0, strlen($set) - 1)];
         }
-        return $out;
+        while (count($chars) < 16) {
+            $chars[] = $all[random_int(0, strlen($all) - 1)];
+        }
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+        return implode('', $chars);
     }
 }

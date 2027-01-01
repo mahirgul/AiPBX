@@ -30,8 +30,15 @@
     }
 }
 
-/* The Google Play button: the only app download control. */
-.btn-play {
+/* Mobile store download buttons (App Store + Google Play). */
+.store-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+.btn-play,
+.btn-appstore {
     width: 100%;
     justify-content: center;
     gap: 10px;
@@ -40,10 +47,17 @@
     font-weight: 700;
     border-radius: 10px;
     color: #fff;
+}
+.btn-play {
     background: linear-gradient(135deg, #01875f, #34a853);
     box-shadow: 0 4px 14px rgba(1, 135, 95, 0.25);
 }
-.btn-play:hover {
+.btn-appstore {
+    background: linear-gradient(135deg, #111827, #334155);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
+}
+.btn-play:hover,
+.btn-appstore:hover {
     color: #fff;
     opacity: 0.95;
     transform: translateY(-1px);

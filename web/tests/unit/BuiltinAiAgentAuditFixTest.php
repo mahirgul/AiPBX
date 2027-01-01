@@ -220,9 +220,14 @@ final class BuiltinAiAgentAuditFixTest extends TestCase
             $this->assertSame('feature_disabled', $e->errorCode);
         }
 
-        // Verify ai_request.php hooks AiMemoryService::extractAndStore for built-in agent calls.
+        // Verify ai_request.php and internal_dispatch.php delegate to AiRequestIngestService,
+        // which hooks AiMemoryService::extractAndStore for built-in agent calls.
         $aiReqSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/bin/ai_request.php');
-        $this->assertStringContainsString('AiMemoryService::extractAndStore', $aiReqSrc);
+        $dispatchSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/api/internal_dispatch.php');
+        $ingestSrc = (string) file_get_contents(dirname(__DIR__, 2) . '/src/services/ai/AiRequestIngestService.php');
+        $this->assertStringContainsString('AiRequestIngestService::ingestFinishedCall', $aiReqSrc);
+        $this->assertStringContainsString('AiRequestIngestService::ingestFinishedCall', $dispatchSrc);
+        $this->assertStringContainsString('AiMemoryService::extractAndStore', $ingestSrc);
     }
 
     /** Y1: Built-in AI Agent fallback resumes pre-queue, and deletion is blocked while assigned to a queue. */

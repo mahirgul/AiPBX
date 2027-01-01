@@ -33,7 +33,7 @@
         t('paging.col_members'),
         t('paging.col_options'),
         ['label' => t('paging.col_timeout'), 'class' => 'u-w-90'],
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
         <?php if (empty($groups)): ?>
             <?php echo uiTableEmptyRow(6, t('paging.empty'), 'fa-bullhorn'); ?>

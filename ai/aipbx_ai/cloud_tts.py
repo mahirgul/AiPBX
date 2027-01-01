@@ -20,14 +20,14 @@ from . import audio_dsp, langs, net
 from .cloud_llm import assert_public_url
 from .cloud_stt import _is_local_http
 
-PROVIDERS = ("openai", "azure", "elevenlabs", "google", "openai_compat")
+PROVIDERS = ("openai", "azure", "elevenlabs", "google", "openai_compat", "qwen")
 TIMEOUT = 10
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 ALLOW_PRIVATE_URLS = False
 
 _REGION = re.compile(r"^[a-z0-9-]{2,32}$")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")
-_VOICE = re.compile(r"^[^\s\r\n]{1,120}$")
+_VOICE = re.compile(r"^[^\r\n\x00-\x1f]{1,120}$")
 _BASE_URL = re.compile(r"^https?://[^\s/?#@]+(/[^\s?#]*)?$")
 
 _AZURE_VOICES = {
@@ -42,13 +42,13 @@ class CloudTtsError(Exception):
     pass
 
 
-def _base_url(value):
+def _base_url(value, allow_private=True):
     base_url = value or ""
     if not isinstance(base_url, str) or len(base_url.strip()) > 200 or not _BASE_URL.match(base_url.strip().rstrip("/")):
         raise ValueError("tts_cloud.base_url is invalid")
     clean_base = base_url.strip().rstrip("/")
     try:
-        assert_public_url(clean_base, resolve=False, allow_private=True, allow_loopback=True)
+        assert_public_url(clean_base, resolve=False, allow_private=allow_private, allow_loopback=allow_private)
     except ValueError:
         raise ValueError("tts_cloud.base_url is invalid") from None
     if urllib.parse.urlsplit(clean_base).scheme == "http" and not (ALLOW_PRIVATE_URLS or _is_local_http(clean_base)):
@@ -137,6 +137,8 @@ def validate(cfg):
 
     if provider == "openai_compat":
         out["base_url"] = _base_url(cfg.get("base_url"))
+    elif provider == "qwen":
+        out["base_url"] = _base_url(cfg.get("base_url"), allow_private=False)
 
     return out
 
@@ -298,6 +300,71 @@ def synthesize(cfg: dict, text: str, lang: str | None = None, speed: float = 1.0
         else:
             raw = _http_post(url, headers, json.dumps(body).encode("utf-8"), allow_private=True)
         return _wav_to_pcm_8k(raw) if raw.startswith(b"RIFF") else _resample_8k(raw, 24000)
+
+    if provider == "qwen":
+        try:
+            base = _base_url(cfg.get("base_url"), allow_private=False)
+        except ValueError as e:
+            raise CloudTtsError(str(e)) from None
+        host = urllib.parse.urlsplit(base).hostname or ""
+        if not host:
+            raise CloudTtsError("tts_cloud.base_url is invalid")
+        url = f"https://{host}/api/v1/services/aigc/multimodal-generation/generation"
+        body = {
+            "model": cfg.get("model") or "qwen3-tts-flash",
+            "input": {"text": text, "voice": cfg.get("voice") or "Cherry"},
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+            "User-Agent": "aipbx-ai",
+        }
+        if request is not None:
+            raw = request(url, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"))
+        else:
+            raw = _http_post(url, headers, json.dumps(body, ensure_ascii=False).encode("utf-8"))
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            audio = (data.get("output") or {}).get("audio") or {}
+            audio_url = str(audio.get("url") or "").strip()
+            inline = str(audio.get("data") or "")
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError):
+            raise CloudTtsError("invalid response") from None
+        if inline:
+            try:
+                audio_raw = base64.b64decode(inline)
+            except ValueError:
+                raise CloudTtsError("invalid response") from None
+        elif audio_url:
+            if audio_url.startswith("http://"):
+                audio_url = "https://" + audio_url[7:]
+            try:
+                net.validate_url(
+                    audio_url,
+                    schemes=("https",),
+                    allow_cleartext=ALLOW_PRIVATE_URLS,
+                    allow_public_cleartext=False,
+                    resolve=False,
+                    allow_private=ALLOW_PRIVATE_URLS,
+                    allow_loopback=ALLOW_PRIVATE_URLS,
+                )
+                audio_raw = net.http_request(
+                    "GET",
+                    audio_url,
+                    headers={"User-Agent": "aipbx-ai"},
+                    timeout=TIMEOUT,
+                    max_bytes=MAX_RESPONSE_BYTES,
+                    allow_private=ALLOW_PRIVATE_URLS,
+                    allow_loopback=ALLOW_PRIVATE_URLS,
+                    allow_cleartext=ALLOW_PRIVATE_URLS,
+                    allow_public_cleartext=False,
+                    resolver=socket.getaddrinfo,
+                )
+            except (ValueError, net.HttpResponseError, TimeoutError, OSError, http.client.HTTPException, net.ResponseTooLargeError):
+                raise CloudTtsError("audio download failed") from None
+        else:
+            raise CloudTtsError("invalid response")
+        return _wav_to_pcm_8k(audio_raw) if audio_raw.startswith(b"RIFF") else _resample_8k(audio_raw, 24000)
 
     if provider == "azure":
         region = str(cfg.get("region") or "").strip()

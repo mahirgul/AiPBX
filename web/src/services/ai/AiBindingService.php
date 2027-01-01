@@ -11,7 +11,7 @@ require_once dirname(__DIR__, 2) . '/core/PluginManager.php';
  */
 final class AiBindingService
 {
-    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat'];
+    public const CLOUD_TTS_PROVIDERS = ['openai', 'azure', 'elevenlabs', 'google', 'openai_compat', 'qwen'];
 
     /** @var array{llm: array<string,string>, stt: array<string,string>, tts: array<string,string>}|null */
     private static ?array $modelsCache = null;
@@ -72,8 +72,9 @@ final class AiBindingService
         $options = ['llm' => [], 'stt' => [], 'tts' => []];
         if ($localEnabled) {
             foreach (LocalAiService::models() as $model) {
-                if (($model['kind'] ?? '') === 'tts' && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
-                    $options['tts']['local:' . $model['id']] = (string) $model['title'];
+                $kind = (string) ($model['kind'] ?? '');
+                if (in_array($kind, ['tts', 'stt'], true) && in_array($model['state'] ?? '', ['ready', 'installed', 'loading'], true)) {
+                    $options[$kind]['local:' . $model['id']] = (string) $model['title'];
                 }
             }
         }
@@ -123,10 +124,16 @@ final class AiBindingService
         if ($ref !== '' && !isset(self::options($task)[$ref])) {
             throw new \InvalidArgumentException(t('builtin_ai_agent.err_model'));
         }
+        $prev = self::resolve($feature, $task, $scopeRef) ?? '';
         getDB()->prepare(
             'INSERT INTO ai_bindings (feature, scope_ref, task, language, mode, model_ref_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, NOW())
              ON DUPLICATE KEY UPDATE mode = VALUES(mode), model_ref_id = VALUES(model_ref_id), updated_at = VALUES(updated_at)'
         )->execute([$feature, $scopeRef, $task, 'default', $ref !== '' ? 'explicit' : 'off', $ref !== '' ? $ref : null]);
+        if ($prev !== $ref) {
+            require_once dirname(__DIR__, 2) . '/audit_log.php';
+            $target = $ref !== '' ? $ref : 'off';
+            writeAuditLog('ai_models', 'ai_binding', "{$feature}:{$task}", "AI binding {$feature} ({$task}) -> {$target}", 'update', $_SESSION['user_id'] ?? null);
+        }
     }
 
     /**

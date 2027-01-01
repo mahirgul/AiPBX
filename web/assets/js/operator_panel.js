@@ -54,6 +54,7 @@
     const canChat = () => !!window.AiPBXChat;
     let chatUnread = {};   // extension -> unread messages from that colleague
     let mini = null;       // open mini chat: { ext, name, convId, lastId }
+    let miniMsgs = new Map(); // id -> message shown in the mini chat (for plugin actions)
     let recentChats = [];  // direct conversations, unread first, then the latest
     let sendingMini = false;
 
@@ -184,12 +185,35 @@
         return html;
     }
 
+    // Plugin actions on the call in progress ("Open ticket"), from the web phone (plugin_actions.js).
+    function currentCall() {
+        const c = inCall() && typeof window.headerPhoneCurrentCall === 'function' ? window.headerPhoneCurrentCall() : null;
+        if (!c) return null;
+        const titles = window.CC_QUEUE_TITLES || {};
+        return {
+            number: c.number,
+            name: c.name || (contactByExt[c.number] ? contactByExt[c.number].name : ''),
+            direction: c.direction,
+            queue: (c.queue && Object.prototype.hasOwnProperty.call(titles, c.queue) ? titles[c.queue] : c.queue) || '',
+            started_at: c.connectedAt ? window.PluginActions.localDateTime(c.connectedAt) : '',
+            live_id: c.connectedAt ? String(c.connectedAt) : '',
+        };
+    }
+
+    function renderCallActions() {
+        const box = document.getElementById('operator-incall-actions');
+        if (!box) return;
+        const call = window.PluginActions ? currentCall() : null;
+        box.innerHTML = call ? window.PluginActions.callButtons(call, 'op-btn op-call-action', 'live') : '';
+    }
+
     // ---- favourites with presence ----------------------------------------
     function renderFavorites() {
         const box = document.getElementById('operator-favorites');
         if (!box) return;
         const hint = document.getElementById('operator-incall-hint');
         if (hint) hint.classList.toggle('op-hidden', !inCall());
+        renderCallActions();
         if (!favorites.length && !externalFavorites.length) {
             paginateItems('fav', []);
             box.innerHTML = `<div class="op-empty">${escapeHtml(__('js.operator.no_favorites'))}</div>`;
@@ -202,7 +226,7 @@
             if (item.kind === 'internal') {
                 const c = item.data;
                 const p = c.presence || 'unknown';
-                const dim = inCall() && p !== 'available' ? ' is-not-available' : '';
+                const dim = inCall() && p !== 'available' && p !== 'standby' ? ' is-not-available' : '';
                 const ext = String(c.extension || '');
                 const display = c.name || ext;
                 const fullTip = c.name && ext && c.name !== ext ? `${c.name} (${ext})` : display;
@@ -436,7 +460,11 @@
         const el = document.createElement('div');
         el.className = 'op-msg' + (mine ? ' is-mine' : '');
         if (m.id) el.dataset.msgId = String(m.id);
-        el.innerHTML = `<div class="op-msg-text">${escapeHtml(text)}</div><div class="op-msg-time">${escapeHtml(time)}</div>`;
+        // Plugin actions on the message ("Open ticket"), the same as on the chat page (plugin_actions.js).
+        const msg = Object.assign({}, m, { sender_name: m.sender_name || nameOf(m.sender_ext) });
+        if (m.id) miniMsgs.set(Number(m.id), msg);
+        const actions = window.PluginActions ? window.PluginActions.chatMessageButtons(msg, 'op-msg-action') : '';
+        el.innerHTML = `<div class="op-msg-text">${escapeHtml(text)}</div><div class="op-msg-time">${actions}${escapeHtml(time)}</div>`;
         list.appendChild(el);
         list.scrollTop = list.scrollHeight;
         if (mini && m.id) mini.lastId = Math.max(mini.lastId || 0, Number(m.id));
@@ -447,6 +475,7 @@
         const box = document.getElementById('operator-chat');
         if (!box) return;
         mini = { ext: String(ext), name: nameOf(ext), convId: null, lastId: 0 };
+        miniMsgs = new Map();
         box.classList.remove('op-hidden');
         document.getElementById('op-chat-title').textContent = __('js.operator.chat_with', mini.name + ' (' + mini.ext + ')');
         const list = document.getElementById('op-chat-list');
@@ -475,6 +504,7 @@
 
     function closeMini() {
         mini = null;
+        miniMsgs = new Map();
         if (window.AiPBXChat) window.AiPBXChat.setViewing(null);
         const box = document.getElementById('operator-chat');
         if (box) box.classList.add('op-hidden');
@@ -625,6 +655,22 @@
         if (!host.dataset.bound) {
             host.dataset.bound = '1';
             host.addEventListener('click', (e) => {
+                const ca = e.target.closest('.op-call-action');
+                if (ca) {
+                    e.preventDefault();
+                    const url = window.PluginActions ? window.PluginActions.callActionTarget(ca, currentCall()) : '';
+                    if (url) window.PluginActions.navigate(url);
+                    return;
+                }
+                const pa = e.target.closest('.op-msg-action');
+                if (pa) {
+                    e.preventDefault();
+                    const url = window.PluginActions && window.AiPBXChat
+                        ? window.PluginActions.chatActionTarget(pa, miniMsgs.get(Number(pa.dataset.itemId)), window.AiPBXChat.ext)
+                        : '';
+                    if (url) window.PluginActions.navigate(url);
+                    return;
+                }
                 const btn = e.target.closest('button[data-op]');
                 if (!btn) return;
                 if (btn.dataset.op === 'page') {

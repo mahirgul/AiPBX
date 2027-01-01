@@ -12,6 +12,8 @@ class FeatureCodeRepository extends BaseRepository
     /** @var array<string, string> */
     public const BUILTIN_TITLES = [
         'dnd_toggle'        => 'Do Not Disturb (DND) on/off',
+        'dnd_on'            => 'Do Not Disturb (DND) activate',
+        'dnd_off'           => 'Do Not Disturb (DND) deactivate',
         'cf_set'            => 'Set call forwarding',
         'cf_cancel'         => 'Cancel call forwarding',
         'pickup_group'      => 'Group call pickup',

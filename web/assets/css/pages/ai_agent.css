@@ -1,7 +1,3 @@
-/* AI Agent form: one transfer target = name, destination type, destination, when to use */
-.agent-transfer-row { display: grid; grid-template-columns: 1fr 1fr 1.4fr 2fr; }
-@media (max-width: 800px) { .agent-transfer-row { grid-template-columns: 1fr; } }
-
 /* The instruction palette: the small form of one tool word, and the live list of the tools found */
 .agent-palette { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; margin-bottom: 6px;
     border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-input); }

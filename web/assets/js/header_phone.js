@@ -64,6 +64,12 @@ function updateHeaderPhoneModeUI() {
             btnSip.style.color = "var(--text-muted)";
         }
     }
+    const canVideo = headerCanPlaceVideoCall();
+    const topbarVideoBtn = document.getElementById("header-video-call-btn");
+    if (topbarVideoBtn) {
+        topbarVideoBtn.style.display = (canVideo && typeof headerSipRegistered !== "undefined" && headerSipRegistered) ? "" : "none";
+    }
+    syncHeaderDrawerCallButtons(headerEffectiveCallState() || headerPhoneCurrentState);
 }
 
 function getHeaderBreakDisplayLabel(selectEl, rawReason, explicitLabel) {
@@ -180,7 +186,11 @@ function syncAgentAutoLogin() {
 function toggleHeaderSoftphoneDrawer() {
     const drawer = document.getElementById("headerSoftphoneDrawer");
     if (drawer) {
-        drawer.style.display = (drawer.style.display === "flex") ? "none" : "flex";
+        const opening = drawer.style.display !== "flex";
+        drawer.style.display = opening ? "flex" : "none";
+        if (opening) {
+            syncHeaderDrawerCallButtons(headerEffectiveCallState() || headerPhoneCurrentState);
+        }
     }
 }
 
@@ -211,10 +221,30 @@ function headerPhonePressKey(digit) {
 
 var headerPhoneCurrentState = "ready";
 
-function headerPhoneDrawerCall() {
-    const activeStates = ["incoming", "calling", "ringing", "in_call", "in_call_pbx"];
+function headerCanPlaceVideoCall() {
+    if (typeof headerVideoAllowed === "function") {
+        return !!headerVideoAllowed();
+    }
+    const mode = (typeof localStorage !== "undefined" && localStorage.getItem("phone_mode")) || "webrtc";
+    return !!(window.VIDEO_CALLS && window.VIDEO_CALLS.enabled) && mode !== "sip";
+}
+
+function syncHeaderDrawerCallButtons(state) {
+    const isInCallState = HEADER_PHONE_CALL_STATES.includes(state);
+    const drawerCallBtn = document.getElementById("header-phone-drawer-call")
+        || (typeof document.querySelector === "function" ? document.querySelector(".header-phone-drawer-call") : null);
+    if (drawerCallBtn) {
+        drawerCallBtn.style.display = isInCallState ? "none" : "";
+    }
+    const drawerVideoBtn = document.getElementById("header-phone-drawer-video-call");
+    if (drawerVideoBtn) {
+        drawerVideoBtn.style.display = (!isInCallState && headerCanPlaceVideoCall()) ? "" : "none";
+    }
+}
+
+function headerPhoneDrawerCall(withVideo) {
     const hasActiveSession = !!(headerJsSipSession && (typeof headerJsSipSession.isEnded !== "function" || !headerJsSipSession.isEnded()));
-    if (hasActiveSession || headerCallInProgress || activeStates.includes(headerPhoneCurrentState)) {
+    if (hasActiveSession || headerCallInProgress || HEADER_PHONE_CALL_STATES.includes(headerPhoneCurrentState)) {
         return;
     }
     const input = document.getElementById("header-quick-dial-input");
@@ -226,7 +256,8 @@ function headerPhoneDrawerCall() {
     }
     if (input && !input.value.trim()) input.value = target;
     if (typeof headerQuickDialCall === "function") {
-        headerQuickDialCall(false);
+        const wantVideo = withVideo === true && headerCanPlaceVideoCall();
+        headerQuickDialCall(wantVideo);
         closeHeaderSoftphoneDrawer();
     }
 }
@@ -400,12 +431,7 @@ function applyHeaderCallControlsVisibility(state) {
     const incomingCtrls = document.getElementById("header-incoming-controls");
     const activeCtrls = document.getElementById("header-active-controls");
 
-    const isInCallState = HEADER_PHONE_CALL_STATES.includes(state);
-    const drawerCallBtn = document.getElementById("header-phone-drawer-call")
-        || (typeof document.querySelector === "function" ? document.querySelector(".header-phone-drawer-call") : null);
-    if (drawerCallBtn) {
-        drawerCallBtn.style.display = isInCallState ? "none" : "";
-    }
+    syncHeaderDrawerCallButtons(state);
 
     if (state === "incoming") {
         if (idleCtrls) idleCtrls.style.display = "none";
@@ -576,6 +602,7 @@ document.addEventListener("click", function(e) {
     const wrapper = document.querySelector(".header-quick-dial-wrapper");
     const dropdown = document.getElementById("header-autocomplete-dropdown");
     if (dropdown && wrapper && !wrapper.contains(e.target)) {
+        if (typeof cancelHeaderQuickDialBookSearch === "function") cancelHeaderQuickDialBookSearch();
         dropdown.style.display = "none";
     }
 

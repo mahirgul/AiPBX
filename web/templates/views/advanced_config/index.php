@@ -85,6 +85,9 @@ if ($reopen) {
             <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeAdvancedModal('advancedEntryModal')" aria-label="<?php echo htmlspecialchars(t('common.close', 'Close'), ENT_QUOTES); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
+    <?php if ($reopen): ?>
+        <div class="alert alert-danger u-mb-12" role="alert"><i class="fas fa-exclamation-circle" aria-hidden="true"></i> <?php echo h($error); ?></div>
+    <?php endif; ?>
     <form method="POST" action="/advanced-config" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<?php echo h($csrf); ?>">
         <input type="hidden" name="save_entry" value="1">

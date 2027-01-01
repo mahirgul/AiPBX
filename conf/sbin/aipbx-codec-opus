@@ -18,7 +18,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C.UTF-8
 
 REPO=https://github.com/mahirgul/AiPBX-open-opus.git
-COMMIT=4eb3607ea7783de3d621f5390949290d6199a3f8
+COMMIT=a32a7bfc75d37294ddfed37b67f80df5d68b56a7
 MODULE=codec_opus_open_source.so
 STAMP_DIR=/var/lib/aipbx-system
 STAMP_FILE=$STAMP_DIR/codec-opus-version
@@ -121,10 +121,12 @@ ast_pkg_ver_or_unknown() {
 }
 
 ast_dev_matches() {
-    local ast_ver="$1" dev_ver="$2"
+    local ast_ver="$1" dev_ver="$2" base_ast base_dev
     [ -z "$ast_ver" ] && return 0
     [ -n "$dev_ver" ] || return 1
-    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" ]]
+    base_ast="${ast_ver%%ubuntu0~aipbx*}"
+    base_dev="${dev_ver%%ubuntu0~aipbx*}"
+    [[ "$dev_ver" == "$ast_ver" || "$dev_ver" == "${ast_ver%%+b*}" || "$base_dev" == "$base_ast" || "$base_dev" == "${base_ast%%+b*}" ]]
 }
 
 file_sha256() {

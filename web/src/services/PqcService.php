@@ -392,15 +392,6 @@ final class PqcService
         return 'none';
     }
 
-    public static function ageKeyLabel(string $keyType): string
-    {
-        return match ($keyType) {
-            'pq' => 'ML-KEM-768 + X25519',
-            'x25519' => 'X25519',
-            default => '',
-        };
-    }
-
     /**
      * @param string[] $candidates
      */

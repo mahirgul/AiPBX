@@ -35,7 +35,7 @@ $canDelete = $can_delete ?? hasModulePermission('meetings', 'delete');
         t('meetings.col_access', 'Access & PIN'),
         t('meetings.col_participants', 'Participants'),
         t('common.status'),
-        ['label' => t('my_phone.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($meetings)): ?>
                     <?php echo uiTableEmptyRow(8, t('meetings.empty', 'No scheduled meetings yet.'), 'fa-video'); ?>

@@ -10,10 +10,6 @@ require_once __DIR__ . '/SyncAdvancedPjsip.php';
 require_once __DIR__ . '/../queue_helper.php';
 require_once __DIR__ . '/../services/QueueCallbackService.php';
 
-function syncQueue($queue_id) {
-    return syncAllQueues();
-}
-
 function syncAllQueues() {
     return withSyncLock('queues', '__syncAllQueuesBody');
 }

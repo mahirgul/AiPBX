@@ -117,60 +117,8 @@ class SsoAvatarSyncService
      */
     public static function isAllowedAvatarIp(string $ip, bool $allowPrivateLan = false): bool
     {
-        $bin = @inet_pton($ip);
-        if ($bin === false) {
-            return false;
-        }
-
-        if (strlen($bin) === 16) {
-            // Unwrap IPv4-mapped IPv6 addresses (::ffff:0:0/96)
-            if (substr($bin, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
-                $mapped = @inet_ntop(substr($bin, 12));
-                return is_string($mapped) && self::isAllowedAvatarIp($mapped, $allowPrivateLan);
-            }
-            // Block unspecified (::) and loopback (::1)
-            if ($bin === str_repeat("\x00", 16) || $bin === (str_repeat("\x00", 15) . "\x01")) {
-                return false;
-            }
-            $b0 = ord($bin[0]);
-            $b1 = ord($bin[1]);
-            // Block link-local fe80::/10 and multicast ff00::/8
-            if (($b0 === 0xFE && ($b1 & 0xC0) === 0x80) || $b0 === 0xFF) {
-                return false;
-            }
-            // Block Unique Local Addresses fc00::/7 unless explicitly allowed for trusted IdP origin
-            if (($b0 & 0xFE) === 0xFC) {
-                return $allowPrivateLan;
-            }
-            return true;
-        }
-
-        $b = array_values(unpack('C4', $bin) ?: []);
-        if (count($b) !== 4) {
-            return false;
-        }
-
-        // Always deny unspecified, loopback, link-local/IMDS, Alibaba IMDS, multicast/reserved
-        if (
-            $b[0] === 0
-            || $b[0] === 127
-            || ($b[0] === 169 && $b[1] === 254)
-            || ($b[0] === 100 && $b[1] === 100 && $b[2] === 100 && $b[3] === 200)
-            || $b[0] >= 224
-        ) {
-            return false;
-        }
-
-        // Private LAN (RFC1918 + RFC6598 CGNAT): denied except for the configured IdP origin
-        $isPrivate = ($b[0] === 10)
-            || ($b[0] === 172 && $b[1] >= 16 && $b[1] <= 31)
-            || ($b[0] === 192 && $b[1] === 168)
-            || ($b[0] === 100 && $b[1] >= 64 && $b[1] <= 127);
-        if ($isPrivate) {
-            return $allowPrivateLan;
-        }
-
-        return true;
+        require_once dirname(__DIR__) . '/core/OutboundUrlGuard.php';
+        return !OutboundUrlGuard::isBlockedIp($ip, $allowPrivateLan, false);
     }
 
     /**
@@ -181,6 +129,7 @@ class SsoAvatarSyncService
      */
     public static function validateAvatarUrl(string $url, bool $resolveDns = true, ?string $trustedOrigin = null): ?array
     {
+        require_once dirname(__DIR__) . '/core/OutboundUrlGuard.php';
         $url = trim($url);
         if (
             $url === ''
@@ -192,82 +141,29 @@ class SsoAvatarSyncService
         ) {
             return null;
         }
-
         $parts = @parse_url($url);
         if (!is_array($parts)) {
             return null;
         }
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        if (!in_array($scheme, ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass'])) {
-            return null;
-        }
-
         $rawHost = (string) ($parts['host'] ?? '');
         if (str_starts_with($rawHost, '[') && str_ends_with($rawHost, ']')) {
             $rawHost = substr($rawHost, 1, -1);
         }
         $host = rtrim(strtolower($rawHost), '.');
-        if ($host === '') {
-            return null;
-        }
         $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
-        if ($port < 1) {
-            return null;
-        }
-
-        if (
-            $host === 'localhost'
-            || $host === 'localhost.localdomain'
-            || $host === 'metadata.google.internal'
-            || $host === 'metadata.goog'
-            || str_ends_with($host, '.localhost')
-        ) {
-            return null;
-        }
-
         $thisOrigin = (str_contains($host, ':') ? "[{$host}]" : $host) . ':' . $port;
         $trusted = self::extractOriginHostPort($trustedOrigin) ?? $trustedOrigin;
         $allowPrivateLan = is_string($trusted) && $trusted !== '' && strcasecmp($thisOrigin, $trusted) === 0;
 
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return self::isAllowedAvatarIp($host, $allowPrivateLan) ? [] : null;
-        }
-
-        if (!$resolveDns) {
-            return [];
-        }
-
-        $ips = [];
-        $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-        if (is_array($records)) {
-            foreach ($records as $rec) {
-                if (!empty($rec['ip']) && is_string($rec['ip'])) {
-                    $ips[] = $rec['ip'];
-                } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
-                    $ips[] = $rec['ipv6'];
-                }
-            }
-        }
-        if ($ips === [] && $records === false) {
-            $v4s = @gethostbynamel($host);
-            if (is_array($v4s)) {
-                $ips = $v4s;
-            }
-        }
-        if ($ips === []) {
-            return null;
-        }
-
-        $pinHost = strtolower($rawHost);
-        $formattedIps = [];
-        foreach (array_values(array_unique($ips)) as $ip) {
-            if (!self::isAllowedAvatarIp($ip, $allowPrivateLan)) {
-                return null;
-            }
-            $formattedIps[] = str_contains($ip, ':') ? "[{$ip}]" : $ip;
-        }
-
-        return ["{$pinHost}:{$port}:" . implode(',', $formattedIps)];
+        return OutboundUrlGuard::validateEndpoint($url, [
+            'schemes' => ['http', 'https'],
+            'allow_private' => $allowPrivateLan,
+            'allow_loopback' => false,
+            'http_private_only' => false,
+            'resolve_dns' => $resolveDns,
+            'max_length' => 2048,
+        ]);
     }
 
     /**

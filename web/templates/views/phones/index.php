@@ -63,6 +63,8 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('provisionSettingsModal')" title="<?php echo t('phones.settings_title'); ?>"><i class="fas fa-sliders-h"></i> <?php echo t('phones.settings_title'); ?></button>
                 <a href="/phone-regions" class="btn btn-secondary btn-sm" title="<?php echo t('phones.region_title'); ?>"><i class="fas fa-map-marker-alt"></i> <?php echo t('phones.region_title'); ?></a>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('modelSettingsModal'); phonesShowModelSettings();" title="<?php echo t('phones.extra_title'); ?>"><i class="fas fa-cogs"></i> <?php echo t('phones.extra_title'); ?></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneLocalesModal')" data-tip="<?php echo h(t('phones.locales_title')); ?>" aria-label="<?php echo h(t('phones.locales_title')); ?>"><i class="fas fa-language"></i> <?php echo t('phones.locales_title'); ?></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneWallpaperModal')" data-tip="<?php echo h(t('phones.wallpaper_title')); ?>" aria-label="<?php echo h(t('phones.wallpaper_title')); ?>"><i class="fas fa-image"></i> <?php echo t('phones.wallpaper_title'); ?></button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="UIHelper.openOverlayModal('phoneImportModal')" title="<?php echo t('phones.import_title'); ?>"><i class="fas fa-file-csv"></i> <?php echo t('phones.import_title'); ?></button>
                 <button type="button" class="btn btn-primary btn-sm" onclick="openCreatePhoneModal()" title="<?php echo t('phones.add'); ?>"><i class="fas fa-plus-circle"></i> <?php echo t('phones.add'); ?></button>
             <?php endif; ?>
@@ -87,7 +89,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
         t('phones.col_region'),
         t('phones.col_last_fetch'),
         t('phones.col_url'),
-        ['label' => t('phones.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($phones)): ?>
                     <?php echo uiTableEmptyRow(7, t('phones.empty'), 'fa-phone'); ?>
@@ -108,8 +110,18 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                             </td>
                             <td>
                                 <?php if ($p['extension'] !== null): ?>
-                                    <span class="badge badge-info"><?php echo htmlspecialchars($p['extension']); ?></span>
-                                    <?php echo htmlspecialchars((string) $p['full_name']); ?>
+                                    <div class="badge-stack">
+                                        <span><span class="badge badge-info"><?php echo htmlspecialchars($p['extension']); ?></span> <?php echo htmlspecialchars((string) $p['full_name']); ?></span>
+                                        <?php if (!empty($p['extra_accounts'])): ?>
+                                            <?php
+                                            $extraLabels = array_map(
+                                                static fn(array $ea): string => $ea['extension'] . ($ea['full_name'] !== '' ? ' — ' . $ea['full_name'] : ''),
+                                                $p['extra_accounts']
+                                            );
+                                            ?>
+                                            <span class="badge badge-secondary u-fs-11" data-tip="<?php echo h(implode(', ', $extraLabels)); ?>" data-tip-tap="1">+<?php echo count($p['extra_accounts']); ?> SIP</span>
+                                        <?php endif; ?>
+                                    </div>
                                 <?php else: ?>
                                     <span class="badge badge-warning"><?php echo t('phones.unassigned'); ?></span>
                                 <?php endif; ?>
@@ -150,7 +162,7 @@ if (!isset($phonesTabs[$activePhonesTab])) {
                                             <button type="submit" name="regenerate_token" value="1" class="btn btn-icon btn-secondary btn-sm" title="<?php echo t('phones.new_url'); ?>" onclick="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.new_url_confirm')), ENT_QUOTES); ?>);"><i class="fas fa-key"></i></button>
                                         </form>
                                         <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick="showPhoneAdminPassword(<?php echo (int) $p['id']; ?>)" title="<?php echo t('phones.admin_password'); ?>"><i class="fas fa-user-lock"></i></button>
-                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0)]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
+                                        <button type="button" class="btn btn-icon btn-secondary btn-sm" onclick='openEditPhoneModal(<?php echo jsArg(['id' => (int) $p['id'], 'mac' => PhoneModels::formatMac($p['mac']), 'model' => $p['model'], 'user_id' => (int) $p['user_id'], 'extra_user_ids' => $p['extra_user_ids'] ?? [], 'inactive_users' => $p['inactive_users'] ?? [], 'notes' => $p['notes'], 'region_id' => (int) ($p['region_id'] ?? 0), 'extra_settings' => (string) ($p['extra_settings'] ?? '')]); ?>)' title="<?php echo t('common.edit'); ?>"><i class="fas fa-edit"></i></button>
                                     <?php endif; ?>
                                     <?php if (hasModulePermission('phones', 'delete')): ?>
                                         <form method="POST" class="u-inline" onsubmit="return confirm(<?php echo htmlspecialchars(json_encode(t('phones.delete_confirm')), ENT_QUOTES); ?>);">
@@ -343,18 +355,26 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
             <form method="POST" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
                 <input type="hidden" name="save_phone" value="1">
+                <input type="hidden" name="has_extra_accounts" value="1">
                 <input type="hidden" name="id" id="phone_id" value="0">
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_mac'); ?></label>
-                    <input type="text" name="mac" id="phone_mac" class="form-control" placeholder="00:15:65:AA:BB:CC" required>
+                    <label class="form-label" for="phone_mac"><?php echo t('phones.col_mac'); ?></label>
+                    <input type="text" name="mac" id="phone_mac" class="form-control" placeholder="00:15:65:AA:BB:CC" autocorrect="off" autocapitalize="none" spellcheck="false" required>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_model'); ?></label>
-                    <select name="model" id="phone_model" class="form-control" required><?php echo $modelOptions('yealink-t46u'); ?></select>
+                    <label class="form-label" for="phone_model"><?php echo t('phones.col_model'); ?></label>
+                    <select name="model" id="phone_model" class="form-control" onchange="syncPhoneAccountCapacity()" required><?php echo $modelOptions('yealink-t46u'); ?></select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label"><?php echo t('phones.col_extension'); ?></label>
+                    <label class="form-label" for="phone_user"><?php echo t('phones.col_extension'); ?></label>
                     <select name="user_id" id="phone_user" class="form-control"><?php echo $userOptions(); ?></select>
+                </div>
+                <div class="form-group" id="phoneExtraAccountsGroup" hidden>
+                    <div class="u-flex-between u-ai-center u-mb-6">
+                        <span class="form-label u-m-0"><?php echo h(t('phones.extra_accounts')); ?><?php echo uiHint(t('phones.extra_accounts_help')); ?> <span class="badge badge-secondary u-fs-11" id="phone_accounts_cap"></span></span>
+                        <button type="button" class="btn btn-icon btn-secondary btn-sm" id="phone_add_account_btn" onclick="addPhoneAccountRow()" data-tip="<?php echo h(t('phones.add_account')); ?>" aria-label="<?php echo h(t('phones.add_account')); ?>"><i class="fas fa-plus" aria-hidden="true"></i></button>
+                    </div>
+                    <div id="phone_extra_accounts" class="phone-extra-accounts"></div>
                 </div>
                 <div class="form-group">
                     <label class="form-label"><?php echo t('phones.col_region'); ?></label>
@@ -368,6 +388,10 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <div class="form-group">
                     <label class="form-label"><?php echo t('phones.notes'); ?></label>
                     <input type="text" name="notes" id="phone_notes" class="form-control" maxlength="255">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="phone_extra"><?php echo t('phones.own_settings'); ?><?php echo uiHint(t('phones.own_settings_help')); ?></label>
+                    <textarea name="extra_settings" id="phone_extra" class="form-control u-mono" rows="4" placeholder="Back_Light_Timer = Always On"></textarea>
                 </div>
                 <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneModal')", t('common.save'), '', 'fa-save'); ?>
             </form>
@@ -404,7 +428,96 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
         </div>
     </div>
 </div>
-<script>window.PHONE_MODEL_SETTINGS = <?php echo json_encode($extraTexts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>
+<script>
+window.PHONE_MODEL_SETTINGS = <?php echo json_encode($extraTexts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.PHONE_MODEL_ACCOUNTS = <?php echo json_encode(PhoneModels::accountCapacities(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+</script>
+<template id="phoneAccountOptionTpl"><?php echo $userOptions(); ?></template>
+
+<!-- Modal: Cisco language files (PhoneLocaleService) -->
+<?php $canDeleteLocale = hasModulePermission('phones', 'delete'); ?>
+<div class="modal-overlay" id="phoneLocalesModal">
+    <div class="modal-card u-maxw-640">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-language u-primary"></i> <?php echo t('phones.locales_title'); ?><?php echo uiHint(t('phones.locales_help')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('phoneLocalesModal')" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <?php if ($localeFiles === []): ?>
+                <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo h(t('phones.locales_none')); ?></p>
+            <?php else: ?>
+                <?php
+                $localeCols = [t('phones.locales_col_file'), t('phones.locales_col_phones'), t('phones.locales_col_version')];
+                if ($canDeleteLocale) {
+                    $localeCols[] = ['label' => t('common.actions'), 'class' => 'text-right'];
+                }
+                echo uiTableOpen($localeCols, ['search' => false]);
+                ?>
+                    <?php foreach ($localeFiles as $lf): ?>
+                        <tr>
+                            <td class="u-mono"><?php echo h($lf['name']); ?></td>
+                            <td><?php echo $lf['kind'] === 'spa' ? 'Cisco SPA' : 'Cisco Multiplatform'; ?></td>
+                            <td><?php echo h($lf['version']); ?></td>
+                            <?php if ($canDeleteLocale): ?>
+                            <td class="text-right">
+                                <div class="table-actions-cell">
+                                    <form method="POST" class="u-inline">
+                                        <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                                        <input type="hidden" name="file" value="<?php echo h($lf['name']); ?>">
+                                        <button type="submit" name="delete_locale" value="1" class="btn btn-icon btn-compact-icon btn-danger" data-tip="<?php echo h(t('common.delete')); ?>" aria-label="<?php echo h(t('common.delete')); ?>"><i class="fas fa-trash-alt"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                            <?php endif; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php echo uiTableClose(); ?>
+            <?php endif; ?>
+            <form method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                <input type="hidden" name="upload_locales" value="1">
+                <div class="form-group">
+                    <label class="form-label"><?php echo h(sprintf(t('phones.locales_files'), $uploadLimit)); ?><?php echo uiHint(t('phones.locales_then_language')); ?></label>
+                    <input type="file" name="locale_files[]" accept=".zip,.xml,.ttf" multiple class="form-control" required>
+                </div>
+                <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneLocalesModal')", t('phones.locales_upload'), '', 'fa-upload'); ?>
+            </form>
+        </div>
+    </div>
+</div>
+
+<?php if ($canEdit): ?>
+<div class="modal-overlay" id="phoneWallpaperModal">
+    <div class="modal-card u-maxw-560">
+        <div class="modal-header">
+            <h3 class="u-title"><i class="fas fa-image u-primary"></i> <?php echo t('phones.wallpaper_title'); ?><?php echo uiHint(t('phones.wallpaper_help')); ?></h3>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="UIHelper.closeOverlayModal('phoneWallpaperModal')" data-tip="<?php echo h(t('common.close')); ?>" aria-label="<?php echo h(t('common.close')); ?>"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <?php if (($wallpaper ?? '') === ''): ?>
+                <p class="text-muted u-fs-12"><i class="fas fa-info-circle"></i> <?php echo h(t('phones.wallpaper_none')); ?></p>
+            <?php else: ?>
+                <p><img src="/phones?wallpaper=preview&amp;v=<?php echo h($wallpaper); ?>" alt="<?php echo h(t('phones.wallpaper_preview')); ?>" width="400" height="240" class="u-maxw-560"></p>
+                <?php if (hasModulePermission('phones', 'delete')): ?>
+                <form method="POST" class="u-mb-12">
+                    <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                    <button type="submit" name="remove_wallpaper" value="1" class="btn btn-danger btn-sm"><i class="fas fa-trash-alt"></i> <?php echo h(t('phones.wallpaper_remove')); ?></button>
+                </form>
+                <?php endif; ?>
+            <?php endif; ?>
+            <form method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                <input type="hidden" name="upload_wallpaper" value="1">
+                <div class="form-group">
+                    <label class="form-label"><?php echo h(sprintf(t('phones.wallpaper_file'), $uploadLimit)); ?></label>
+                    <input type="file" name="wallpaper" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="form-control" required>
+                </div>
+                <?php echo uiModalFooter("UIHelper.closeOverlayModal('phoneWallpaperModal')", t('phones.wallpaper_upload'), '', 'fa-upload'); ?>
+            </form>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
 
 <div class="modal-overlay" id="phoneImportModal">
     <div class="modal-card u-maxw-560">
@@ -419,7 +532,8 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                 <p class="text-muted u-fs-12"><?php echo t('phones.import_desc'); ?></p>
                 <pre class="u-fs-11">mac,model,extension
 00:15:65:aa:bb:cc,yealink-t46u,1001
-000b82112233,Grandstream GXP2170,1002</pre>
+000b82112233,Grandstream GXP2170,1002
+00:15:65:11:22:33,yealink-w80b,1001-1010</pre>
                 <div class="form-group">
                     <input type="file" name="csv_file" accept=".csv,text/csv,text/plain" class="form-control">
                 </div>
@@ -565,6 +679,15 @@ $configuredModels = PhoneDiscoveryService::parseModels($discovery['provision_dis
                         <label class="form-label"><?php echo t('phones.rate_limit'); ?></label>
                         <input type="number" name="provision_rate_limit" class="form-control" min="5" max="1000" value="<?php echo (int) $settings['provision_rate_limit']; ?>">
                     </div>
+                </div>
+                <div class="form-group">
+                    <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_display_always_on" value="1" <?php echo $settings['provision_display_always_on'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.display_always_on'); ?><?php echo uiHint(t('phones.display_always_on_help')); ?></label>
+                </div>
+                <div class="form-group">
+                    <label class="u-check-label"><input type="checkbox" class="u-accent" name="provision_phonebook" value="1" <?php echo $settings['provision_phonebook'] === '1' ? 'checked' : ''; ?>> <?php echo t('phones.phonebook_on_phone'); ?><?php echo uiHint(t('phones.phonebook_on_phone_help')); ?></label>
+                    <?php if (empty($phonebookLdapOn)): ?>
+                        <div class="u-fs-11 u-mt-2"><i class="fas fa-exclamation-triangle text-warning"></i> <?php echo h(t('phones.phonebook_ldap_off')); ?> <a href="/phonebook?tab=ldap"><?php echo h(t('phonebook.title')); ?></a></div>
+                    <?php endif; ?>
                 </div>
                 <!-- Addresses for the phones (SIP server, proxy, files, syslog, NTP) and the allowed
                      networks are on Provisioning -> Regions, as the general values the regions start from. -->

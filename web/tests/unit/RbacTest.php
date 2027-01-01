@@ -48,6 +48,7 @@ final class RbacTest extends TestCase
         'api_keys',
         'webhooks',
         'external_dbs',
+        'dynamic_routing',
         'directory_sync',
         'google_integration',
         'file_storage',

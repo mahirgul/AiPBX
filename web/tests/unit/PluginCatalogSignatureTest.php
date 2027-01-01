@@ -16,6 +16,7 @@ final class PluginCatalogSignatureTest extends TestCase
     private string|false $dirBefore;
     private string $settingBefore;
     private string $watermarkBefore;
+    private string $nextWatermarkBefore;
     /** @var array<string, string|null> */
     private array $files = [];
 
@@ -34,12 +35,16 @@ final class PluginCatalogSignatureTest extends TestCase
         $this->watermarkBefore = (string) getSystemSetting('plugins_catalog_min_generated', '0');
         setSystemSetting('plugins_community_catalog', '1');
         setSystemSetting('plugins_catalog_min_generated', '0');
+        $this->nextWatermarkBefore = (string) getSystemSetting('plugins_catalog_next_min_generated', '0');
+        setSystemSetting('plugins_catalog_next_min_generated', '0');
         PluginManager::$fetch = fn(string $url): ?string => $this->files[basename($url)] ?? null;
     }
 
     protected function tearDown(): void
     {
         PluginManager::$fetch = null;
+        PluginManager::$catalogChannelOverride = null;
+        setSystemSetting('plugins_catalog_next_min_generated', $this->nextWatermarkBefore);
         PluginManager::$catalogKey = $this->keyBefore;
         setSystemSetting('plugins_community_catalog', $this->settingBefore);
         setSystemSetting('plugins_catalog_min_generated', $this->watermarkBefore);
@@ -48,9 +53,21 @@ final class PluginCatalogSignatureTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->dir));
     }
 
-    private function publish(string $slug, int $generated, ?string $signWith = null): string
+    /**
+     * Publish a signed list the way the catalog builder does: "generated", "expires" and, when given,
+     * "channel" (a list built before "expires" existed is published with $expires = null).
+     */
+    private function publish(string $slug, int $generated, ?string $signWith = null, ?string $channel = null, ?int $expires = 0): string
     {
-        $json = json_encode(['generated' => $generated, 'plugins' => [['slug' => $slug, 'version' => '1.0.0', 'sha256' => str_repeat('a', 64)]]]);
+        $payload = ['generated' => $generated];
+        if ($expires !== null) {
+            $payload['expires'] = $expires === 0 ? time() + 3600 : $expires;
+        }
+        if ($channel !== null) {
+            $payload['channel'] = $channel;
+        }
+        $payload['plugins'] = [['slug' => $slug, 'version' => '1.0.0', 'sha256' => str_repeat('a', 64)]];
+        $json = (string) json_encode($payload);
         $this->files = ['catalog.json' => $json, 'catalog.json.sig' => base64_encode(sodium_crypto_sign_detached($json, $signWith ?? $this->secret))];
         return $json;
     }
@@ -59,6 +76,7 @@ final class PluginCatalogSignatureTest extends TestCase
     private function listed(): array
     {
         @touch($this->dir . '/.catalog.json', time() - 7200); // older than the hour the list is kept
+        @touch($this->dir . '/.catalog-next.json', time() - 7200);
         clearstatcache();
         PluginManager::resetCache();
         return array_keys(PluginManager::communityCatalog());
@@ -184,5 +202,47 @@ final class PluginCatalogSignatureTest extends TestCase
         $this->publish('newer-one', 800);
         $this->assertSame(['newer-one'], $this->listed());
         $this->assertSame('800', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
+    }
+
+    public function testTheNextChannelTakesOnlyAListTaggedNext(): void
+    {
+        PluginManager::$catalogChannelOverride = 'next';
+
+        // A list signed before lists were tagged (no "channel") must not open the next channel,
+        // whose watermark starts from zero the first time an installation switches to it.
+        $this->publish('untagged-old', 500);
+        $this->assertSame([], $this->listed());
+        $this->assertSame('0', (string) getSystemSetting('plugins_catalog_next_min_generated', '0'));
+
+        $this->publish('stable-list', 600, null, 'stable');
+        $this->assertSame([], $this->listed());
+
+        $this->publish('next-list', 700, null, 'next');
+        $this->assertSame(['next-list'], $this->listed());
+        $this->assertSame('700', (string) getSystemSetting('plugins_catalog_next_min_generated', '0'));
+    }
+
+    public function testTheStableChannelStillTakesUntaggedListsButNotNextOnes(): void
+    {
+        $this->publish('next-list', 500, null, 'next');
+        $this->assertSame([], $this->listed());
+
+        $this->publish('untagged-stable', 600);
+        $this->assertSame(['untagged-stable'], $this->listed());
+
+        $this->publish('tagged-stable', 700, null, 'stable');
+        $this->assertSame(['tagged-stable'], $this->listed());
+    }
+
+    public function testASignedListWithoutExpiresIsRefusedOnBothChannels(): void
+    {
+        $this->publish('no-expiry', 500, null, null, null);
+        $this->assertSame([], $this->listed());
+        $this->assertSame('0', (string) getSystemSetting('plugins_catalog_min_generated', '0'));
+
+        PluginManager::$catalogChannelOverride = 'next';
+        $this->publish('no-expiry-next', 500, null, 'next', null);
+        $this->assertSame([], $this->listed());
+        $this->assertSame('0', (string) getSystemSetting('plugins_catalog_next_min_generated', '0'));
     }
 }

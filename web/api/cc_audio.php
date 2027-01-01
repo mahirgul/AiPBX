@@ -9,7 +9,7 @@ $role = userEffectiveRole();
 
 if ($role !== 'admin'
     && !hasModulePermission('cdr_reports', 'view')
-    && !hasModulePermission('cc_reports', 'view')
+    && !hasModulePermission('queue_reports', 'view')
     && !hasModulePermission('queue_logs', 'view')
     && !hasModulePermission('my_phone', 'view')) {
     http_response_code(403);

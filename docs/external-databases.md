@@ -93,6 +93,15 @@ private query needs the `:var_verified_customer_id` ownership predicate and
 the **Verified customer** access mode. Applying changes refreshes the tool
 catalog and routing parameters.
 
+> **Caller numbers are not proof of identity.** An **Any caller** query answers
+> whoever presents a number, and a trunk may let callers present any number.
+> `:caller_id`, and `:customer_id` / `:external_id` when nobody verified the
+> caller (they are then looked up from the caller number in the phonebook, a CRM
+> connection or the `customer_lookup` query), only say who the caller *claims* to
+> be. Use them to greet or route, never to read out one customer's own data
+> (balances, orders, appointments): that needs `:var_verified_customer_id` and
+> **Verified customer**, filled only after a check such as a PIN or an OTP.
+
 ### Phonebook source isolation (`extdb_<id>`)
 
 Scheduled and one-time phonebook imports from **Phonebook → Import from External DB** can enable connection source isolation (`extdb_<id>`), keeping imported external CRM contact IDs scoped per connection so multiple external databases never collide or overwrite manual phonebook entries.

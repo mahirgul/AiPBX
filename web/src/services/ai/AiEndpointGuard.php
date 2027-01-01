@@ -7,6 +7,7 @@
  * The lowest layer of the account code: it needs only the exception and the translation function.
  */
 
+require_once dirname(__DIR__, 2) . '/core/OutboundUrlGuard.php';
 require_once dirname(__DIR__, 2) . '/helpers.php';
 require_once __DIR__ . '/CloudAiException.php';
 
@@ -22,120 +23,12 @@ final class AiEndpointGuard
 
     private static function isPrivateOrLoopbackIp(string $ip): bool
     {
-        $packed = @inet_pton($ip);
-        if ($packed === false) {
-            return false;
-        }
-        if (strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
-            $packed = substr($packed, 12);
-        }
-        if (strlen($packed) === 4) {
-            $b0 = ord($packed[0]);
-            $b1 = ord($packed[1]);
-            // Loopback, RFC1918, CGNAT (Tailscale/VPN — excluding Alibaba IMDS 100.100.100.200)
-            if ($packed === "\x64\x64\x64\xc8") {
-                return false;
-            }
-            return $b0 === 127
-                || $b0 === 10
-                || ($b0 === 172 && $b1 >= 16 && $b1 <= 31)
-                || ($b0 === 192 && $b1 === 168)
-                || ($b0 === 100 && ($b1 & 0xC0) === 64);
-        }
-        // IPv6 loopback ::1 or ULA fc00::/7 (excluding AWS IPv6 IMDS fd00:ec2::/32)
-        if ($packed === str_repeat("\x00", 15) . "\x01") {
-            return true;
-        }
-        if (substr($packed, 0, 4) === "\xfd\x00\x0e\xc2") {
-            return false;
-        }
-        return (ord($packed[0]) & 0xFE) === 0xFC;
+        return OutboundUrlGuard::isPrivateOrLoopbackIp($ip);
     }
 
     private static function isBlockedIp(string $ip, bool $allowPrivate, ?bool $allowLoopback = null): bool
     {
-        $allowLoopback ??= $allowPrivate;
-        if ($ip === '') {
-            return true;
-        }
-        $packed = @inet_pton($ip);
-        if ($packed === false) {
-            return true;
-        }
-        // IPv4-mapped IPv6 (::ffff:0:0/96): inspect embedded IPv4
-        if (strlen($packed) === 16 && substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") {
-            $packed = substr($packed, 12);
-        }
-        if (strlen($packed) === 4) {
-            $b0 = ord($packed[0]);
-            $b1 = ord($packed[1]);
-            $b2 = ord($packed[2]);
-            // Always block: unspecified (0.0.0.0/8), link-local/IMDS (169.254.0.0/16),
-            // Alibaba IMDS (100.100.100.200), multicast (224.0.0.0/4), reserved/broadcast (240.0.0.0/4)
-            if ($b0 === 0 || ($b0 === 169 && $b1 === 254) || $packed === "\x64\x64\x64\xc8" || $b0 >= 224) {
-                return true;
-            }
-            // Loopback (127.0.0.0/8)
-            if ($b0 === 127) {
-                return !$allowLoopback;
-            }
-            // RFC1918 & CGNAT (100.64.0.0/10)
-            $isPriv = $b0 === 10
-                || ($b0 === 172 && $b1 >= 16 && $b1 <= 31)
-                || ($b0 === 192 && $b1 === 168)
-                || ($b0 === 100 && ($b1 & 0xC0) === 64);
-            if ($isPriv) {
-                return !$allowPrivate;
-            }
-            // Special-use / documentation / benchmarking (always blocked for public targets)
-            if (($b0 === 192 && $b1 === 0 && ($b2 === 0 || $b2 === 2))
-                || ($b0 === 198 && ($b1 === 18 || $b1 === 19))
-                || ($b0 === 198 && $b1 === 51 && $b2 === 100)
-                || ($b0 === 203 && $b1 === 0 && $b2 === 113)) {
-                return !$allowPrivate;
-            }
-            if ($allowPrivate) {
-                return false;
-            }
-            $norm = inet_ntop($packed);
-            return $norm === false || filter_var($norm, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
-        }
-        // IPv6 loopback (::1)
-        if ($packed === str_repeat("\x00", 15) . "\x01") {
-            return !$allowLoopback;
-        }
-        // Always-blocked IPv6 ranges:
-        // - unspecified (::) and deprecated IPv4-compatible (::/96)
-        // - IPv4-translated (::ffff:0:0:0/96)
-        // - AWS EC2 IPv6 IMDS (fd00:ec2::/32)
-        // - link-local (fe80::/10), deprecated site-local (fec0::/10), multicast (ff00::/8)
-        // - discard-only (100::/64), documentation (2001:db8::/32)
-        // - Teredo (2001::/32), 6to4 (2002::/16), NAT64 (64:ff9b::/96, 64:ff9b:1::/48)
-        $b0 = ord($packed[0]);
-        $b1 = ord($packed[1]);
-        if (substr($packed, 0, 12) === str_repeat("\x00", 12)
-            || substr($packed, 0, 12) === "\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff\x00\x00"
-            || substr($packed, 0, 4) === "\xfd\x00\x0e\xc2"
-            || ($b0 === 0xFE && ($b1 & 0xC0) === 0x80)
-            || ($b0 === 0xFE && ($b1 & 0xC0) === 0xC0)
-            || $b0 === 0xFF
-            || substr($packed, 0, 8) === "\x01\x00\x00\x00\x00\x00\x00\x00"
-            || substr($packed, 0, 4) === "\x20\x01\x0d\xb8"
-            || substr($packed, 0, 4) === "\x20\x01\x00\x00"
-            || substr($packed, 0, 2) === "\x20\x02"
-            || substr($packed, 0, 12) === "\x00\x64\xff\x9b\x00\x00\x00\x00\x00\x00\x00\x00"
-            || substr($packed, 0, 6) === "\x00\x64\xff\x9b\x00\x01") {
-            return true;
-        }
-        // ULA (fc00::/7)
-        if (($b0 & 0xFE) === 0xFC) {
-            return !$allowPrivate;
-        }
-        if ($allowPrivate) {
-            return false;
-        }
-        $norm = inet_ntop($packed);
-        return $norm === false || filter_var($norm, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        return OutboundUrlGuard::isBlockedIp($ip, $allowPrivate, $allowLoopback);
     }
 
     private static function extractNormalizedHost(string $url): string
@@ -144,29 +37,16 @@ final class AiEndpointGuard
         return strtolower(rtrim($host, '.'));
     }
 
-    private static function isNonCanonicalIpv4(string $host): bool
+    /**
+     * An IPv4 address written in a form PHP's resolvers do not see as one (0x7f000001, 0x7f.1,
+     * 0177.0.0.1, 2130706433, 127.1) while the C library's inet_aton() still connects to it:
+     * never a real host name, so a host check refuses it. Also used by the external database,
+     * LDAP and SFTP checks.
+     */
+    public static function isNonCanonicalIpv4(string $host): bool
     {
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false || str_contains($host, ':')) {
-            return false;
-        }
-        // Reject integer (2852039166), hex (0x7f000001), octal (0177.0.0.1), and short dotted (127.1) IPv4 forms.
-        if (preg_match('/^(?:0x[0-9a-f]+|\d+)$/iD', $host)) {
-            return true;
-        }
-        $parts = explode('.', $host);
-        if (count($parts) >= 2 && count($parts) <= 4) {
-            $allNum = true;
-            foreach ($parts as $part) {
-                if ($part === '' || !preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/iD', $part)) {
-                    $allNum = false;
-                    break;
-                }
-            }
-            if ($allNum) {
-                return true;
-            }
-        }
-        return false;
+        require_once dirname(__DIR__, 2) . '/core/ProxyTrust.php';
+        return ProxyTrust::isNonCanonicalIpv4($host);
     }
 
     private static function isLocalHostname(string $host): bool
@@ -181,24 +61,7 @@ final class AiEndpointGuard
 
     private static function isBlockedHost(string $host, bool $allowPrivate, ?bool $allowLoopback = null): bool
     {
-        $allowLoopback ??= $allowPrivate;
-        if ($host === ''
-            || self::isNonCanonicalIpv4($host)
-            || $host === 'metadata.google.internal'
-            || str_ends_with($host, '.metadata.google.internal')
-            || $host === 'metadata.goog'
-            || str_ends_with($host, '.metadata.goog')
-            || $host === 'instance-data'
-            || $host === 'instance-data.ec2.internal') {
-            return true;
-        }
-        if (!$allowLoopback && ($host === 'localhost' || $host === 'localhost.localdomain' || str_ends_with($host, '.localhost'))) {
-            return true;
-        }
-        if (!$allowPrivate && (str_ends_with($host, '.local') || str_ends_with($host, '.internal'))) {
-            return true;
-        }
-        return false;
+        return OutboundUrlGuard::isBlockedHost($host, $allowPrivate, $allowLoopback);
     }
 
     /** @return list<string> cURL resolve entries for the validated connection. */
@@ -229,31 +92,7 @@ final class AiEndpointGuard
             }
             return [];
         }
-        $ips = [];
-        if (self::$resolver !== null) {
-            foreach ((self::$resolver)($host) as $ip) {
-                if ($ip !== '') {
-                    $ips[] = $ip;
-                }
-            }
-        } else {
-            $records = @dns_get_record($host, DNS_A | DNS_AAAA);
-            if (is_array($records)) {
-                foreach ($records as $rec) {
-                    if (!empty($rec['ip']) && is_string($rec['ip'])) {
-                        $ips[] = $rec['ip'];
-                    } elseif (!empty($rec['ipv6']) && is_string($rec['ipv6'])) {
-                        $ips[] = $rec['ipv6'];
-                    }
-                }
-            }
-            if ($ips === []) {
-                $v4s = @gethostbynamel($host);
-                if (is_array($v4s)) {
-                    $ips = $v4s;
-                }
-            }
-        }
+        $ips = OutboundUrlGuard::resolveDnsIps($host, self::$resolver);
         if ($ips === []) {
             throw new CloudAiException(t('ai_cloud.err_base_url'));
         }

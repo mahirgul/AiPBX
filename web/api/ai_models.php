@@ -46,6 +46,15 @@ if ($action === 'piper_catalog') {
     }
     exit;
 }
+if ($action === 'tinyasr_catalog') {
+    session_write_close();
+    try {
+        echo json_encode(['success' => true, 'models' => LocalAiService::tinyasrCatalog()], JSON_UNESCAPED_UNICODE);
+    } catch (LocalAiException $e) {
+        echo json_encode(['success' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'POST required']);
@@ -102,6 +111,15 @@ try {
             $out['id'] = LocalAiService::addPiperVoice((string) ($_POST['key'] ?? ''), !empty($_POST['accept_license']));
             $out['message'] = t('ai_models.msg_downloading');
             break;
+        case 'add_tinyasr':
+            if (!LocalAiService::ensureRuntimeReady()) {
+                $out['runtime_installing'] = true;
+                $out['message'] = t('ai_models.msg_runtime_auto_installing');
+                break;
+            }
+            $out['id'] = LocalAiService::addTinyasrModel((string) ($_POST['key'] ?? ''), !empty($_POST['accept_license']));
+            $out['message'] = t('ai_models.msg_downloading');
+            break;
         case 'model_run':
             if (!LocalAiService::ensureRuntimeReady()) {
                 $out['runtime_installing'] = true;
@@ -138,6 +156,18 @@ try {
             header('X-Synthesis-Ms: ' . (int) round((microtime(true) - $started) * 1000));
             echo $wav;
             exit;
+        case 'try_stt':
+            if (empty($_FILES['audio']['tmp_name']) || !is_uploaded_file($_FILES['audio']['tmp_name'])) {
+                throw new LocalAiException('WAV audio file is required.');
+            }
+            $sz = (int) ($_FILES['audio']['size'] ?? 0);
+            if ($sz <= 44 || $sz > 10 * 1024 * 1024) {
+                throw new LocalAiException('Audio file must be a WAV up to 10 MB.');
+            }
+            $wav = (string) file_get_contents($_FILES['audio']['tmp_name']);
+            $lang = trim((string) ($_POST['lang'] ?? ''));
+            $out += LocalAiService::stt($id, $wav, $lang);
+            break;
         default:
             http_response_code(400);
             $out = ['success' => false, 'error' => 'Unknown action'];

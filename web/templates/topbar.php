@@ -59,7 +59,7 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
         <!-- Quick Phone Call & Dynamic Call Control Group -->
         <div class="header-quick-dial-wrapper" id="header-phone-controls">
             <!-- 1. IDLE / READY STATE CONTROLS -->
-            <div id="header-idle-controls" style="display: flex; align-items: center; gap: 6px;">
+            <div id="header-idle-controls" class="header-call-controls">
                 <!-- Quick Dial Input & Autocomplete Dropdown -->
                 <input type="text" id="header-quick-dial-input" class="header-quick-dial-input" placeholder="<?php echo t('topbar.quick_dial_placeholder'); ?>" autocomplete="off" readonly onpointerdown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" onblur="if(!this.value&&!(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches))this.setAttribute('readonly','')" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" onkeydown="handleHeaderQuickDialKeydown(event)" oninput="handleHeaderQuickDialInput(this.value)">
                 <script>if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches){var _qd=document.getElementById('header-quick-dial-input');if(_qd)_qd.removeAttribute('readonly');}</script>
@@ -74,7 +74,7 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
             </div>
 
             <!-- 2. INCOMING CALL STATE CONTROLS -->
-            <div id="header-incoming-controls" style="display: none; align-items: center; gap: 6px;">
+            <div id="header-incoming-controls" class="header-call-controls" style="display: none;">
                 <button type="button" class="topbar-btn btn-success header-btn-pulse" onclick="headerPhoneAnswerCall()" title="<?php echo t('topbar.answer_tooltip'); ?>">
                     <i class="fas fa-phone"></i> <span class="topbar-btn-label"><?php echo t('topbar.answer_label'); ?></span>
                 </button>
@@ -87,7 +87,7 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
             </div>
 
             <!-- 3. ACTIVE CALL / DIALING STATE CONTROLS -->
-            <div id="header-active-controls" style="display: none; align-items: center; gap: 6px;">
+            <div id="header-active-controls" class="header-call-controls" style="display: none;">
                 <span id="header-call-timer" class="header-call-timer" role="timer" aria-live="off" data-tip="<?php echo htmlspecialchars(t('topbar.call_duration_tooltip'), ENT_QUOTES); ?>">00:00</span>
                 <button type="button" class="topbar-btn" onclick="toggleHeaderSoftphoneDrawer()" title="<?php echo t('topbar.dtmf_tooltip'); ?>">
                     <i class="fas fa-th"></i>
@@ -109,7 +109,7 @@ $is_collapsed_cookie = $is_collapsed_cookie ?? (isset($_COOKIE['sidebar_collapse
                     <i class="fas fa-phone-square" aria-hidden="true"></i>
                 </a>
                 <?php endif; ?>
-                <span id="header-consult-controls" style="display: none; align-items: center; gap: 6px;">
+                <span id="header-consult-controls" class="header-call-controls" style="display: none;">
                     <button type="button" id="header-consult-complete-btn" class="topbar-btn btn-success" onclick="headerConsultComplete()" title="<?php echo t('topbar.consult_complete_label'); ?>" disabled>
                         <i class="fas fa-check"></i> <span class="topbar-btn-label"><?php echo t('topbar.consult_complete_label'); ?></span>
                     </button>

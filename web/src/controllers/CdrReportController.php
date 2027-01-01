@@ -15,9 +15,7 @@ class CdrReportController extends BaseController
     public static function index(): void
     {
         requireLogin();
-        if (!hasModulePermission('cdr_reports', 'view') && !hasModulePermission('cc_reports', 'view')) {
-            static::requireModule('cdr_reports', 'view');
-        }
+        static::requireModule('cdr_reports', 'view');
 
         $user = getCurrentUser();
         $role = userEffectiveRole();
@@ -26,7 +24,7 @@ class CdrReportController extends BaseController
         // Permission checks
         $can_view_all = ($role === 'admin' || !empty($user['can_view_all_cdrs']));
         $can_listen_all = ($role === 'admin' || !empty($user['can_listen_recordings']));
-        $can_delete_cdr = ($role === 'admin' || hasModulePermission('cdr_reports', 'delete') || hasModulePermission('cc_reports', 'delete'));
+        $can_delete_cdr = ($role === 'admin' || hasModulePermission('cdr_reports', 'delete'));
 
         // Handle Delete CDR Submission
         if (static::isPost() && isset($_POST['delete_cdr_id'])) {

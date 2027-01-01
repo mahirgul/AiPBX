@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/mahirgul/AiPBX/releases/latest"><img src="https://img.shields.io/github/v/release/mahirgul/AiPBX?style=for-the-badge&logo=github&label=Release&color=2563EB&logoColor=white" alt="Latest release" height="30"></a>
+  <a href="https://apps.apple.com/app/aipbx/id6852439546"><img src="https://img.shields.io/badge/App_Store-Download-0D96F6?style=for-the-badge&logo=apple&logoColor=white" alt="Download on the App Store" height="30"></a>
   <a href="https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX"><img src="https://img.shields.io/badge/Google_Play-Download-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Get it on Google Play" height="30"></a>
   <a href="https://github.com/sponsors/mahirgul"><img src="https://img.shields.io/badge/Sponsor-on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" height="30"></a>
   <a href="https://signup.upcloud.com/?promo=affiliate-aipbx250&amp;utm_source=aipbx&amp;utm_medium=affiliate&amp;utm_campaign=affiliate-aipbx250"><img src="https://img.shields.io/badge/UpCloud-%24250_credit-7B1FA2?style=for-the-badge&logo=upcloud&logoColor=white" alt="UpCloud: $250 credit" height="30"></a>
@@ -59,10 +60,10 @@
 
 ```bash
 # 1. Standard install on Ubuntu Server 26.04 LTS+ (x86_64 or arm64)
-curl -fsSL aipbx.bid/i | sudo bash
+curl -fsSL https://aipbx.bid/i | sudo bash
 
 # Optional hardened install (keeps SIP 5060/5061 closed and hides credentials from stdout)
-curl -fsSL aipbx.bid/i | sudo bash -s -- --secure
+curl -fsSL https://aipbx.bid/i | sudo bash -s -- --secure
 
 # 2. View generated admin credentials (root:root 600)
 sudo cat /root/aipbx-credentials.txt
@@ -109,13 +110,16 @@ Updates can also be triggered from **System → System Update** in the portal.
 ## 📱 Mobile Apps
 
 <p align="center">
+  <a href="https://apps.apple.com/app/aipbx/id6852439546" target="_blank" rel="noopener">
+    <img src="https://img.shields.io/badge/Download_on_the-App_Store-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download on the App Store" height="40">
+  </a>
   <a href="https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX" target="_blank" rel="noopener">
-    <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="50">
+    <img src="https://img.shields.io/badge/Get_it_on-Google_Play-01875F?style=for-the-badge&logo=googleplay&logoColor=white" alt="Get it on Google Play" height="40">
   </a>
 </p>
 
-- **Android** ([AiPBX-Android](https://github.com/mahirgul/AiPBX-Android)) — Kotlin, WebRTC, push wake-up, chat, directory, call history, DND/forwarding *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
-- **iOS** ([AiPBX-ios](https://github.com/mahirgul/AiPBX-ios)) — SwiftUI, CallKit, WebRTC, chat, directory ([Releases](https://github.com/mahirgul/AiPBX-ios/releases)) *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
+- **Android** ([AiPBX-Android](https://github.com/mahirgul/AiPBX-Android) · [Google Play](https://play.google.com/store/apps/details?id=com.mhrgl.AiPBX)) — Kotlin, WebRTC, push wake-up, chat, directory, call history, DND/forwarding *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
+- **iOS** ([AiPBX-ios](https://github.com/mahirgul/AiPBX-ios) · [App Store](https://apps.apple.com/app/aipbx/id6852439546)) — SwiftUI, CallKit, PushKit VoIP, in-process JavaScriptCore + native WebRTC, chat, directory *(official store app free; source-available — rebranding/white-label requires a modest commercial license supporting AiPBX development)*.
 
 <p align="center">
   <img src="docs/img/app_dialer.jpg" width="17%" alt="Dialer">

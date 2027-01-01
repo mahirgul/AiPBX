@@ -141,19 +141,19 @@ class QueueLogRepository extends BaseRepository
      * - 'grouped': joins the call legs by call_id into a call journey.
      * - 'raw': lists the raw Asterisk event logs line by line.
      */
-    public static function searchAndParse(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, string $viewMode = 'grouped', int $current_page = 1, int $boyut = 50): array
+    public static function searchAndParse(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, string $viewMode = 'grouped', int $current_page = 1, int $boyut = 50, string $queueFilter = ''): array
     {
         if ($viewMode === 'raw') {
-            return static::searchRaw($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $agentMap, $current_page, $boyut);
+            return static::searchRaw($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $agentMap, $current_page, $boyut, $queueFilter);
         }
-        return static::searchGrouped($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $agentMap, $current_page, $boyut);
+        return static::searchGrouped($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $agentMap, $current_page, $boyut, $queueFilter);
     }
 
     /**
      * Grouped call list (by call_id).
      * 1 queue call = 1 row (with an expandable call journey / timeline).
      */
-    public static function searchGrouped(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, int $current_page = 1, int $boyut = 50): array
+    public static function searchGrouped(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, int $current_page = 1, int $boyut = 50, string $queueFilter = ''): array
     {
         $db = static::db();
 
@@ -167,6 +167,10 @@ class QueueLogRepository extends BaseRepository
         if ($endTs > 0) {
             $where .= " AND time_id <= ?";
             $params[] = $endTs;
+        }
+        if ($queueFilter !== '') {
+            $where .= " AND queue_name = ?";
+            $params[] = $queueFilter;
         }
         if (!empty($eventFilter)) {
             $where .= " AND event = ?";
@@ -192,7 +196,7 @@ class QueueLogRepository extends BaseRepository
         $totalCalls = (int)$countStmt->fetchColumn();
 
         // Statistics (over all rows in the filtered range)
-        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
+        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $queueFilter);
 
         if ($totalCalls === 0) {
             return array_merge(['view_mode' => 'grouped', 'logs' => [], 'total' => 0], $stats);
@@ -404,7 +408,7 @@ class QueueLogRepository extends BaseRepository
     /**
      * Raw (un-grouped) Asterisk queue log list.
      */
-    public static function searchRaw(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, int $current_page = 1, int $boyut = 50): array
+    public static function searchRaw(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, array $agentMap, int $current_page = 1, int $boyut = 50, string $queueFilter = ''): array
     {
         $sqlWhere = " WHERE 1=1";
         $params = [];
@@ -416,6 +420,10 @@ class QueueLogRepository extends BaseRepository
         if ($endTs > 0) {
             $sqlWhere .= " AND time_id <= ?";
             $params[] = $endTs;
+        }
+        if ($queueFilter !== '') {
+            $sqlWhere .= " AND queue_name = ?";
+            $params[] = $queueFilter;
         }
         if (!empty($eventFilter)) {
             $sqlWhere .= " AND event = ?";
@@ -440,7 +448,7 @@ class QueueLogRepository extends BaseRepository
         $countStmt->execute($params);
         $totalRaw = (int)$countStmt->fetchColumn();
 
-        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery);
+        $stats = self::calculateStats($startTs, $endTs, $eventFilter, $agentFilter, $searchQuery, $queueFilter);
 
         if ($totalRaw === 0) {
             return array_merge(['view_mode' => 'raw', 'logs' => [], 'total' => 0], $stats);
@@ -494,7 +502,7 @@ class QueueLogRepository extends BaseRepository
     /**
      * Computes the statistics counters with one fast SQL query.
      */
-    private static function calculateStats(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery): array
+    private static function calculateStats(int $startTs, int $endTs, string $eventFilter, string $agentFilter, string $searchQuery, string $queueFilter = ''): array
     {
         $sql = "SELECT 
             SUM(event = 'ENTERQUEUE') AS total_enter,
@@ -513,6 +521,10 @@ class QueueLogRepository extends BaseRepository
         if ($endTs > 0) {
             $sql .= " AND time_id <= ?";
             $params[] = $endTs;
+        }
+        if ($queueFilter !== '') {
+            $sql .= " AND queue_name = ?";
+            $params[] = $queueFilter;
         }
         if (!empty($eventFilter)) {
             $sql .= " AND event = ?";

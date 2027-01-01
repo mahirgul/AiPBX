@@ -5,8 +5,8 @@ $group_slugs = RoleRepository::groupSlugs();
     <?php echo uiPageHeaderOpen('fa-user-shield', t('roles.header_title'), 'roleHelpBox'); ?>
 <?php echo uiPageHeaderActions(); ?>
 
-            <button class="btn btn-primary btn-sm" onclick="openCreateRoleModal()" title="<?php echo t('roles.new_tooltip'); ?>">
-                <i class="fas fa-plus-circle"></i> <?php echo t('roles.new_tooltip'); ?>
+            <button type="button" class="btn btn-icon btn-primary btn-sm" onclick="openCreateRoleModal()" data-tip="<?php echo h(t('roles.new_tooltip')); ?>" aria-label="<?php echo h(t('roles.new_tooltip')); ?>">
+                <i class="fas fa-plus" aria-hidden="true"></i>
             </button>
 <?php echo uiPageHeaderClose(); ?>
 
@@ -22,7 +22,7 @@ $group_slugs = RoleRepository::groupSlugs();
         ['label' => t('roles.col_description'), 'class' => 'col-hide-mobile'],
         t('roles.col_users'),
         ['label' => t('roles.col_type'), 'class' => 'col-hide-mobile'],
-        ['label' => t('roles.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($roles)): ?>
                     <?php echo uiTableEmptyRow(6, t('roles.empty'), 'fa-user-shield'); ?>
@@ -35,7 +35,7 @@ $group_slugs = RoleRepository::groupSlugs();
                                     <?php echo htmlspecialchars($r['role_name']); ?>
                                 </strong>
                             </td>
-                            <td class="col-hide-mobile"><span class="cell-truncate u-maxw-260 u-muted u-fs-13" title="<?php echo htmlspecialchars($r['description']); ?>"><?php echo htmlspecialchars($r['description']); ?></span></td>
+                            <td class="col-hide-mobile"><span class="cell-truncate u-maxw-260 u-muted u-fs-13" data-tip="<?php echo h($r['description']); ?>"><?php echo htmlspecialchars($r['description']); ?></span></td>
                             <td>
                                 <span class="badge badge-info"><i class="fas fa-users"></i> <?php echo $r['user_count']; ?> <?php echo t('roles.user_count_suffix'); ?></span>
                             </td>
@@ -62,7 +62,7 @@ $group_slugs = RoleRepository::groupSlugs();
             <h3 class="u-title" id="roleModalTitle">
                 <i class="fas fa-user-shield u-warning"></i> <?php echo t('roles.modal_title'); ?>
             </h3>
-            <button class="btn btn-icon btn-secondary u-btn-pad" onclick="closeRoleModal()"><i class="fas fa-times"></i></button>
+            <button type="button" class="btn btn-icon btn-secondary u-btn-pad" onclick="closeRoleModal()" aria-label="<?php echo h(t('common.close', 'Close')); ?>"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body u-maxh-80vh u-overflow-y-auto">
             <form method="POST" autocomplete="off" id="roleForm">
@@ -128,6 +128,7 @@ $group_slugs = RoleRepository::groupSlugs();
                                 'AI' => 'fas fa-wand-magic-sparkles',
                                 'Fax System' => 'fas fa-fax',
                                 'Call Center' => 'fas fa-headset',
+                                'Troubleshooting' => 'fas fa-stethoscope',
                             ];
                             $group_colors = [
                                 'General' => 'var(--primary)',
@@ -140,6 +141,7 @@ $group_slugs = RoleRepository::groupSlugs();
                                 'AI' => 'var(--purple)',
                                 'Fax System' => 'var(--teal)',
                                 'Call Center' => 'var(--success)',
+                                'Troubleshooting' => 'var(--warning)',
                             ];
 
                             foreach ($modules_definition as $m_key => $m_info):
@@ -170,22 +172,22 @@ $group_slugs = RoleRepository::groupSlugs();
                                             require_once dirname(__DIR__, 3) . '/src/core/PluginManager.php';
                                             $isPluginEnabled = PluginManager::isEnabled((string)$m_info['plugin']);
                                             ?>
-                                            <span class="badge <?php echo $isPluginEnabled ? 'badge-info' : 'badge-secondary'; ?> u-fs-11 u-ml-4" title="Plugin: <?php echo htmlspecialchars((string)$m_info['plugin']); ?>">
+                                            <span class="badge <?php echo $isPluginEnabled ? 'badge-info' : 'badge-secondary'; ?> u-fs-11 u-ml-4" data-tip="Plugin: <?php echo h((string)$m_info['plugin']); ?>">
                                                 <i class="fas fa-plug"></i> <?php echo htmlspecialchars((string)$m_info['plugin']); ?>
                                             </span>
                                         <?php endif; ?>
                                         <div class="u-fs-11 u-muted u-mono"><?php echo $m_key; ?></div>
                                     </td>
                                     <?php if (!empty($m_info['admin_only'])): ?>
-                                        <td colspan="4" class="u-text-center u-muted u-fs-12" title="<?php echo htmlspecialchars(t('roles.admin_only_hint')); ?>">
+                                        <td colspan="4" class="u-text-center u-muted u-fs-12" data-tip="<?php echo h(t('roles.admin_only_hint')); ?>">
                                             <i class="fas fa-lock"></i> <?php echo t('roles.admin_only'); ?>
                                         </td>
                                     <?php else: foreach (RoleRepository::ALL_ACTIONS as $action): ?>
                                         <td class="u-text-center">
                                             <?php if (in_array($action, $m_info['actions'], true)): ?>
-                                                <input type="checkbox" name="perms[<?php echo $m_key; ?>][<?php echo $action; ?>]" value="1" class="perm-cb perm-<?php echo $action; ?>" id="p_<?php echo $m_key; ?>_<?php echo $action; ?>">
+                                                <input type="checkbox" name="perms[<?php echo $m_key; ?>][<?php echo $action; ?>]" value="1" class="perm-cb perm-<?php echo $action; ?>" id="p_<?php echo $m_key; ?>_<?php echo $action; ?>" data-module="<?php echo htmlspecialchars($m_key); ?>" data-action="<?php echo htmlspecialchars($action); ?>">
                                             <?php else: ?>
-                                                <span class="u-muted" title="<?php echo htmlspecialchars(t('roles.action_not_used')); ?>">—</span>
+                                                <span class="u-muted" data-tip="<?php echo h(t('roles.action_not_used')); ?>">—</span>
                                             <?php endif; ?>
                                         </td>
                                     <?php endforeach; endif; ?>

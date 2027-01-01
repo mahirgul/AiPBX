@@ -31,14 +31,26 @@ done
 
 [[ $EUID -eq 0 ]] || { echo "Run as root: sudo aipbx-auto-update" >&2; exit 1; }
 
+RUN_UPDATE=0
+RUN_REBOOT=0
 if [[ "$MODE" == scheduled ]]; then
     /usr/local/sbin/aipbx-system-state update-due
-    rc=$?
-    if [[ $rc -eq 3 ]]; then
-        exit 0
-    elif [[ $rc -ne 0 ]]; then
+    urc=$?
+    if [[ $urc -eq 0 ]]; then
+        RUN_UPDATE=1
+    elif [[ $urc -ne 3 ]]; then
         exit 1
     fi
+    /usr/local/sbin/aipbx-system-state reboot-due
+    rrc=$?
+    if [[ $rrc -eq 0 ]]; then
+        RUN_REBOOT=1
+    elif [[ $rrc -ne 3 ]]; then
+        exit 1
+    fi
+    [[ "$RUN_UPDATE" == 1 || "$RUN_REBOOT" == 1 ]] || exit 0
+else
+    RUN_UPDATE=1
 fi
 
 open_private_lock() {
@@ -63,6 +75,7 @@ flock -n 8 || exit 0
 LOG=/var/log/aipbx/auto-update.log
 ST=/var/lib/aipbx-system/auto-update-status.json
 POLICY_FILE=/var/lib/aipbx-system/update-policy.json
+REBOOT_POLICY_FILE=/var/lib/aipbx-system/reboot-policy.json
 CHECK_FILE=/var/lib/aipbx-system/update-check.json
 
 if [[ -f "$LOG" && $(stat -c%s "$LOG" 2>/dev/null || echo 0) -gt 524288 ]]; then
@@ -73,6 +86,7 @@ fi
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
 STARTED_AT="$(date -Iseconds)"
+STARTED_EPOCH="$(date +%s)"
 RES_AIPBX=skipped
 RES_PLUGINS=skipped
 RES_OS=skipped
@@ -122,11 +136,98 @@ update_lock_busy() {
     ) 2>/dev/null && return 1 || return 0
 }
 
+backup_lock_busy() {
+    systemctl is-active --quiet aipbx-backup.service && return 0
+    [[ -L /run/aipbx-backup.lock ]] && return 0
+    if [[ -e /run/aipbx-backup.lock ]]; then
+        (
+            umask 077
+            exec 9>/run/aipbx-backup.lock
+            chmod 0600 /run/aipbx-backup.lock 2>/dev/null || true
+            flock -n 9
+        ) 2>/dev/null && return 1 || return 0
+    fi
+    return 1
+}
+
+run_scheduled_reboot() {
+    [[ -f /var/run/reboot-required ]] || return 0
+    local rb_mode rb_calls waited calls
+    IFS=$'\t' read -r rb_mode rb_calls < <(
+        python3 -c '
+import json, sys
+d = {"mode": "disabled", "calls_policy": "skip"}
+try:
+    loaded = json.load(open(sys.argv[1]))
+    if isinstance(loaded, dict):
+        d.update(loaded)
+except Exception:
+    pass
+print(d.get("mode", "disabled"), d.get("calls_policy", "skip"), sep="\t")
+' "$REBOOT_POLICY_FILE"
+    )
+    [[ "$rb_mode" == once || "$rb_mode" == daily || "$rb_mode" == weekly ]] || return 0
+
+    if backup_lock_busy; then
+        log "[Reboot] Deferred scheduled reboot: a backup is currently running"
+        /usr/local/sbin/aipbx-system-state reboot-status deferred "Deferred while a backup was running" scheduled || true
+        return 0
+    fi
+
+    open_private_lock 9 /run/aipbx-update.lock || {
+        log "[Reboot] ERROR: unsafe /run/aipbx-update.lock"
+        /usr/local/sbin/aipbx-system-state reboot-status failed "Unsafe update lock" scheduled || true
+        return 1
+    }
+    if ! flock -n 9; then
+        log "[Reboot] Deferred scheduled reboot: another update is currently running"
+        /usr/local/sbin/aipbx-system-state reboot-status deferred "Deferred while another update was running" scheduled || true
+        exec 9>&-
+        return 0
+    fi
+
+    waited=0
+    while [[ "$rb_calls" == wait && "$(active_calls)" -gt 0 && $waited -lt 3600 ]]; do
+        /usr/local/sbin/aipbx-system-state reboot-status waiting "Waiting for active calls before scheduled reboot" scheduled || true
+        sleep 15
+        waited=$((waited + 15))
+    done
+
+    calls="$(active_calls)"
+    if [[ "$calls" -gt 0 ]]; then
+        log "[Reboot] Deferred scheduled reboot: $calls active call(s) in progress"
+        /usr/local/sbin/aipbx-system-state reboot-status deferred "Deferred while calls were active" scheduled || true
+        exec 9>&-
+        return 0
+    fi
+
+    if backup_lock_busy; then
+        log "[Reboot] Deferred scheduled reboot: a backup started during wait"
+        /usr/local/sbin/aipbx-system-state reboot-status deferred "Deferred while a backup was running" scheduled || true
+        exec 9>&-
+        return 0
+    fi
+
+    if [[ "$rb_mode" == once ]]; then
+        /usr/local/sbin/aipbx-system-state reboot-disarm || true
+    fi
+    log "[Reboot] Initiating scheduled server reboot (mode=$rb_mode calls=$rb_calls)"
+    /usr/local/sbin/aipbx-system-state reboot-status rebooting "Scheduled server reboot initiated" scheduled || true
+    sync
+    systemctl reboot
+}
+
 if systemctl is-active --quiet aipbx-update.service || systemctl is-active --quiet aipbx-apt-upgrade.service \
    || update_lock_busy; then
     log "Skipped: another AiPBX or OS update is already running"
-    write_status deferred "Skipped: another update is already running"
+    [[ "$RUN_UPDATE" == 1 ]] && write_status deferred "Skipped: another update is already running"
+    [[ "$RUN_REBOOT" == 1 ]] && /usr/local/sbin/aipbx-system-state reboot-status deferred "Deferred while another update was running" scheduled || true
     exit 0
+fi
+
+if [[ "$RUN_UPDATE" != 1 ]]; then
+    run_scheduled_reboot
+    exit $?
 fi
 
 IFS=$'\t' read -r FREQ UPD_OS UPD_AIPBX UPD_PLUGINS CALLS_POLICY AUTO_RELOAD < <(
@@ -158,14 +259,17 @@ if [[ "$UPD_AIPBX" == 1 ]]; then
     write_status running "Checking for AiPBX updates"
     log "[AiPBX] Checking for release updates..."
     if /usr/local/sbin/aipbx-update --check >> "$LOG" 2>&1; then
-        IFS=$'\t' read -r CHK_AVAIL CHK_RESTART CHK_LATEST < <(
+        IFS=$'\t' read -r CHK_AVAIL CHK_RESTART CHK_LATEST CHK_CHANNEL < <(
             python3 -c '
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))
-    print("1" if d.get("available") else "0", "1" if d.get("restart", True) else "0", d.get("latest", ""), sep="\t")
+    ch = d.get("channel", "stable")
+    if ch not in ("stable", "next"):
+        ch = "stable"
+    print("1" if d.get("available") else "0", "1" if d.get("restart", True) else "0", d.get("latest", ""), ch, sep="\t")
 except Exception:
-    print("0\t1\t")
+    print("0\t1\t\tstable")
 ' "$CHECK_FILE"
         )
         if [[ "$CHK_AVAIL" == 1 ]]; then
@@ -176,10 +280,14 @@ except Exception:
                 ANY_DEFERRED=1
             else
                 upd_args=(--yes)
-                [[ -n "$CHK_LATEST" ]] && upd_args+=(--to "$CHK_LATEST")
+                if [[ "$CHK_CHANNEL" == next ]]; then
+                    upd_args+=(--channel next)
+                elif [[ -n "$CHK_LATEST" ]]; then
+                    upd_args+=(--to "$CHK_LATEST")
+                fi
                 [[ "$CALLS_POLICY" == wait ]] && upd_args+=(--wait-calls)
                 write_status running "Updating AiPBX core (${CHK_LATEST})"
-                log "[AiPBX] Updating to ${CHK_LATEST} (${upd_args[*]})..."
+                log "[AiPBX] Updating to ${CHK_LATEST} (channel=${CHK_CHANNEL}, ${upd_args[*]})..."
                 /usr/local/sbin/aipbx-update "${upd_args[@]}" 8>&- >> "$LOG" 2>&1
                 rc=$?
                 if [[ $rc -eq 0 ]]; then
@@ -341,4 +449,7 @@ fi
 
 log "===== Scheduled update completed (aipbx=$RES_AIPBX plugins=$RES_PLUGINS os=$RES_OS) ====="
 write_status "done" "Scheduled update completed (AiPBX: $RES_AIPBX, Plugins: $RES_PLUGINS, OS: $RES_OS)"
+if [[ "$RUN_REBOOT" == 1 ]] || { [[ "$MODE" == scheduled && -f /var/run/reboot-required ]] && /usr/local/sbin/aipbx-system-state reboot-due "$STARTED_EPOCH"; }; then
+    run_scheduled_reboot
+fi
 exit 0

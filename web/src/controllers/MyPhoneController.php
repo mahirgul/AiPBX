@@ -53,9 +53,10 @@ class MyPhoneController extends BaseController
                     }
                 }
 
+                $dndChanged = ((int) ($currentExtDetails['dnd_enabled'] ?? 0) !== $dnd);
                 $changed = MyPhoneRepository::phoneSettingsChanged(
                     $currentExtDetails,
-                    $dnd,
+                    null,
                     $forwardAlways,
                     $mode,
                     $forwardBusy,
@@ -90,6 +91,14 @@ class MyPhoneController extends BaseController
                 $_SESSION['allowed_phone_mode'] = $mode;
                 require_once dirname(__DIR__) . '/services/ui/LayoutThemeService.php';
                 LayoutThemeService::setUserPrefFlag($userId, 'always_show_keypad', isset($_POST['always_show_keypad']));
+
+                if ($dndChanged) {
+                    $userExt = trim((string) ($currentExtDetails['extension'] ?? ($user['extension'] ?? '')));
+                    if ($userExt !== '') {
+                        require_once dirname(__DIR__) . '/services/LampService.php';
+                        LampService::refreshDnd($userExt, (bool) $dnd);
+                    }
+                }
 
                 $applied = true;
                 if ($changed) {
@@ -145,6 +154,31 @@ class MyPhoneController extends BaseController
                     static::notifySuccess(t('my_phone.msg_settings_saved'));
                 } catch (\InvalidArgumentException $e) {
                     static::notifyError($e->getMessage());
+                }
+            }
+            static::redirect('/my-phone?tab=settings');
+            return;
+        }
+
+        if (static::isPost() && ($_POST['action'] ?? '') === 'remove_mobile_device') {
+            if (!static::verifyCsrf()) {
+                static::notifyError(t('my_phone.msg_csrf_error'));
+            } elseif (!hasModulePermission('my_phone', 'edit')) {
+                static::notifyError(t('roles.read_only_badge'));
+            } else {
+                $deviceRowId = (int) ($_POST['device_id'] ?? 0);
+                if (MyPhoneRepository::deactivateMobileDevice($userId, $deviceRowId)) {
+                    markPendingSync('general_dialplan', 'mobile_device', (string) $deviceRowId, 'Removed mobile device registration', 'delete', $userId);
+                    try {
+                        require_once dirname(__DIR__) . '/sync/SyncGeneralDialplan.php';
+                        syncGeneralDialplan();
+                    } catch (\Throwable $e) {
+                        // Pending sync marker remains set if immediate dialplan apply fails.
+                    }
+                    writeAuditLog('general_dialplan', 'mobile_device', (string) $deviceRowId, 'Removed mobile device registration', 'delete', $userId);
+                    static::notifySuccess(t('mobile_api.device_deactivated'));
+                } else {
+                    static::notifyError(t('common.action_failed'));
                 }
             }
             static::redirect('/my-phone?tab=settings');

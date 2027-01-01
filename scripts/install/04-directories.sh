@@ -335,8 +335,71 @@ file rw /var/spool/asterisk/fax/**,
 EOF
     command -v apparmor_parser >/dev/null 2>&1 && { apparmor_parser -r /etc/apparmor.d/gs 2>/dev/null || true; }
 fi
-chgrp -R asterisk /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/null || true
-chmod -R g+rX /var/spool/asterisk/voicemail /var/spool/asterisk/monitor 2>/dev/null || true
+python3 - <<'PY' 2>/dev/null || true
+import grp, os, stat
+try:
+    gid = grp.getgrnam("asterisk").gr_gid
+except KeyError:
+    raise SystemExit(0)
+dir_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+file_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+def walk(fd, depth, dir_bits):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        return
+    if st.st_gid != gid:
+        os.fchown(fd, -1, gid)
+    want = stat.S_IMODE(st.st_mode) | dir_bits
+    if stat.S_IMODE(st.st_mode) != want:
+        os.fchmod(fd, want)
+    if depth >= 6:
+        return
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        return
+    for name in names:
+        try:
+            est = os.lstat(name, dir_fd=fd)
+        except OSError:
+            continue
+        if stat.S_ISLNK(est.st_mode):
+            continue
+        if stat.S_ISDIR(est.st_mode):
+            try:
+                cfd = os.open(name, dir_flags, dir_fd=fd)
+            except OSError:
+                continue
+            try:
+                walk(cfd, depth + 1, dir_bits)
+            finally:
+                os.close(cfd)
+        elif stat.S_ISREG(est.st_mode):
+            try:
+                ffd = os.open(name, file_flags, dir_fd=fd)
+            except OSError:
+                continue
+            try:
+                fst = os.fstat(ffd)
+                if not stat.S_ISREG(fst.st_mode):
+                    continue
+                if fst.st_gid != gid:
+                    os.fchown(ffd, -1, gid)
+                fwant = stat.S_IMODE(fst.st_mode) | 0o040
+                if stat.S_IMODE(fst.st_mode) != fwant:
+                    os.fchmod(ffd, fwant)
+            finally:
+                os.close(ffd)
+for root, dir_bits in (("/var/spool/asterisk/voicemail", 0o070), ("/var/spool/asterisk/monitor", 0o050)):
+    try:
+        rfd = os.open(root, dir_flags)
+    except OSError:
+        continue
+    try:
+        walk(rfd, 0, dir_bits)
+    finally:
+        os.close(rfd)
+PY
 # Root owns the directory; only this individual file is writable by the portal.
 # Its ownership is restored on rotation too (aipbx-web Fail2ban jail).
 cat > /etc/logrotate.d/aipbx << 'ROT'

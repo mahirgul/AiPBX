@@ -39,7 +39,7 @@
             t('tc.col_rules'),
             ['label' => t('tc.col_default_target'), 'class' => 'col-hide-mobile'],
             t('tc.col_override'),
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($tcs)): ?>
                         <?php echo uiTableEmptyRow(6, t('tc.empty'), 'fa-clock'); ?>
@@ -158,7 +158,7 @@
             t('tc.col_hours'),
             ['label' => t('tc.col_days'), 'class' => 'col-hide-mobile'],
             ['label' => t('tc.col_holidays'), 'class' => 'col-hide-mobile'],
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
                     <?php if (empty($time_groups)): ?>
                         <?php echo uiTableEmptyRow(5, t('tc.groups_empty'), 'fa-calendar-alt'); ?>
@@ -223,7 +223,7 @@
             t('holidays.col_days'),
             ['label' => t('holidays.col_next'), 'class' => 'col-hide-mobile'],
             ['label' => t('holidays.col_source'), 'class' => 'col-hide-mobile'],
-            ['label' => t('tc.col_actions'), 'class' => 'text-right'],
+            ['label' => t('common.actions'), 'class' => 'text-right'],
         ]); ?>
             <?php if (empty($holiday_calendars)): ?>
                 <?php echo uiTableEmptyRow(5, t('holidays.empty'), 'fa-umbrella-beach'); ?>
@@ -231,8 +231,20 @@
                 <?php foreach ($holiday_calendars as $hc): ?>
                     <tr>
                         <td class="u-strong"><?php echo h($hc['name']); ?></td>
-                        <td><span class="badge badge-info"><?php echo count($hc['dates']); ?></span></td>
-                        <td class="col-hide-mobile"><?php echo h($hc['next'] !== '' ? $hc['next'] : '-'); ?></td>
+                        <td>
+                            <div class="badge-stack">
+                                <span class="badge badge-info"><?php echo h(sprintf(t('holidays.badge_closed'), count($hc['dates']))); ?></span>
+                                <?php if (!empty($hc['work_days'])): ?>
+                                    <span class="badge badge-success"><?php echo h(sprintf(t('holidays.badge_open'), count($hc['work_days']))); ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                        <td class="col-hide-mobile">
+                            <?php echo h($hc['next'] !== '' ? $hc['next'] : '-'); ?>
+                            <?php if (!empty($hc['next_open'])): ?>
+                                <div class="u-fs-11 u-success"><i class="fas fa-briefcase" aria-hidden="true"></i> <?php echo h($hc['next_open']); ?></div>
+                            <?php endif; ?>
+                        </td>
                         <td class="col-hide-mobile">
                             <?php if (!empty($hc['ics_url'])): ?>
                                 <span class="badge badge-secondary"><i class="fas fa-link"></i> <?php echo h(t('holidays.source_url')); ?></span>
@@ -245,7 +257,7 @@
                             <?php endif; ?>
                         </td>
                         <td class="text-right">
-                            <?php echo uiRowActions(['id' => $hc['id'], 'name' => $hc['name'], 'ics_url' => (string) ($hc['ics_url'] ?? ''), 'dates_text' => $hc['dates_text']], 'openHcModal', 'hc_id', 'delete_holiday_calendar', sprintf(t('holidays.confirm_delete'), $hc['name'])); ?>
+                            <?php echo uiRowActions(['id' => $hc['id'], 'name' => $hc['name'], 'ics_url' => (string) ($hc['ics_url'] ?? ''), 'ics_parse_mode' => (string) ($hc['ics_parse_mode'] ?? 'auto'), 'dates_text' => $hc['dates_text'], 'work_days_text' => (string) ($hc['work_days_text'] ?? '')], 'openHcModal', 'hc_id', 'delete_holiday_calendar', sprintf(t('holidays.confirm_delete'), $hc['name'])); ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -419,7 +431,7 @@
                     <?php foreach ($holiday_calendars as $hc): ?>
                         <label class="u-check-label">
                             <input type="checkbox" name="holiday_calendars[]" value="<?php echo (int) $hc['id']; ?>" class="u-check tg-holiday-cal">
-                            <span><?php echo h($hc['name']); ?> <small class="u-muted">(<?php echo count($hc['dates']); ?>)</small></span>
+                            <span><?php echo h($hc['name']); ?> <small class="u-muted">(<?php echo count($hc['dates']); ?><?php echo !empty($hc['work_days']) ? ' / +' . count($hc['work_days']) : ''; ?>)</small></span>
                         </label>
                     <?php endforeach; ?>
                 </div>
@@ -454,14 +466,23 @@
                     <input type="text" name="name" id="modal_hc_name" class="form-control" required maxlength="100" placeholder="<?php echo h(t('holidays.name_ph')); ?>">
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_url"><?php echo h(t('holidays.field_url')); ?></label>
+                    <label class="form-label" for="modal_hc_url"><?php echo h(t('holidays.field_url')); ?> <?php echo uiHint(t('holidays.url_help')); ?></label>
                     <input type="url" name="ics_url" id="modal_hc_url" class="form-control" maxlength="500" placeholder="https://example.com/holidays.ics">
-                    <small class="u-hint"><?php echo h(t('holidays.url_help')); ?></small>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" for="modal_hc_dates"><?php echo h(t('holidays.field_dates')); ?></label>
-                    <textarea name="dates" id="modal_hc_dates" class="form-control u-mono" rows="8" placeholder="2026-01-01 New Year&#10;2026-12-24..2026-12-26 Christmas"></textarea>
-                    <small class="u-hint"><?php echo h(t('holidays.dates_help')); ?></small>
+                    <label class="form-label" for="modal_hc_parse_mode"><?php echo h(t('holidays.field_parse_mode')); ?> <?php echo uiHint(t('holidays.parse_mode_help')); ?></label>
+                    <select name="ics_parse_mode" id="modal_hc_parse_mode" class="form-control">
+                        <option value="auto"><?php echo h(t('holidays.parse_mode_auto')); ?></option>
+                        <option value="all_closed"><?php echo h(t('holidays.parse_mode_all_closed')); ?></option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="modal_hc_dates"><?php echo h(t('holidays.field_dates')); ?> <?php echo uiHint(t('holidays.dates_help')); ?></label>
+                    <textarea name="dates" id="modal_hc_dates" class="form-control u-mono" rows="6" placeholder="2026-01-01 New Year&#10;2026-12-24..2026-12-26 Christmas"></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="modal_hc_work_days"><?php echo h(t('holidays.field_work_days')); ?> <?php echo uiHint(t('holidays.work_days_help')); ?></label>
+                    <textarea name="work_days" id="modal_hc_work_days" class="form-control u-mono" rows="4" placeholder="2026-01-03 Make-up workday"></textarea>
                 </div>
                 <div class="form-group">
                     <label class="form-label" for="modal_hc_file"><?php echo h(t('holidays.field_file')); ?></label>

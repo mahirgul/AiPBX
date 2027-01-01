@@ -24,6 +24,18 @@ PortalHooks::on('auth.before_login_success', 'login_alert', static function (arr
     }
 });
 
+PortalHooks::on('auth.session_established', 'agent_shift', static function (array $payload): void {
+    // A call center agent's working time starts when they sign in to the portal.
+    require_once __DIR__ . '/services/AgentShiftService.php';
+    $db = getDB();
+    $st = $db->prepare('SELECT id, username, full_name, extension, role FROM sys_users WHERE id = ?');
+    $st->execute([(int) ($payload['user_id'] ?? 0)]);
+    $user = $st->fetch(PDO::FETCH_ASSOC);
+    if (is_array($user)) {
+        AgentShiftService::start($db, $user);
+    }
+});
+
 PortalHooks::on('auth.login_failed', 'webhook_login_failed', static function (array $payload): void {
     $file = __DIR__ . '/services/WebhookService.php';
     if (!class_exists('WebhookService', false) && is_file($file)) {
@@ -104,4 +116,26 @@ PortalHooks::on('plugin.enabled', 'ms_teams_sync_settings', static function (arr
     if (class_exists('MsTeamsService', false)) {
         MsTeamsService::syncPluginWebhookSettings();
     }
+});
+
+PortalHooks::setProvider('auth.user_app_accessible', static function (string $slug, array $user): bool {
+    $file = __DIR__ . '/core/PluginManager.php';
+    if (!class_exists('PluginManager', false) && is_file($file)) {
+        require_once $file;
+    }
+    if (!class_exists('PluginManager', false)) {
+        return false;
+    }
+    return PluginManager::userPageDir($slug, $user) !== null;
+});
+
+PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+    if (!class_exists('\PBX\Destinations\DestinationRegistry', false)) {
+        $regFile = dirname(__DIR__) . '/modules/destinations/DestinationRegistry.php';
+        if (is_file($regFile)) {
+            require_once $regFile;
+        }
+    }
+    return class_exists('\PBX\Destinations\DestinationRegistry', false)
+        && \PBX\Destinations\DestinationRegistry::getModule($type) !== null;
 });

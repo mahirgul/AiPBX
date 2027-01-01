@@ -149,14 +149,21 @@ def guard(on):
                     raise Refused(f'The firewall rule for tailnet addresses ({cmd}) could not be set.')
 
 
+def daemon_env(priv_fn, base_env=None):
+    # TS_LOGS_DIR avoids creating /var/lib/tailscale (which belongs to the masked package unit).
+    # TS_SSH_DISABLE_FORWARDING=1 is defense-in-depth alongside --ssh=false (TS-2026-014).
+    return {**(os.environ if base_env is None else base_env),
+            'TS_LOGS_DIR': priv_fn('run', 'ts'),
+            'TS_SSH_DISABLE_FORWARDING': '1'}
+
+
 def supervise(priv_fn):
     """The unit's main process: the rule is there before the tunnel and goes with it."""
     os.makedirs(priv_fn('run', 'ts'), mode=0o700, exist_ok=True)
     guard(True)
     child = None
     try:
-        # Without TS_LOGS_DIR it creates /var/lib/tailscale, which is the package service's.
-        child = subprocess.Popen(daemon_args(priv_fn), env={**os.environ, 'TS_LOGS_DIR': priv_fn('run', 'ts')})
+        child = subprocess.Popen(daemon_args(priv_fn), env=daemon_env(priv_fn))
 
         def forward(*_):
             child.terminate()

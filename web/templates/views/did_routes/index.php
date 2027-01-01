@@ -24,7 +24,7 @@ $destOptionsCache = [];
         t('did.col_target'),
         t('did.col_detail'),
         ['label' => t('did.col_recording'), 'class' => 'col-hide-mobile'],
-        ['label' => t('did.col_actions'), 'class' => 'text-right'],
+        ['label' => t('common.actions'), 'class' => 'text-right'],
     ]); ?>
                 <?php if (empty($routes)): ?>
                     <?php echo uiTableEmptyRow(6, t('did.empty'), 'fa-route'); ?>
@@ -40,7 +40,7 @@ $destOptionsCache = [];
                             </td>
                             <td class="col-hide-mobile u-strong"><?php echo htmlspecialchars($r['title']); ?></td>
                             <td>
-                                <span class="badge <?php echo DestinationRegistry::badgeClassFor($r['dest_type']); ?>"><?php echo htmlspecialchars($modName); ?></span>
+                                <span class="badge <?php echo htmlspecialchars(DestinationRegistry::badgeClassFor($r['dest_type']), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($modName); ?></span>
                             </td>
                             <td>
                                 <?php if ($destLabel !== null): ?>

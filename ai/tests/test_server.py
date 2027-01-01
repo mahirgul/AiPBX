@@ -267,7 +267,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.manager.state("ema-lightning"), "absent")
 
     def test_removed_local_endpoints_are_gone(self):
-        for method, path in (("POST", "/v1/stt?model=ema-lightning"), ("POST", "/v1/chat"), ("POST", "/v1/hf/search"),
+        for method, path in (("POST", "/v1/chat"), ("POST", "/v1/hf/search"),
                              ("POST", "/v1/hf/inspect")):
             status, body, _ = self.request(method, path, {})
             self.assertEqual(status, 404, path)

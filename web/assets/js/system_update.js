@@ -11,12 +11,48 @@ function suPost(action, extra) {
     return fetch('/api/system_update.php', { method: 'POST', body: body }).then(r => r.json());
 }
 
+function suFormatRebootSchedule(rp) {
+    if (!rp || !rp.mode || rp.mode === 'disabled') return '';
+    const hh = String(rp.hour != null ? rp.hour : 4).padStart(2, '0');
+    const mm = String(rp.minute != null ? rp.minute : 0).padStart(2, '0');
+    const tm = hh + ':' + mm;
+    if (rp.mode === 'once') return (SU_TEXT.reboot_mode_once || 'Once') + ' · ' + tm;
+    if (rp.mode === 'weekly') {
+        const day = (SU_PAGE.days && SU_PAGE.days[rp.weekday]) || '';
+        return (SU_TEXT.freq_weekly || 'Weekly') + ' · ' + day + ' ' + tm;
+    }
+    return (SU_TEXT.freq_daily || 'Daily') + ' · ' + tm;
+}
+
 function suRender(d) {
     if (!d) return;
     const st = d.status || {};
     const ck = d.check || {};
+    const rbSt = d.reboot_status || {};
+    const rbReq = !!d.reboot_required;
+    const rbActive = rbSt.state === 'rebooting' || rbSt.state === 'waiting';
+    if (window.SYSTEM_UPDATE_PAGE.rebooting && !rbReq && !rbActive) {
+        window.SYSTEM_UPDATE_PAGE.rebooting = false;
+        suToast(SU_TEXT.reboot_complete || 'Server reboot completed.', 'success');
+    } else if (rbActive) {
+        window.SYSTEM_UPDATE_PAGE.rebooting = true;
+    }
     document.getElementById('su-current').textContent = 'v' + d.current;
     document.getElementById('su-latest').textContent = ck.latest || '—';
+    const ch = d.channel === 'next' ? 'next' : 'stable';
+    window.SYSTEM_UPDATE_PAGE.channel = ch;
+    const chSel = document.getElementById('su-channel');
+    const autoChSel = document.getElementById('su-auto-channel');
+    if (chSel) chSel.value = ch;
+    if (autoChSel) autoChSel.value = ch;
+    const chBadge = document.getElementById('su-channel-badge');
+    if (chBadge) chBadge.hidden = ch !== 'next';
+    const curCommitEl = document.getElementById('su-current-commit');
+    if (curCommitEl) {
+        const showCommit = ch === 'next' && ck.current_commit;
+        curCommitEl.hidden = !showCommit;
+        curCommitEl.textContent = showCommit ? ('next@' + ck.current_commit) : '';
+    }
     const stateEl = document.getElementById('su-state');
     if (st.state) {
         const color = { running: 'var(--info, #0ea5e9)', done: 'var(--success)', failed: 'var(--danger)', rolled_back: 'var(--warning)' }[st.state] || 'inherit';
@@ -28,9 +64,11 @@ function suRender(d) {
     const aptRunning = aptSt.state === 'running';
     const autoSt = d.auto_status || {};
     const autoRunning = autoSt.state === 'running';
-    const anyRunning = running || aptRunning || autoRunning;
+    const anyRunning = running || aptRunning || autoRunning || rbActive;
     document.getElementById('su-start-btn').disabled = anyRunning || !ck.available;
     document.getElementById('su-check-btn').disabled = anyRunning;
+    if (chSel) chSel.disabled = anyRunning;
+    if (autoChSel) autoChSel.disabled = anyRunning;
     const aptBtn = document.getElementById('su-apt-btn');
     if (aptBtn) aptBtn.disabled = anyRunning;
     const autoRunBtn = document.getElementById('su-auto-run-btn');
@@ -48,9 +86,10 @@ function suRender(d) {
     const waiting = document.getElementById('su-waiting');
     if (waiting) waiting.style.display = running && st.waiting_calls > 0 ? '' : 'none';
     window.SYSTEM_UPDATE_PAGE.restart = restart;
-    if (ck.notes) {
-        document.getElementById('su-notes').textContent = ck.notes;
-        document.getElementById('su-notes-box').style.display = ck.available ? '' : 'none';
+    const notesBox = document.getElementById('su-notes-box');
+    if (notesBox) {
+        document.getElementById('su-notes').textContent = ck.notes || '';
+        notesBox.style.display = (ck.available && ck.notes) ? '' : 'none';
     }
     if (d.log) {
         const logEl = document.getElementById('su-log');
@@ -74,7 +113,39 @@ function suRender(d) {
     }
     const rebootAlert = document.getElementById('su-reboot-alert');
     if (rebootAlert) {
-        rebootAlert.hidden = !autoSt.reboot_required;
+        rebootAlert.hidden = !(rbReq || rbActive);
+    }
+    const rebootText = document.getElementById('su-reboot-alert-text');
+    if (rebootText) {
+        rebootText.textContent = rbSt.state === 'rebooting' ? (SU_TEXT.rebooting || '') : (SU_TEXT.reboot_required || '');
+    }
+    const rebootPkgs = document.getElementById('su-reboot-pkgs');
+    if (rebootPkgs) {
+        const pkgs = Array.isArray(d.reboot_packages) ? d.reboot_packages : [];
+        rebootPkgs.hidden = pkgs.length === 0;
+        rebootPkgs.textContent = pkgs.length ? ('(' + pkgs.join(', ') + ')') : '';
+    }
+    const rebootBadge = document.getElementById('su-reboot-sched-badge');
+    if (rebootBadge) {
+        const label = suFormatRebootSchedule(d.reboot_policy);
+        rebootBadge.hidden = !label;
+        rebootBadge.textContent = label ? (SU_TEXT.reboot_badge || 'Auto reboot: %s').replace('%s', label) : '';
+    }
+    const rebootNowBtn = document.getElementById('su-reboot-now-btn');
+    if (rebootNowBtn) {
+        rebootNowBtn.disabled = anyRunning || !rbReq;
+    }
+    const rebootStateEl = document.getElementById('su-reboot-state');
+    if (rebootStateEl) {
+        if (rbSt.state) {
+            const color = { waiting: 'var(--info, #0ea5e9)', rebooting: 'var(--warning)', deferred: 'var(--warning)', failed: 'var(--danger)' }[rbSt.state] || 'inherit';
+            rebootStateEl.hidden = false;
+            rebootStateEl.style.color = color;
+            rebootStateEl.textContent = (SU_TEXT[rbSt.state] || rbSt.state) + (rbSt.step ? ' — ' + rbSt.step : '');
+        } else {
+            rebootStateEl.hidden = true;
+            rebootStateEl.textContent = '';
+        }
     }
     const autoStateEl = document.getElementById('su-auto-state');
     if (autoStateEl && autoSt.state) {
@@ -91,7 +162,7 @@ function suRender(d) {
             autoLogEl.scrollTop = autoLogEl.scrollHeight;
         }
     }
-    if (anyRunning) suPoll(); else suStopPoll();
+    if (anyRunning || window.SYSTEM_UPDATE_PAGE.rebooting) suPoll(); else suStopPoll();
 }
 
 function suRefresh() {
@@ -105,6 +176,47 @@ function suRefresh() {
 }
 function suPoll() { if (!suPollTimer) suPollTimer = setInterval(suRefresh, 3000); }
 function suStopPoll() { if (suPollTimer) { clearInterval(suPollTimer); suPollTimer = null; } }
+
+function suSetChannel(newChannel) {
+    const prev = window.SYSTEM_UPDATE_PAGE.channel || 'stable';
+    const chSel = document.getElementById('su-channel');
+    const autoChSel = document.getElementById('su-auto-channel');
+    if (newChannel === prev) return;
+    if (newChannel === 'next' && !confirm(SU_TEXT.channel_confirm_next)) {
+        if (chSel) chSel.value = prev;
+        if (autoChSel) autoChSel.value = prev;
+        return;
+    }
+    const checkBtn = document.getElementById('su-check-btn');
+    const startBtn = document.getElementById('su-start-btn');
+    const wasStartDisabled = startBtn ? startBtn.disabled : false;
+    if (chSel) chSel.disabled = true;
+    if (autoChSel) autoChSel.disabled = true;
+    if (checkBtn) checkBtn.disabled = true;
+    if (startBtn) startBtn.disabled = true;
+    let channelChanged = false;
+    suPost('set_channel', { channel: newChannel }).then(res => {
+        if (!res.success) {
+            if (chSel) chSel.value = prev;
+            if (autoChSel) autoChSel.value = prev;
+            suToast(res.error || SU_TEXT.channel_invalid, 'error');
+            return;
+        }
+        channelChanged = true;
+        window.SYSTEM_UPDATE_PAGE.channel = res.channel || newChannel;
+        suToast(res.check_warning ? (res.message + ' (' + res.check_warning + ')') : (res.message || SU_TEXT.channel_saved), res.check_warning ? 'warning' : 'success');
+        suRefresh();
+    }).catch(() => {
+        if (chSel) chSel.value = prev;
+        if (autoChSel) autoChSel.value = prev;
+        suToast(SU_TEXT.unreachable, 'error');
+    }).finally(() => {
+        if (chSel) chSel.disabled = false;
+        if (autoChSel) autoChSel.disabled = false;
+        if (checkBtn) checkBtn.disabled = false;
+        if (startBtn && !channelChanged) startBtn.disabled = wasStartDisabled;
+    });
+}
 
 function suCheck() {
     const btn = document.getElementById('su-check-btn');
@@ -134,6 +246,27 @@ function suWhileWaiting(action) {
     suPost(action).then(res => {
         if (!res.success) { suToast(res.error, 'error'); return; }
         setTimeout(suRefresh, 1500);
+    });
+}
+
+function suRebootNow() {
+    if (!confirm(SU_TEXT.reboot_confirm)) return;
+    const btn = document.getElementById('su-reboot-now-btn');
+    if (btn) btn.disabled = true;
+    suPost('reboot_now').then(res => {
+        if (!res.success) {
+            if (btn) btn.disabled = false;
+            suToast(res.error || SU_TEXT.reboot_failed, 'error');
+            return;
+        }
+        window.SYSTEM_UPDATE_PAGE.rebooting = true;
+        suToast(res.message || SU_TEXT.reboot_started, 'warning');
+        const rebootText = document.getElementById('su-reboot-alert-text');
+        if (rebootText) rebootText.textContent = SU_TEXT.rebooting || '';
+        suPoll();
+    }).catch(() => {
+        if (btn) btn.disabled = false;
+        suToast(SU_TEXT.unreachable, 'error');
     });
 }
 
@@ -169,6 +302,15 @@ function suAptUpgrade() {
             if (md) md.hidden = event.target.value !== 'monthly';
         });
     }
+
+    ['su-channel', 'su-auto-channel'].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) {
+            el.addEventListener('change', function (event) {
+                suSetChannel(event.target.value);
+            });
+        }
+    });
 
     const policyForm = document.getElementById('su-policy-form');
     if (policyForm) {
@@ -221,8 +363,47 @@ function suAptUpgrade() {
             });
         });
     }
+
+    const rbModeSel = document.getElementById('su-reboot-mode');
+    if (rbModeSel) {
+        rbModeSel.addEventListener('change', function (event) {
+            const v = event.target.value;
+            const timeGrp = document.getElementById('su-reboot-time-group');
+            const wkGrp = document.getElementById('su-reboot-weekday-group');
+            const callsGrp = document.getElementById('su-reboot-calls-group');
+            if (timeGrp) timeGrp.hidden = v === 'disabled';
+            if (wkGrp) wkGrp.hidden = v !== 'weekly';
+            if (callsGrp) callsGrp.hidden = v === 'disabled';
+        });
+    }
+
+    const rbPolicyForm = document.getElementById('su-reboot-policy-form');
+    if (rbPolicyForm) {
+        rbPolicyForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            const timeParts = (document.getElementById('su-reboot-time')?.value || '04:00').split(':');
+            const payload = {
+                mode: document.getElementById('su-reboot-mode')?.value || 'disabled',
+                hour: timeParts[0] || '4',
+                minute: timeParts[1] || '0',
+                weekday: document.getElementById('su-reboot-weekday')?.value || '0',
+                calls_policy: document.getElementById('su-reboot-calls-policy')?.value || 'skip'
+            };
+            const saveBtn = rbPolicyForm.querySelector('button[type="submit"]');
+            if (saveBtn) saveBtn.disabled = true;
+            suPost('save_reboot_policy', payload).then(res => {
+                suToast(res.success ? (res.message || SU_TEXT.reboot_policy_saved) : (res.error || SU_TEXT.reboot_policy_invalid), res.success ? 'success' : 'error');
+                if (res.success) suRefresh();
+            }).catch(() => {
+                suToast(SU_TEXT.reboot_policy_invalid, 'error');
+            }).finally(() => {
+                if (saveBtn) saveBtn.disabled = false;
+            });
+        });
+    }
+
     if (typeof window.registerSpaCleanup === 'function') {
         window.registerSpaCleanup(suStopPoll);
     }
 })();
-if (SU_PAGE.running || SU_PAGE.apt_running || SU_PAGE.auto_running) suPoll();
+if (SU_PAGE.running || SU_PAGE.apt_running || SU_PAGE.auto_running || SU_PAGE.rebooting) suPoll();

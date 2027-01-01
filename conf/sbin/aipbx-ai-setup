@@ -124,6 +124,7 @@ if [[ "$ACTION" == remove ]]; then
     runtime installing remove
     systemctl stop "$UNIT" >>"$LOG_FILE" 2>&1 || true
     rm -rf "$VENV" "$DATA_DIR/hf" "$DATA_DIR/cache" "$DATA_DIR/models"
+    rm -f /usr/local/bin/aipbx-tinyasr
     rm -f "/etc/systemd/system/$UNIT.d/gpu.conf"
     systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
     runtime absent ""
@@ -150,6 +151,51 @@ if ! command -v espeak-ng >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq espeak-ng >>"$LOG_FILE" 2>&1 \
         || fail "apt-get install espeak-ng failed"
 fi
+
+# aipbx-tinyasr runs TinyASR local speech-to-text in a separate OS process (GPL-3.0-or-later).
+install_tinyasr() {
+    local ver="v0.1.0"
+    local target="/usr/local/bin/aipbx-tinyasr"
+    local asset="" expected_sha=""
+    case "$(uname -m)" in
+        x86_64|amd64)
+            asset="aipbx-tinyasr-linux-amd64"
+            expected_sha="9dc6a6560b9e7b1cf7bacebdda8a11d7d0a69ec0e6d17ef1137afe6d2b1f15db"
+            ;;
+        aarch64|arm64)
+            asset="aipbx-tinyasr-linux-arm64"
+            expected_sha="20dfc04fef12836f81c25bb21c45ce46fad2a9dd3a0df5756b2ea4f4624205d6"
+            ;;
+        *)
+            log "aipbx-tinyasr: unsupported architecture $(uname -m), skipping local STT binary"
+            return 0
+            ;;
+    esac
+    if [[ -x "$target" && ! -L "$target" ]] && [[ "$(sha256sum "$target" | cut -d' ' -f1)" == "$expected_sha" ]]; then
+        log "aipbx-tinyasr $ver already installed ($asset)"
+        return 0
+    fi
+    local url="https://github.com/mahirgul/AiPBX-tinyasr/releases/download/${ver}/${asset}"
+    local tmpf
+    tmpf="$(mktemp /usr/local/bin/.aipbx-tinyasr.XXXXXX)" || { log "WARN: could not create temp file for aipbx-tinyasr"; return 0; }
+    if curl -fsSL --proto '=https' --tlsv1.2 --max-time 120 "$url" -o "$tmpf" >>"$LOG_FILE" 2>&1; then
+        local got_sha
+        got_sha="$(sha256sum "$tmpf" | cut -d' ' -f1)"
+        if [[ "$got_sha" == "$expected_sha" ]]; then
+            chown root:root "$tmpf"
+            chmod 0755 "$tmpf"
+            mv -f "$tmpf" "$target"
+            log "aipbx-tinyasr $ver installed ($asset)"
+            return 0
+        fi
+        log "WARN: aipbx-tinyasr checksum mismatch (got $got_sha, expected $expected_sha); skipped"
+    else
+        log "WARN: could not download aipbx-tinyasr from $url; local STT unavailable until next Install Runtime"
+    fi
+    rm -f "$tmpf"
+    return 0
+}
+install_tinyasr
 
 step venv
 # Up to 1.9.1 the runtime was built on PyTorch (~1 GB): start over without it.

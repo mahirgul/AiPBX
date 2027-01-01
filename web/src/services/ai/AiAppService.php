@@ -221,7 +221,9 @@ class AiAppService
             return $v;
         };
         $stt = (string) ($d['stt_model'] ?? '');
-        if (!str_starts_with($stt, 'cloud:') || !in_array(substr($stt, 6), CloudAiService::withCap('stt'), true)) {
+        $validLocalStt = str_starts_with($stt, 'local:') && isset(AiBindingService::options('stt')[$stt]);
+        $validCloudStt = str_starts_with($stt, 'cloud:') && in_array(substr($stt, 6), CloudAiService::withCap('stt'), true);
+        if (!$validLocalStt && !$validCloudStt) {
             throw new \Exception(t('ai_apps.err_stt'));
         }
         $sttLang = CloudAiService::language((string) ($d['stt_lang'] ?? ''));
@@ -352,7 +354,17 @@ class AiAppService
             $rawValue = 'local:' . $rawValue;                      // a bare id is a local voice
         }
         if (str_starts_with($rawValue, 'local:')) {
-            return $task === 'tts' && self::isScopeEnabled('local') ? substr($rawValue, 6) : '';
+            $localId = substr($rawValue, 6);
+            if (!self::isScopeEnabled('local')) {
+                return '';
+            }
+            if ($task === 'tts') {
+                return $localId;
+            }
+            if ($task === 'stt' && str_starts_with($localId, 'tinyasr-')) {
+                return $localId;
+            }
+            return '';
         }
         if (str_starts_with($rawValue, 'cloud:') && $allowCloud && self::isScopeEnabled('cloud')) {
             $account = substr($rawValue, 6);
@@ -379,12 +391,6 @@ class AiAppService
     {
         $c = json_decode((string) ($app['config'] ?? ''), true);
         return is_array($c) ? $c : [];
-    }
-
-    /** The speech-to-text model a voice-requests application uses now. */
-    public static function resolveSttModel(string $model, string $lang = 'tr'): string
-    {
-        return self::resolveTaskBinding(0, 'stt', $model, $lang, !self::isPrivacyCloudBlocked());
     }
 
     /** Whether a cloud account's provider can speak in a call (CLOUD_TTS_PROVIDERS). */
@@ -431,7 +437,7 @@ class AiAppService
                 $out[$k] = (string) $pc[$k];
             }
         }
-        if ($type === 'openai_compat') {
+        if ($type === 'openai_compat' || $type === 'qwen') {
             $out['base_url'] = (string) ($pc['base_url'] ?? '');
             $ttsModel = trim((string) ($pc['tts_model'] ?? ''));
             if ($ttsModel !== '') {
@@ -569,12 +575,6 @@ class AiAppService
             . " WHERE (a.app_type IS NULL OR a.app_type <> 'builtin_agent')"
             . ($openOnly ? ' AND r.handled_at IS NULL' : '') . ' ORDER BY r.id DESC LIMIT ' . max(1, min(500, $limit));
         return getDB()->query($sql)->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public static function markHandled(int $id, bool $handled): void
-    {
-        getDB()->prepare('UPDATE ai_requests SET handled_at = ' . ($handled ? 'NOW()' : 'NULL') . ', handled_by = ? WHERE id = ?')
-            ->execute([$handled ? ($_SESSION['user_id'] ?? null) : null, $id]);
     }
 
     /** The voice model an application uses now ("local:<voice>" / "cloud:<account>"). */

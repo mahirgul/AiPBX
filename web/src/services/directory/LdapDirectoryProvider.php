@@ -377,6 +377,11 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
             $checkIp($clean);
             return;
         }
+        // 0x7f000001 and the like: no address for gethostbynamel(), 127.0.0.1 for libldap.
+        require_once dirname(__DIR__, 2) . '/core/ProxyTrust.php';
+        if (ProxyTrust::isNonCanonicalIpv4($lower)) {
+            throw new InvalidArgumentException('Loopback, unspecified, and cloud metadata hosts are blocked for LDAP directory sync.');
+        }
 
         $ips = [];
         $v4 = @gethostbynamel($clean);
@@ -390,6 +395,10 @@ final class LdapDirectoryProvider implements DirectoryProviderInterface
                     $ips[] = $rec['ipv6'];
                 }
             }
+        }
+        // A name with no address here is not checked, so it is not connected to either.
+        if ($ips === []) {
+            throw new InvalidArgumentException('The LDAP host name does not resolve.');
         }
         foreach ($ips as $ip) {
             $checkIp($ip);

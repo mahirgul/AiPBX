@@ -1,12 +1,17 @@
-# Local TTS (Plugin)
+# Local AI Models (Plugin)
 
 > **Plugin (`ailocal`)**: Optional plugin from the official catalog. Enable it under **Integration → Plugin Catalog** (see [Plugin system & developer guide](plugin-development.md)).
 
-**AI → Local TTS** runs **voices on the PBX itself**: text and audio never leave the server, there is no API
-key and no cost per use. It has one table: the voices (EMA Lightning for Turkish, the Piper catalogue, Kokoro) and
-two small call detectors (Silero VAD, Smart Turn). Speech to text and language models are **cloud only**: add
-accounts under **AI → Cloud AI**. The whole Piper catalogue is listed. A voice marked *not for commercial use* (for example the Turkish
-`tr_TR-dfki-medium`, CC BY-NC-SA) must not be used in a business; EMA Lightning is the commercial Turkish voice.
+**AI → Local AI** runs **text-to-speech (TTS), speech-to-text (STT), and call detectors directly on the PBX**:
+text and audio never leave the server, there is no API key, no per-minute cost, and local models keep working
+even when **Cross-Border Cloud AI Lock** is enabled.
+
+It lists:
+- **Local TTS voices:** EMA Lightning (Turkish), TinyVoca (German), Piper catalogue (180+ voices in 58 languages), and Kokoro (English).
+- **Local STT models (TinyASR):** Quantized INT4 Zipformer2/Zapformer models from [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) covering **75 languages** in ~30–38 MiB bundles (with built-in Silero VAD, punctuation/paragraphing via `tinypar`, and hotword context biasing). TinyASR runs in a separate GPL-3.0-or-later child process (`/usr/local/bin/aipbx-tinyasr` from [mahirgul/AiPBX-tinyasr](https://github.com/mahirgul/AiPBX-tinyasr)), keeping MIT-licensed AiPBX core cleanly separated.
+- **Call detectors:** Silero VAD and Smart Turn v3.
+
+Language models (LLM chat/summary/embeddings) are configured under **AI → Cloud AI** (including self-hosted Ollama / OpenAI-compatible servers). A voice marked *not for commercial use* (for example the Turkish `tr_TR-dfki-medium`, CC BY-NC-SA) must not be used in a business; EMA Lightning is the commercial Turkish TTS voice and TinyASR is GPL-3.0-or-later (commercial use permitted under GPL-3.0 terms).
 
 Everything is **off** by default. A normal install or update copies only the small service code;
 the Python runtime with ONNX Runtime (about 150 MB) is installed when the administrator asks for it.
@@ -53,6 +58,12 @@ model that was installed is downloaded again in the new format on the next start
 | Kokoro Michael | English (US), male | Kokoro | Apache-2.0 | 1.7×, shared |
 | Kokoro Emma | English (UK), female | Kokoro | Apache-2.0 | 1.7×, shared |
 | Kokoro George | English (UK), male | Kokoro | Apache-2.0 | 1.7×, shared |
+| TinyASR Turkish / Azerbaijani | Turkish, Azerbaijani (`tr`, `az`) | TinyASR (STT) | GPL-3.0-or-later | 24.5× real time (8 kHz G.711), ~72 MB |
+| TinyASR English / Spanish / Italian / Portuguese | `en`, `es`, `it`, `pt` | TinyASR (STT) | GPL-3.0-or-later | 29.9× real time (8 kHz), ~75 MB |
+| TinyASR German / French | `de`, `fr` | TinyASR (STT) | GPL-3.0-or-later | ~26× real time, ~74 MB |
+| TinyASR English / Russian / Ukrainian | `en`, `ru`, `uk` | TinyASR (STT) | GPL-3.0-or-later | ~26× real time, ~76 MB |
+| TinyASR Arabic | `ar` | TinyASR (STT) | GPL-3.0-or-later | ~25× real time, ~72 MB |
+| TinyASR Catalog (+33 bundles) | 75 languages total | TinyASR (STT) | GPL-3.0-or-later | ~24–30× real time, ~72–80 MB |
 
 \* Their recordings are CC0, but the models were fine-tuned from voices whose data allows research
 use only (lessac) or no commercial use (ryan).
@@ -197,8 +208,7 @@ After a reboot or a service restart every installed model is loaded again automa
   `Forwarded` are refused. The token is created once by install.sh and never rotated by an update.
 - The portal (www-data) installs and removes the runtime through the root helper:
   `aipbx-priv ai runtime-install` (runs `aipbx-ai-setup install` in its own unit,
-  `aipbx-ai-setup.service`, and returns at once), `ai runtime-remove`, `ai runtime-status`,
-  `ai restart`.
+  `aipbx-ai-setup.service`, and returns at once), `ai runtime-remove`, and `ai runtime-status`.
 - An update keeps the runtime. When a release needs other Python packages
   (`ai/requirements.txt` changed), the update refreshes the runtime in the background.
 - One synthesis runs at a time per model; up to 4 more requests wait, further ones are refused
@@ -216,6 +226,8 @@ JSON unless noted. Errors are HTTP 4xx/5xx with `{"error": "<message>"}`.
 | `POST /v1/models/{id}/remove` | `{"state":"absent"}`; 409 while downloading or loading |
 | `POST /v1/models/{id}/benchmark` | `{"audio_seconds":9.52,"first_audio_ms":415,"seconds":2.108,"realtime_factor":4.52}` — a fixed Turkish text at 8000 Hz; 409 unless ready |
 | `POST /v1/tts` `{"model":"ema-lightning","text":"...","speed":1.0,"sample_rate":8000}` | `200 audio/wav`, 16-bit mono PCM at the requested rate |
+| `POST /v1/stt` (`Content-Type: audio/wav` + `?model=tinyasr-tr-az&lang=tr` or JSON `{"model","audio_b64","lang","keyterms"}`) | `200 {"text":"...","language":"tr","audio_seconds":7.68,"elapsed_ms":312,"realtime_factor":24.6,"words_count":18}` |
+| `GET /v1/catalog/tinyasr` | `200 {"models":[...]}` — all 38 TinyASR language bundles at the pinned Hugging Face revision |
 
 `/v1/tts` checks: `text` 1–5000 characters after trimming, `speed` 0.5–2.0 (default 1.0),
 `sample_rate` 8000, 16000, 24000 or 48000 (default 8000). Errors: 400 (invalid value), 404

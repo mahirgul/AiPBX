@@ -195,6 +195,18 @@ func isReadOnlyUser(u *User) bool {
 	return u != nil && u.Role == "read_only_admin"
 }
 
+// tokenSignatureOK accepts a mobile token (signed with the secret) and a web chat token, signed
+// with the key the portal derives for "chat-web" (MobileAuthService::chatWebSecret()). The
+// portal's mobile API only accepts the first kind, so a web chat token cannot be renewed into a
+// 30-day mobile token or read the SIP password.
+func tokenSignatureOK(sig, payload, secretKey string) bool {
+	if hmac.Equal([]byte(sig), []byte(hex.EncodeToString(hmacSHA256([]byte(secretKey), payload)))) {
+		return true
+	}
+	webKey := hex.EncodeToString(hmacSHA256([]byte(secretKey), "chat-web"))
+	return hmac.Equal([]byte(sig), []byte(hex.EncodeToString(hmacSHA256([]byte(webKey), payload))))
+}
+
 func ValidateBearerToken(tokenStr string, secretKey string) (*User, error) {
 	u, _, err := validateBearerTokenWithExpiryLoader(tokenStr, secretKey, GetUserByID)
 	return u, err
@@ -283,8 +295,7 @@ func validateBearerTokenWithExpiryLoader(tokenStr string, secretKey string, look
 		if claimedEpoch > 0 {
 			payload += ":" + claimedEpochStr
 		}
-		expectedSig := hex.EncodeToString(hmacSHA256([]byte(secretKey), payload))
-		if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+		if !tokenSignatureOK(sig, payload, secretKey) {
 			return nil, time.Time{}, fmt.Errorf("invalid signature")
 		}
 	}
@@ -322,8 +333,7 @@ func validateBearerTokenWithExpiryLoader(tokenStr string, secretKey string, look
 		if user.TokenEpoch > 0 {
 			payload += ":" + strconv.FormatInt(user.TokenEpoch, 10)
 		}
-		expectedSig := hex.EncodeToString(hmacSHA256([]byte(secretKey), payload))
-		if !hmac.Equal([]byte(sig), []byte(expectedSig)) {
+		if !tokenSignatureOK(sig, payload, secretKey) {
 			storeNegativeCache(cacheKey)
 			return nil, time.Time{}, fmt.Errorf("invalid signature")
 		}

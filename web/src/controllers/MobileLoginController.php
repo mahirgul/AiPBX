@@ -38,6 +38,7 @@ class MobileLoginController extends BaseController
             'brand_title' => getSystemSetting('brand_title', 'AI PBX'),
             'brand_sub' => getSystemSetting('brand_sub', 'PBX & Call Center'),
             'play_url' => ANDROID_PLAY_URL,
+            'ios_url' => IOS_APP_STORE_URL,
         ];
 
         if ($info['valid']) {

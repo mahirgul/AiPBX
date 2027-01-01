@@ -142,9 +142,14 @@ cat > /etc/apache2/sites-available/aipbx.conf << VHOST
     IncludeOptional /etc/apache2/aipbx/plugins/*.conf
     Header always set Strict-Transport-Security "max-age=31536000"
 
-    # Strip client-supplied X-Forwarded-Host/Proto so mod_proxy_http sets authoritative values.
+    # Strip client-supplied X-Forwarded-Host/Proto so local PHP loopback endpoints
+    # never see forged proxy headers, and assert X-Forwarded-Proto: https only on
+    # reverse-proxied backend locations (Go chat, Asterisk WS, isolated plugins).
     RequestHeader unset X-Forwarded-Host
-    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader unset X-Forwarded-Proto
+    <LocationMatch "^/(?:chat/|ws(?:/|$)|api/plugins/)">
+        RequestHeader set X-Forwarded-Proto "https"
+    </LocationMatch>
 
     # Never proxy internal-only Go chat endpoints from external HTTPS requests.
     ProxyPass /chat/api/internal/ !
@@ -243,12 +248,15 @@ ROUTING
 # disclosure). Referrer-Policy uses setifempty so pages that send their own
 # stricter policy (e.g. /mobile-login: no-referrer) are not overridden.
 # Ubuntu's security.conf is loaded after ours and would override these two.
+# connect-src 'self': every WebSocket of the portal (chat, web phone /ws, meetings, call centre
+# live view) goes to the page's own host, which 'self' covers (CSP3); "wss: ws:" let a script
+# injected into a page send data to any host.
 sed -i 's/^ServerTokens .*/ServerTokens Prod/; s/^ServerSignature .*/ServerSignature Off/' /etc/apache2/conf-available/security.conf 2>/dev/null || true
 cat > /etc/apache2/conf-available/aipbx-security.conf << 'SECHDR'
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always setifempty X-Frame-Options "SAMEORIGIN"
-    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss: ws:; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+    Header setifempty Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gravatar.com https://secure.gravatar.com https://gravatar.com; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
     Header setifempty Referrer-Policy "strict-origin-when-cross-origin"
     Header setifempty Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
     # Brand files uploaded by the admin (may be SVG): the regex clean-up can be
@@ -406,9 +414,15 @@ fi
 mkdir -p /etc/nginx/aipbx-stream.d /etc/systemd/system/nginx.service.d
 install -d -o root -g www-data -m 0750 /run/aipbx-sip443
 rm -f /run/aipbx-sip443.sock
+cat > /etc/tmpfiles.d/aipbx-sip443.conf << 'SIP443TMP'
+d /run/aipbx-sip443 0750 root www-data -
+SIP443TMP
+systemd-tmpfiles --create /etc/tmpfiles.d/aipbx-sip443.conf 2>/dev/null || true
 cat > /etc/systemd/system/nginx.service.d/aipbx-sip443.conf << 'NGINXSIP443'
 [Service]
-ExecStartPre=+/usr/bin/install -d -o root -g www-data -m 0750 /run/aipbx-sip443
+# ExecCondition runs strictly before vendor ExecStartPre= (distro nginx -t),
+# while /etc/tmpfiles.d/aipbx-sip443.conf ensures the directory exists at boot (#286).
+ExecCondition=+/usr/bin/install -d -o root -g www-data -m 0750 /run/aipbx-sip443
 NGINXSIP443
 cat > /etc/nginx/aipbx-stream.conf << 'STREAM'
 # AI PBX edge multiplexer on 443 (managed by install.sh)
@@ -521,7 +535,8 @@ install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-restore" /usr/loca
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-readdress" /usr/local/sbin/aipbx-readdress
 # Asterisk sound packs (Sounds page); the portal calls it through aipbx-priv.
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-sounds" /usr/local/sbin/aipbx-sounds
-# G.729 and Opus codec helpers + post-apt reconcile hook. The Asterisk step uses them after the service is up.
+# G.729, Opus, and Ubuntu 26.04 Asterisk PLC patch helpers + post-apt reconcile hook.
+install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-asterisk-plc" /usr/local/sbin/aipbx-asterisk-plc
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-g729" /usr/local/sbin/aipbx-codec-g729
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-opus" /usr/local/sbin/aipbx-codec-opus
 install -o root -g root -m 0755 "$INSTALL_DIR/conf/sbin/aipbx-codec-reconcile" /usr/local/sbin/aipbx-codec-reconcile

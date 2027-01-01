@@ -251,7 +251,7 @@ final class SyncGeneratorTest extends TestCase
         $db = getDB();
         $added = [];
         try {
-            foreach ([['queue_login', '*81'], ['queue_logout', '*80'], ['queue_pause', '*22'], ['cf_set', '*72'], ['dnd_toggle', '*78']] as [$key, $code]) {
+            foreach ([['queue_login', '*81'], ['queue_logout', '*80'], ['queue_pause', '*22'], ['cf_set', '*72'], ['dnd_toggle', '*76'], ['dnd_on', '*78'], ['dnd_off', '*79']] as [$key, $code]) {
                 if (!(bool) $db->query("SELECT COUNT(*) FROM pbx_feature_codes WHERE feature_key = " . $db->quote($key))->fetchColumn()) {
                     $db->prepare('INSERT INTO pbx_feature_codes (feature_key, title, code, allowed_roles, is_active) VALUES (?, ?, ?, NULL, 1)')->execute([$key, $key, $code]);
                     $added[] = $key;
@@ -797,6 +797,49 @@ SH;
         $this->assertLessThan(strpos($block, 'Dial(PJSIP/'), strpos($block, $line));
     }
 
+    public function testOutboundRouteShowsTheAddressBookNameOfTheNumberCalled(): void
+    {
+        syncOutboundDialplan();
+        $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_outbound.conf');
+        $block = substr($conf, strpos($conf, 'exten => _05XXXXXXXXX,1'));
+        $block = substr($block, 0, strpos($block, "\n\n"));
+        $gosub = ' same => n,GosubIf($["${AIPBX_FAX}" != "1"]?sub-callee-name,s,1(${EXTEN}))';
+        $this->assertStringContainsString($gosub, $block, 'the name lookup runs on every outside call but a fax');
+        // After the permission check (a barred number gets no lookup), before the trunk is dialled.
+        $this->assertLessThan(strpos($block, $gosub), strpos($block, 'sub-check-dial-permission'));
+        $this->assertLessThan(strpos($block, 'Dial(PJSIP/'), strpos($block, $gosub));
+        $this->assertMatchesRegularExpression('/Dial\(PJSIP\/[^\n]*\)\$\{AIPBX_CL_KEEP\}\)\n/', $block,
+            'once the name is shown, the trunk\'s bare number does not replace it');
+
+        $sub = substr($conf, strpos($conf, "[sub-callee-name]\n"));
+        $sub = substr($sub, 0, strpos($sub, "\n\n"));
+        $this->assertStringContainsString('exten => s,1,Set(AIPBX_CL_KEEP=)', $sub, 'stale connected-line keep flag is cleared on entry');
+        $this->assertStringContainsString('http://127.0.0.1/api/phonebook_name.php?num=${URIENCODE(${FILTER(0-9+,${ARG1})})},_k=', $sub);
+        $this->assertStringContainsString('Set(CURLOPT(httptimeout)=1)', $sub, 'fail-open within a second');
+        $this->assertStringContainsString('GotoIf($["${FILTER(A-Z:,${PB_ANSWER:0:5})}" != "NAME:"]?done)', $sub,
+            'an error page never reaches a display');
+        $this->assertLessThan(strpos($sub, 'CONNECTEDLINE(name)'), strpos($sub, 'CONNECTEDLINE(num,i)'));
+        $this->assertStringNotContainsString('CALLERID(', $sub, 'the caller\'s own caller ID is left alone');
+        $this->assertStringContainsString(' same => n(done),Set(CURLOPT(conntimeout)=5)', $sub, 'the next CURL() calls get their usual timeouts back');
+    }
+
+    public function testEmergencyRouteSkipsTheCalleeNameLookup(): void
+    {
+        $db = getDB();
+        $db->prepare("INSERT INTO pbx_outbound_routes (route_name, match_pattern, is_active, is_emergency, route_group, trunks_json) VALUES ('Emerg', '_11[2358]', 1, 1, 1, ?)")
+           ->execute([json_encode([['trunk_name' => Fixtures::TRUNK_NAME, 'callerid_override' => '']])]);
+        try {
+            syncOutboundDialplan();
+            $conf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_outbound.conf');
+            $block = substr($conf, strpos($conf, 'exten => _11[2358],1'));
+            $block = substr($block, 0, strpos($block, "\n\n"));
+            $this->assertStringContainsString('Dial(PJSIP/', $block);
+            $this->assertStringNotContainsString('sub-callee-name', $block);
+        } finally {
+            $db->exec("DELETE FROM pbx_outbound_routes WHERE route_name = 'Emerg'");
+        }
+    }
+
     public function testCallFromATrunkIsNotSentBackThroughIt(): void
     {
         // A number the PBX behind a trunk routes to us and we route back looped
@@ -1300,6 +1343,49 @@ SH;
             $db->exec("DELETE FROM pbx_phones WHERE mac IN ('0060b9aa0001', '0060b9aa0002', '0060b9aa0004', '001565aa0003')");
             $db->exec("DELETE FROM sip WHERE id IN ('7091', '7092', '7093', '7094')");
             $db->exec("DELETE FROM sys_users WHERE extension IN ('7091', '7092', '7093', '7094')");
+        }
+    }
+
+    /**
+     * Issue #329: DND is checked live via Custom:DND<ext> (no dialplan reload / pending sync
+     * on DND toggles), and dedicated *78 (on), *79 (off), *76 (toggle) codes are generated cleanly.
+     */
+    public function testDndRuntimeDialplanAndDedicatedFeatureCodes(): void
+    {
+        require_once dirname(__DIR__, 2) . '/src/sync/DialplanExtensionBuilder.php';
+        require_once dirname(__DIR__, 2) . '/src/sync/SyncFeatureCodes.php';
+        $db = getDB();
+        $db->exec("DELETE FROM sys_users WHERE extension = '7098'");
+        $added = [];
+        try {
+            $db->exec("INSERT INTO sys_users (username, password_hash, full_name, extension, sip_password, sip_auth_digest, extension_type, role, is_active, dnd_enabled)
+                       VALUES ('zz_dnd_7098', 'x', 'DND Test', '7098', 'Pass7098!', 1, 'sip', 'user', 1, 0)");
+
+            // Dialplan checks live Custom:DND7098 regardless of static DB flag (no reload needed).
+            $dial = buildExtensionDialLines('7098', $db, 'direct');
+            $joined = implode("\n", $dial['lines']);
+            $this->assertStringContainsString('DEVICE_STATE(Custom:DND7098)', $joined);
+            $this->assertStringContainsString('NoOp(DND on - 7098)', $joined);
+
+            // Dedicated dnd_toggle, dnd_on, dnd_off feature codes generate distinct handlers and deny labels.
+            foreach ([['dnd_toggle', '*76'], ['dnd_on', '*78'], ['dnd_off', '*79']] as [$key, $code]) {
+                if (!(bool) $db->query("SELECT COUNT(*) FROM pbx_feature_codes WHERE feature_key = " . $db->quote($key))->fetchColumn()) {
+                    $db->prepare('INSERT INTO pbx_feature_codes (feature_key, title, code, allowed_roles, is_active) VALUES (?, ?, ?, NULL, 1)')->execute([$key, $key, $code]);
+                    $added[] = $key;
+                }
+            }
+            syncFeatureCodes();
+            $fcConf = (string) file_get_contents(ASTERISK_PBX_DIR . '/extensions_featurecodes.conf');
+            $this->assertStringContainsString('feature_code_action.php dnd_toggle ${FC_EXT} &', $fcConf);
+            $this->assertStringContainsString('feature_code_action.php dnd_on ${FC_EXT} &', $fcConf);
+            $this->assertStringContainsString('feature_code_action.php dnd_off ${FC_EXT} &', $fcConf);
+            $this->assertStringContainsString('same => n(dnd_on_deny),Answer()', $fcConf);
+            $this->assertStringContainsString('same => n(dnd_off_deny),Answer()', $fcConf);
+        } finally {
+            foreach ($added as $key) {
+                $db->prepare('DELETE FROM pbx_feature_codes WHERE feature_key = ?')->execute([$key]);
+            }
+            $db->exec("DELETE FROM sys_users WHERE extension = '7098'");
         }
     }
 }

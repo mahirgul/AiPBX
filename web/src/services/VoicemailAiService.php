@@ -556,6 +556,13 @@ final class VoicemailAiService
             return ['', ''];
         }
         try {
+            if (str_starts_with($engine, 'local:')) {
+                if (!self::isScopeEnabled('local')) {
+                    return ['', ''];
+                }
+                require_once __DIR__ . '/LocalAiService.php';
+                return [trim(LocalAiService::stt(substr($engine, 6), $wav, $lang)['text']), $engine];
+            }
             if (str_starts_with($engine, 'cloud:')) {
                 $providerId = substr($engine, 6);
                 if (!self::isScopeEnabled('cloud') || getSystemSetting('privacy_block_cloud_ai', '0') === '1') {

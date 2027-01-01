@@ -21,7 +21,7 @@ $csrf = '<input type="hidden" name="csrf_token" value="' . h($csrf_token) . '">'
         ['label' => t('common.name', 'Name')],
         ['label' => t('ai_knowledge.embedding_model', 'Embedding')],
         ['label' => t('ai_knowledge.col_size', 'Text')],
-        ['label' => t('ai_models.col_actions', 'Actions'), 'class' => 'u-text-right'],
+        ['label' => t('common.actions', 'Actions'), 'class' => 'u-text-right'],
     ]); ?>
     <?php if (empty($collections)): ?>
         <?php echo uiTableEmptyRow(4, t('common.no_records', 'No records'), 'fa-folder-open'); ?>

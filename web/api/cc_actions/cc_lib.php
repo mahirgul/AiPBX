@@ -132,58 +132,26 @@ function findAgentCallDetails($ext, $lines = null): array
  * Guarantees ATOMIC per-agent operations on cc_pause_logs.
  * Two concurrent requests for the same agent (two tabs/devices, a double
  * click) can race on the UPDATE+INSERT pair (TOCTOU) — serialized with a
- * MySQL named lock.
+ * MySQL named lock. Afterwards the extension's break state goes to Asterisk
+ * (LampService BREAK: busy for direct calls when the reason says so).
  */
 function withAgentPauseLock($db, $ext, callable $fn) {
-    $lock_name = 'cc_pause_' . preg_replace('/[^0-9]/', '', $ext);
-    $got = $db->query("SELECT GET_LOCK(" . $db->quote($lock_name) . ", 3)")->fetchColumn();
-    if ($got != 1) return false;
-    try {
-        return $fn();
-    } finally {
-        $db->query("SELECT RELEASE_LOCK(" . $db->quote($lock_name) . ")");
-    }
+    require_once __DIR__ . '/../../src/queue_helper.php';
+    return QueueHelper::withAgentPauseLock($db, (string) $ext, $fn);
 }
 
 /**
  * Close any open break log for an agent once they are no longer a member of any
- * static or dynamic Asterisk queue. Shared by logout and single-queue toggle_queue.
+ * static or dynamic Asterisk queue. Shared by logout, single-queue toggle_queue,
+ * and queue administration flows.
  *
  * @param list<string>|null $staticQueues
  * @param list<string>|null $queueShowLines Optional live `queue show` lines (for tests)
  */
-function closeAgentPauseIfNotInAnyQueue(PDO $db, string $userExt, ?array $staticQueues = null, bool $checkRemainingDynamic = true, ?array $queueShowLines = null): bool
+function closeAgentPauseIfNotInAnyQueue(PDO $db, string $userExt, ?array $staticQueues = null, bool $checkRemainingDynamic = true, ?array $queueShowLines = null, ?string $excludeQueue = null): bool
 {
-    $userExt = preg_replace('/[^0-9]/', '', $userExt);
-    if ($userExt === '') {
-        return false;
-    }
     require_once __DIR__ . '/../../src/queue_helper.php';
-    $staticQ = $staticQueues ?? QueueHelper::staticQueuesOf($userExt);
-    if (!empty($staticQ)) {
-        return false;
-    }
-    if ($checkRemainingDynamic) {
-        $lines = $queueShowLines;
-        if ($lines === null) {
-            $lines = [];
-            if (getenv('AIPBX_NO_ASTERISK') !== '1') {
-                @exec('asterisk -rx ' . escapeshellarg('queue show'), $lines);
-            }
-        }
-        foreach ($lines as $line) {
-            if (preg_match('/(?:PJSIP|Local)\/' . preg_quote($userExt, '/') . '\b/i', (string) $line)) {
-                return false;
-            }
-        }
-    }
-    $closed = false;
-    withAgentPauseLock($db, $userExt, static function () use ($db, $userExt, &$closed): void {
-        $stmt = $db->prepare("UPDATE cc_pause_logs SET end_time = NOW(), duration = TIMESTAMPDIFF(SECOND, start_time, NOW()), status = 'COMPLETED' WHERE agent_extension = ? AND status = 'PAUSED'");
-        $stmt->execute([$userExt]);
-        $closed = $stmt->rowCount() > 0;
-    });
-    return $closed;
+    return QueueHelper::closeAgentPauseIfNotInAnyQueue($db, $userExt, $staticQueues, $checkRemainingDynamic, $queueShowLines, $excludeQueue);
 }
 
 /** Read the signed-in extension's queue membership and active break. */

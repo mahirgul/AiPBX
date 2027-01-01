@@ -2,24 +2,91 @@
 namespace PBX\Destinations;
 
 require_once __DIR__ . '/PBXDestinationInterface.php';
+require_once __DIR__ . '/PBXPluginDestinationInterface.php';
 
 /**
  * Universal Plug-and-Play Destination Module Registry
  */
 class DestinationRegistry {
     private static $modules = [];
+    private static $coreKeys = [];
     private static $initialized = false;
+
+    public static function reset(): void {
+        self::$modules = [];
+        self::$coreKeys = [];
+        self::$initialized = false;
+    }
 
     public static function init() {
         if (self::$initialized) return;
+        // Set before loading plugins so re-entrant lookups do not recurse.
+        self::$initialized = true;
 
-        // Auto-load all module files in this directory
+        // Auto-load all built-in module files in this directory
         $files = glob(__DIR__ . '/*Module.php');
         foreach ($files as $file) {
             require_once $file;
         }
+        // Re-instantiate built-in modules after reset() because require_once only runs once.
+        if (self::$modules === []) {
+            foreach (get_declared_classes() as $cls) {
+                if (str_starts_with($cls, __NAMESPACE__ . '\\')
+                    && str_ends_with($cls, 'Module')
+                    && is_subclass_of($cls, PBXDestinationInterface::class)
+                    && !is_subclass_of($cls, PBXPluginDestinationInterface::class)) {
+                    self::register(new $cls());
+                }
+            }
+        }
+        self::$coreKeys = array_fill_keys(array_keys(self::$modules), true);
 
-        self::$initialized = true;
+        // Load destination modules declared by enabled plugins (`hooks.destination = true`).
+        try {
+            if (!class_exists('PluginManager', false)) {
+                $pmFile = dirname(__DIR__, 2) . '/src/core/PluginManager.php';
+                if (is_file($pmFile)) {
+                    require_once $pmFile;
+                }
+            }
+            if (class_exists('PluginManager', false)) {
+                foreach (\PluginManager::loadPluginDestinations() as $pluginMod) {
+                    if (!$pluginMod instanceof PBXPluginDestinationInterface) {
+                        continue;
+                    }
+                    $key = $pluginMod->getKey();
+                    if (preg_match('/^[a-z][a-z0-9_]{1,31}$/D', $key) === 1 && !isset(self::$coreKeys[$key])) {
+                        self::register($pluginMod);
+                    }
+                }
+            }
+            if (class_exists('PortalHooks', false)) {
+                \PortalHooks::on('plugins.cache_reset', 'destination_registry', static function (): void {
+                    self::reset();
+                });
+                \PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+                    return self::getModule($type) !== null;
+                });
+            }
+        } catch (\Throwable $e) {
+            error_log('DestinationRegistry plugin load: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Registered destination modules provided by enabled plugins.
+     *
+     * @return list<PBXPluginDestinationInterface>
+     */
+    public static function getPluginModules(): array {
+        self::init();
+        $out = [];
+        foreach (self::$modules as $mod) {
+            if ($mod instanceof PBXPluginDestinationInterface) {
+                $out[] = $mod;
+            }
+        }
+        return $out;
     }
 
     public static function register(PBXDestinationInterface $module) {
@@ -197,6 +264,24 @@ class DestinationRegistry {
             'voicemail_blast' => 'badge-indigo',
             'hangup'         => 'badge-danger',
         ];
-        return $map[$destType] ?? 'badge-info';
+        if (isset($map[$destType])) {
+            return $map[$destType];
+        }
+        if ($destType !== null && $destType !== '') {
+            $mod = self::getModule($destType);
+            if ($mod instanceof PBXPluginDestinationInterface) {
+                $cls = trim($mod->getBadgeClass());
+                if (preg_match('/^badge-[a-z0-9-]{2,24}$/D', $cls) === 1) {
+                    return $cls;
+                }
+            }
+        }
+        return 'badge-info';
     }
+}
+
+if (class_exists('PortalHooks', false)) {
+    \PortalHooks::setProvider('destinations.is_registered', static function (string $type): bool {
+        return DestinationRegistry::getModule($type) !== null;
+    });
 }

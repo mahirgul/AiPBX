@@ -144,12 +144,12 @@ final class UiConsistencyTest extends TestCase
 
     /**
      * Views with genuine non-ID '#' columns:
-     * - pause_reasons/index.php: break code number
+     * - pause_reports/_reasons_tab.php: break code number
      * - my_phone/index.php: voicemail message slot number
      * - cdr_reports/index.php: call-journey expand toggle column
      */
     private const ALLOW_HASH_COLUMN = [
-        'pause_reasons/index.php',
+        'pause_reports/_reasons_tab.php',
         'my_phone/index.php',
         'cdr_reports/index.php',
     ];
