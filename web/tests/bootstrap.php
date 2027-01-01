@@ -74,6 +74,10 @@ foreach ([
     if (!is_dir("{$tmpConf}/{$sub}")) { mkdir("{$tmpConf}/{$sub}", 0755, true); }
     putenv("{$envName}={$tmpConf}/{$sub}");
 }
+if (getenv('AIPBX_CUSTOM_PLUGINS_DIR') === false || getenv('AIPBX_CUSTOM_PLUGINS_DIR') === '') {
+    if (!is_dir("{$tmpConf}/plugins")) { mkdir("{$tmpConf}/plugins", 0755, true); }
+    putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $tmpConf . '/plugins');
+}
 putenv('AI_TTS_DIR=' . $tmpConf . '/tts');
 putenv('AIPBX_SETTINGS_KEY=test-settings-key');
 putenv('TURN_SECRET=test-turn-secret');   // signs the mobile/chat tokens

@@ -12,6 +12,9 @@ require_once dirname(__DIR__, 2) . '/src/services/WebhookService.php';
 
 final class PluginAndApiV1Test extends TestCase
 {
+    /** @var string|false */
+    private $prevCustomPluginsDir = false;
+
     private function installMovedPluginFixture(string $slug, ?string $asSlug = null): void
     {
         $targetSlug = $asSlug ?? $slug;
@@ -33,12 +36,17 @@ final class PluginAndApiV1Test extends TestCase
 
     protected function tearDown(): void
     {
-        putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        if ($this->prevCustomPluginsDir === false || $this->prevCustomPluginsDir === '') {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR');
+        } else {
+            putenv('AIPBX_CUSTOM_PLUGINS_DIR=' . $this->prevCustomPluginsDir);
+        }
         PluginManager::resetCache();
     }
 
     protected function setUp(): void
     {
+        $this->prevCustomPluginsDir = getenv('AIPBX_CUSTOM_PLUGINS_DIR');
         $_SESSION['user_id'] = 1;
         $_SESSION['username'] = 'admin';
         $_SESSION['role'] = 'admin';

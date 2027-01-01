@@ -10,6 +10,7 @@ class FaxSettingsController extends FaxMailSettingsController
 {
     public static function index(): void
     {
+        requireLogin();
         static::renderUnified('units');
     }
 }

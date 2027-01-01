@@ -50,6 +50,8 @@ class RegionSettingsTest extends TestCase
     {
         $prevDate = getDateFormatSetting();
         $prevTime = getTimeFormatSetting();
+        $prevFake = PrivHelper::$fake;
+        PrivHelper::$fake = static fn (array $args, ?string $input = null): array => ['success' => true, 'output' => ''];
         $db = getDB();
         $db->beginTransaction();
         try {
@@ -65,6 +67,7 @@ class RegionSettingsTest extends TestCase
             $this->assertSame('Y-m-d', getDateFormatSetting());
             $this->assertSame('12h', getTimeFormatSetting());
         } finally {
+            PrivHelper::$fake = $prevFake;
             $db->rollBack();
             setSystemSetting('date_format', $prevDate);
             setSystemSetting('time_format', $prevTime);

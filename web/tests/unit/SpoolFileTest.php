@@ -23,6 +23,9 @@ final class SpoolFileTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (!isset($this->dir) || !str_starts_with($this->dir, sys_get_temp_dir() . '/spoolfile-')) {
+            return;
+        }
         foreach (glob($this->dir . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
             if (basename($f) !== '.' && basename($f) !== '..') {
                 @unlink($f);
