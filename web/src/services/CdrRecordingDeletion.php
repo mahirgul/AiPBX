@@ -47,6 +47,16 @@ final class CdrRecordingDeletion
                 ++$counts['shared'];
                 continue;
             }
+            if (!RecordingStorage::isRemote($path) && (!function_exists('posix_geteuid') || posix_geteuid() !== 0)) {
+                clearstatcache(true, $path);
+                $parent = dirname($path);
+                clearstatcache(true, $parent);
+                if ((is_file($path) || is_link($path)) && is_dir($parent) && !is_writable($parent)) {
+                    // Unprivileged portal process (www-data) cannot unlink Asterisk spool files;
+                    // leave the job immediately due without backoff so the root worker picks it up.
+                    return false;
+                }
+            }
             $result = RecordingStorage::removeForCdr($path);
             if ($result === 'retry') {
                 $db->prepare('UPDATE cdr_recording_deletions SET attempts = attempts + 1,
@@ -99,5 +109,13 @@ final class CdrRecordingDeletion
             throw $e;
         }
         return true;
+    }
+
+    /** Records an unexpected worker error and defers the job without crashing the worker run. */
+    public static function deferAfterError(PDO $db, int $id, Throwable $e): void
+    {
+        $db->prepare('UPDATE cdr_recording_deletions SET attempts = attempts + 1, last_error = ?,
+            next_attempt_at = DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE cdr_id = ?')
+            ->execute([mb_substr($e->getMessage(), 0, 255), $id]);
     }
 }

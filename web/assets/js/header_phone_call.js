@@ -325,6 +325,9 @@ function headerPhoneCallStateChanged() {
 
 function playRingtone() {
     try {
+        if (typeof _restoreRingerAfterUnlock === "function") {
+            _restoreRingerAfterUnlock(false);
+        }
         ringerAudio.currentTime = 0;
         const p = ringerAudio.play();
         if (p !== undefined) {

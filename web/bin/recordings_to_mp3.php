@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {   // cron/dialplan tool; never over HTTP
 }
 require_once dirname(__DIR__) . '/config.php';
 require_once dirname(__DIR__) . '/src/core/SpoolFile.php';
+require_once dirname(__DIR__) . '/src/services/CdrRecordingDeletion.php';
 require_once dirname(__DIR__) . '/src/services/privacy/PrivacyRecordingRemoval.php';
 require_once dirname(__DIR__) . '/src/services/WebhookService.php';
 if (is_file(dirname(__DIR__) . '/src/core/PluginManager.php')) {
@@ -60,9 +61,7 @@ try {
         try {
             CdrRecordingDeletion::process($db, (int) $cdrId);
         } catch (Throwable $e) {
-            $db->prepare('UPDATE cdr_recording_deletions SET attempts = attempts + 1, last_error = ?,
-                next_attempt_at = DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE cdr_id = ?')
-                ->execute([mb_substr($e->getMessage(), 0, 255), $cdrId]);
+            CdrRecordingDeletion::deferAfterError($db, (int) $cdrId, $e);
             error_log('CDR deletion ' . $cdrId . ': ' . $e->getMessage());
         }
     }
