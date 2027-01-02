@@ -79,7 +79,9 @@ class TrunkService {
             $transport = trim($data['transport'] ?? 'udp');
             $codecs = trim($data['codecs'] ?? 'alaw,ulaw');
             $t38 = intval($data['t38_support'] ?? 0);
-            $qualify = intval(($data['qualify_frequency'] ?? '') ?: 60);
+            // 0 turns the OPTIONS check off (some carriers answer it with a reply Asterisk rejects); only a blank field means the default.
+            $qualify_input = trim((string)($data['qualify_frequency'] ?? ''));
+            $qualify = $qualify_input === '' ? 60 : max(0, intval($qualify_input));
             $send_caller_name = isset($data['send_caller_name']) ? intval($data['send_caller_name']) : 0;
             $is_active = isset($data['is_active']) ? intval($data['is_active']) : 1;
 

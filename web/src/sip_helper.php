@@ -173,7 +173,7 @@ class SIPHelper {
             ['alaw', 'ulaw']
         ));
         $codecs = !empty($t['codecs']) ? $t['codecs'] : $fallback_codecs;
-        $qualify = intval($t['qualify_frequency'] ?? 60) ?: 60;
+        $qualify = max(0, intval($t['qualify_frequency'] ?? 60));
         $title = toCleanAscii($t['title'] ?? $t_name);
 
         $context = !empty($t['context']) ? trim($t['context']) : 'from-trunk-inbound';
