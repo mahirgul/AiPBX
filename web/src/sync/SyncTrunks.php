@@ -64,7 +64,8 @@ function __syncAllTrunksBody() {
         $context = ($raw_context === '' || $raw_context === 'from-trunk-inbound' || $raw_context === 'from-trunk-kapanma-tonu')
             ? "from-trunk-{$t_name}"
             : $raw_context;
-        $qualify = !empty($sip_map['qualify_frequency']) ? intval($sip_map['qualify_frequency']) : intval($t['qualify_frequency'] ?: 60);
+        $sip_qualify = trim((string)($sip_map['qualify_frequency'] ?? ''));
+        $qualify = max(0, intval($sip_qualify !== '' ? $sip_qualify : ($t['qualify_frequency'] ?? 60)));
         $t38 = (!empty($sip_map['t38_udptl']) && $sip_map['t38_udptl'] === 'yes') || !empty($t['t38_support']);
         $dtmf_mode = toCleanAscii(!empty($sip_map['dtmf_mode']) ? $sip_map['dtmf_mode'] : (!empty($t['dtmf_mode']) ? $t['dtmf_mode'] : 'rfc4733'));
         $direct_media = toCleanAscii(!empty($sip_map['direct_media']) ? $sip_map['direct_media'] : (!empty($t['direct_media']) ? $t['direct_media'] : 'no'));

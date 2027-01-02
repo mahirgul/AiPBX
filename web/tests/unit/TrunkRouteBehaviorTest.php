@@ -57,6 +57,21 @@ final class TrunkRouteBehaviorTest extends TestCase
         $this->assertSame(0, (int)$db->query("SELECT COUNT(*) FROM pbx_trunks WHERE trunk_name = '" . Fixtures::TRUNK_NAME . "'")->fetchColumn());
     }
 
+    /** 0 switches the OPTIONS check off; it used to be saved as 60. A blank field still means 60. */
+    public function testQualifyFrequencyZeroStaysOff(): void
+    {
+        foreach (['0' => "qualify_frequency=0\n", '' => "qualify_frequency=60\nqualify_timeout=8\n"] as $input => $expected) {
+            $res = TrunkService::saveTrunk($this->trunkForm([
+                'trunk_id' => $this->fixtureTrunkId(), 'trunk_name' => Fixtures::TRUNK_NAME, 'qualify_frequency' => (string)$input,
+            ]));
+            $this->assertTrue($res['success'] ?? false, $res['error'] ?? '');
+            syncAllTrunks();
+            $conf = (string)file_get_contents(ASTERISK_PBX_DIR . '/pjsip_trunks.conf');
+            $this->assertStringContainsString($expected, $conf);
+            $this->assertSame($input !== 0, str_contains($conf, 'qualify_timeout='));
+        }
+    }
+
     public function testTrunkDeletionNamesRoutesThatStillReferenceIt(): void
     {
         $trunk = $this->fixtureTrunkId();

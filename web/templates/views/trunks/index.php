@@ -337,7 +337,7 @@
                     <div class="u-grid-2">
                         <div class="form-group">
                             <label class="form-label"><?php echo t('trunks.field_qualify'); ?></label>
-                            <input type="number" name="qualify_frequency" id="modal_qualify_frequency" class="form-control" value="60" required>
+                            <input type="number" name="qualify_frequency" id="modal_qualify_frequency" class="form-control" value="60" min="0" required>
                         </div>
 
                         <div class="form-group">
